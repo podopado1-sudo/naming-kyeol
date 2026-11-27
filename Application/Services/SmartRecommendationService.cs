@@ -67,9 +67,8 @@ public class SmartRecommendationService : ISmartRecommendationService
         // 다시 매기므로(2026-11-27 rare-surname-birthdate-unused) 흔한 성씨 요청마다 버릴 채점을 하지 않는다. 출생 시각은 다른 탭과 같은 규칙으로 읽는다
         var rarityLevel = _rareSurnameEngine.DetermineRarityLevel(lastName);
         var isRareSurname = rarityLevel >= 3;
-        TimeSpan? rareBirthTime = null;
-        if (!string.IsNullOrEmpty(request.BirthTime) && TimeSpan.TryParse(request.BirthTime, out var parsedRareBirthTime))
-            rareBirthTime = parsedRareBirthTime;
+        // (엄격 HH:mm — BirthInput. 옛 TimeSpan.TryParse 는 '5'를 5일·'-01:00'을 전날 23시로 받았다. HTTP 로는 컨트롤러가 형식을 먼저 400 으로 막는다)
+        var rareBirthTime = BirthInput.ParseOptionalTime(request.BirthTime);
         var rareSurnameAnalysis = isRareSurname
             ? await _rareSurnameEngine.AnalyzeAndRecommendAsync(lastName, birthDate, gender, tone, 5, rareBirthTime)
             : null;

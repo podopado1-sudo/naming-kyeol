@@ -209,6 +209,28 @@ public class BirthInputTests
     }
 
     [Fact]
+    public void ServerCode_HasNoLooseDateOrTimeParse()
+    {
+        // 생년월일·출생 시각은 모두 BirthInput 으로 읽는다 — 합칠 때(2026-11-27) /search 희귀 성씨 탭에 TimeSpan.TryParse 가 하나 남아
+        // '5'(5일)·'-01:00'(전날 23시)을 시각으로 받았다. 주석 줄은 옛 동작 설명이라 건너뛴다
+        var loose = new Regex(@"\b(DateTime|DateTimeOffset|TimeSpan|DateOnly|TimeOnly)\.(TryParse|Parse)\s*\(", RegexOptions.CultureInvariant);
+        var root = NameInputTests.RepoRoot();
+        var hits = new List<string>();
+        foreach (var dir in new[] { "Api", "Application" })
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(root, dir), "*.cs", SearchOption.AllDirectories))
+            {
+                var lines = File.ReadAllLines(file);
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var line = lines[i].TrimStart();
+                    if (line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith("*", StringComparison.Ordinal)) continue;
+                    if (loose.IsMatch(line)) hits.Add($"{Path.GetRelativePath(root, file)}:{i + 1}: {line}");
+                }
+            }
+        Assert.True(hits.Count == 0, string.Join("\n", hits));
+    }
+
+    [Fact]
     public void TodayKst_IsUtcPlusNine_NotServerLocal()
     {
         // 서버 시간대(운영 Render = UTC, 개발 PC = KST)와 무관 — UTC + 9시간의 날짜

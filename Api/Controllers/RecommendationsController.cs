@@ -690,7 +690,9 @@ public class RecommendationsController : ControllerBase
             var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
             if (dateError != null) return BadRequest(new { error = dateError });
 
-            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            // 출생 시각 — 종합 점수(출생 정보 조화)를 '이 이름 평가하기'(/evaluate — 같은 생년월일·시각)와 같은 원국으로 매긴다
+            // (옛 코드는 생년월일·시각을 받기만 하고 읽지 않았다 — 2026-11-27 rare-surname-birthdate-unused). 형식이 틀리면 400(BirthInput — 다른 엔드포인트와 같다)
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
             if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
@@ -706,18 +708,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("희귀 성씨 이름 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.Count);
-
-            // 출생 시각 — 종합 점수(출생 정보 조화)를 '이 이름 평가하기'(/evaluate — 같은 생년월일·시각)와 같은 원국으로 매긴다.
-            // 옛 코드는 이 값을 읽지 않았다(2026-11-27 rare-surname-birthdate-unused). HH:mm·HH:mm:ss(00:00~23:59)만 받고, 다른 꼴은
-            // 시각 없음으로 계산한다(옆 엔드포인트처럼 400 은 내지 않는다 — 화면 type=time 은 이 꼴만 보낸다)
-            TimeSpan? birthTime = null;
-            if (!string.IsNullOrWhiteSpace(request.BirthTime)
-                && TimeSpan.TryParseExact(request.BirthTime.Trim(), new[] { @"hh\:mm", @"hh\:mm\:ss" },
-                    System.Globalization.CultureInfo.InvariantCulture, out var parsedBirthTime)
-                && parsedBirthTime >= TimeSpan.Zero && parsedBirthTime < TimeSpan.FromDays(1))
-            {
-                birthTime = parsedBirthTime;
-            }
 
             var analysis = await _rareSurnameEngine.AnalyzeAndRecommendAsync(
                 request.LastName,
