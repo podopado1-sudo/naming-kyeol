@@ -47,6 +47,14 @@ test("/search '담고 싶은 의미' 안내가 실제 동작(키워드 한자를
   assert.doesNotMatch(page, /가산점이 부여돼요/);
 });
 
+test("'담고 싶은 의미' 안내가 점수 하한(10위 − 10점)으로 키워드 카드가 0장인 경우를 약속하지 않는다", () => {
+  // 서버 RankerEngine 은 10위보다 10점 넘게 낮은 키워드 후보를 올리지 않는다(허 + 바다는 키워드 없을 때와 같은 목록) —
+  // '뜻이 맞는 한자가 있으면 … 함께 보여 드려요'만 쓰면 그 경우에 거짓 약속이 된다(2026-11-27 검토)
+  const page = read("app/search/page.tsx");
+  assert.match(page, /다른 추천보다 점수가 크게 낮지 않으면 함께 보여 드려요/);
+  assert.doesNotMatch(page, /그 한자를 넣은 이름을 함께 보여 드려요/);
+});
+
 test("types.ts 의 evaluateHanja 설명이 서버가 싣는 standard 탭 경우를 적는다", () => {
   const types = read("lib/types.ts");
   assert.match(types, /SmartNameCandidateDto\.EvaluateHanja/);
