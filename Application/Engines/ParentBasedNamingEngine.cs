@@ -286,6 +286,29 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
     // 훈 조각 "연꽃 련(연)" → 훈 '연꽃', 독음 '련', 두음 꼴 '연'
     private static readonly Regex GlossSegment = new(@"^(?<hun>.*\S)\s+(?<r>[가-힣])(?:\((?<alt>[가-힣])\))?$", RegexOptions.Compiled);
 
+    /// <summary>성씨 칸(아이·부모) 가장 긴 글자 수 — 복성까지(ParentBasedRequestDto 와 같다)</summary>
+    public const int MaxSurnameLength = 2;
+
+    /// <summary>
+    /// 부모 이름 칸 가장 긴 글자 수(ParentBasedRequestDto·프런트 PARENT_NAME_MAX_LENGTH 와 같다). 성 칸 없이 성 포함 전체 이름('김민수')이 와도
+    /// 이 안이다. NameReversalEngine 도 이보다 긴 이름은 변형을 만들지 않는다.
+    /// </summary>
+    public const int MaxParentNameLength = NameReversalEngine.MaxNameLength;
+
+    /// <summary>키워드 칸 가장 긴 글자 수(ParentBasedRequestDto·SmartRecommendationRequestDto 의 StoryKeyword 와 같다)</summary>
+    public const int MaxKeywordLength = 50;
+
+    /// <summary>입력 칸 가운데 하나라도 길이 가드를 넘는가(앞뒤 공백은 세지 않는다)</summary>
+    public static bool ExceedsInputLimits(
+        string? lastName, string? fatherSurname, string? fatherName, string? motherSurname, string? motherName, string? storyKeyword)
+    {
+        static bool Over(string? s, int max) => s != null && s.Trim().Length > max;
+        return Over(lastName, MaxSurnameLength)
+            || Over(fatherSurname, MaxSurnameLength) || Over(motherSurname, MaxSurnameLength)
+            || Over(fatherName, MaxParentNameLength) || Over(motherName, MaxParentNameLength)
+            || Over(storyKeyword, MaxKeywordLength);
+    }
+
     public async Task<List<ParentBasedNameCandidate>> GenerateCandidatesAsync(
         string lastName,
         string? fatherSurname,
@@ -298,6 +321,12 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         string tone,
         TimeSpan? birthTime = null)
     {
+        // 입력 길이 가드(2026-11-27 BE-3 parent-based-unbounded-input) — 요청 DTO 길이 제한의 뒤를 받친다(엔진을 직접 부르는 경로 포함).
+        // 부모 이름 하나가 NameReversalEngine 재조합·짝 글자 찾기를 이름 길이의 제곱으로 돌려, 길이 제한이 없던 /parent-based 에 긴 이름 한 칸으로
+        // 서버 메모리를 크게 쓸 수 있었다. 이보다 긴 칸이 하나라도 있으면 후보를 만들지 않는다.
+        if (ExceedsInputLimits(lastName, fatherSurname, fatherName, motherSurname, motherName, storyKeyword))
+            return new List<ParentBasedNameCandidate>();
+
         var ctx = new Ctx(lastName, fatherSurname, fatherName, motherSurname, motherName, storyKeyword, gender, tone);
         // family-meaning 만 쓴다 — 부모 이름 음절 한자를 /evaluate(같은 이름·출생일·시각·성별) 배정과 같은 글자로
         if (ctx.HasBothNames) ctx.Yongshin = CalculateYongshin(birthDate, birthTime);

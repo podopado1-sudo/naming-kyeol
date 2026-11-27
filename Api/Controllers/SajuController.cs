@@ -1,8 +1,8 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines.Data;
+using NameForm.Application.Engines.Utils;
 using NameForm.Application.Services;
 
 namespace NameForm.Api.Controllers;
@@ -20,8 +20,6 @@ public class SajuController : ControllerBase
     private readonly ISajuElementsService _sajuElementsService;
     private readonly ILogger<SajuController> _logger;
     private readonly IUsageTracker _usageTracker;
-
-    private static readonly string[] BirthTimeFormats = { @"hh\:mm", @"hh\:mm\:ss" };
 
     public SajuController(
         ISajuElementsService sajuElementsService,
@@ -45,21 +43,22 @@ public class SajuController : ControllerBase
             if (string.IsNullOrWhiteSpace(request.BirthDate))
                 return BadRequest(new { error = "생년월일은 필수입니다." });
 
-            if (!TryParseBirthDate(request.BirthDate, out var birthDate))
+            // 엄격 파서는 모든 엔드포인트가 같이 쓰는 BirthInput(이 컨트롤러의 파서를 빼낸 것 — 2026-11-27)
+            if (!BirthInput.TryParseDate(request.BirthDate, out var birthDate))
                 return BadRequest(new { error = "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)" });
 
             if (birthDate < SajuElementsService.MinBirthDate)
                 return BadRequest(new { error = "생년월일은 1900년 1월 1일 이후로 넣어 주세요." });
 
-            // 미래 날짜는 택일(날 받기)을 부추기지 않으려고 막는다(설계 D6)
-            if (birthDate > TodayKst())
+            // 미래 날짜는 택일(날 받기)을 부추기지 않으려고 막는다(설계 D6) — 다른 엔드포인트는 출산 예정일 때문에 1년 뒤까지 받는다(BirthInput)
+            if (birthDate > BirthInput.TodayKst())
                 return BadRequest(new { error = "생년월일은 오늘까지의 날짜로 넣어 주세요." });
 
             TimeSpan? birthTime = null;
             if (!string.IsNullOrWhiteSpace(request.BirthTime))
             {
-                // 엄격 파싱 — /name-analysis 의 TimeSpan.TryParse 는 '25:00'을 조용히 버리고 '1.02:00'은 날짜를 하루 민다
-                if (!TryParseBirthTime(request.BirthTime, out var parsedTime))
+                // 엄격 파싱 — 옛 TimeSpan.TryParse 는 '25:00'을 조용히 버리고 '1.02:00'은 날짜를 하루 민다
+                if (!BirthInput.TryParseTime(request.BirthTime, out var parsedTime))
                     return BadRequest(new { error = "출생 시각은 HH:mm 형식이어야 합니다. (예: 14:30)" });
                 birthTime = parsedTime;
             }
@@ -74,9 +73,10 @@ public class SajuController : ControllerBase
             }
 
             _logger.LogInformation("오행 찾기 요청");
-            await _usageTracker.TrackAsync("endpoint", "ohaeng");
 
             var result = await _sajuElementsService.FindAsync(birthDate, birthTime, birthplaceCode);
+            // 사용량은 결과를 만든 요청만 센다(다른 엔드포인트와 같게 — 2026-11-27)
+            await _usageTracker.TrackAsync("endpoint", "ohaeng");
             return Ok(result);
         }
         catch (SajuInputException ex)
@@ -94,21 +94,4 @@ public class SajuController : ControllerBase
             return StatusCode(500, new { error = "오행 계산 중 오류가 발생했습니다." });
         }
     }
-
-    /// <summary>yyyy-MM-dd 엄격 파싱(InvariantCulture) — '2021-13-45'·'2021-5-5'·'2021-05-05T00' 은 거짓</summary>
-    private static bool TryParseBirthDate(string value, out DateTime date)
-        => DateTime.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
-
-    /// <summary>HH:mm 또는 HH:mm:ss 엄격 파싱 — 00:00~23:59(:59). '25:00'·'24:00'·'1.02:00'·'abc' 는 거짓</summary>
-    private static bool TryParseBirthTime(string value, out TimeSpan time)
-    {
-        if (TimeSpan.TryParseExact(value.Trim(), BirthTimeFormats, CultureInfo.InvariantCulture, out time)
-            && time >= TimeSpan.Zero && time < TimeSpan.FromDays(1))
-            return true;
-        time = default;
-        return false;
-    }
-
-    /// <summary>오늘(한국 시간) — 서버 시간대와 무관하게 UTC + 9시간의 날짜</summary>
-    private static DateTime TodayKst() => DateTime.UtcNow.AddHours(9).Date;
 }

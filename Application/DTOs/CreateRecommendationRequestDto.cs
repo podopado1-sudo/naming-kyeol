@@ -31,13 +31,13 @@ public class CreateRecommendationRequestDto
     [StringLength(2, ErrorMessage = "아버지 성씨는 2자 이내여야 합니다.")] public string? FatherSurname { get; set; }
 
     /// <summary>아버지 이름 (예: "소")</summary>
-    [StringLength(20, ErrorMessage = "아버지 이름은 20자 이내여야 합니다.")] public string? FatherName { get; set; }
+    [StringLength(10, ErrorMessage = "아버지 이름은 10자 이내여야 합니다.")] public string? FatherName { get; set; }
 
     /// <summary>어머니 성씨 (예: "이")</summary>
     [StringLength(2, ErrorMessage = "어머니 성씨는 2자 이내여야 합니다.")] public string? MotherSurname { get; set; }
 
     /// <summary>어머니 이름 (예: "고은")</summary>
-    [StringLength(20, ErrorMessage = "어머니 이름은 20자 이내여야 합니다.")] public string? MotherName { get; set; }
+    [StringLength(10, ErrorMessage = "어머니 이름은 10자 이내여야 합니다.")] public string? MotherName { get; set; }
 
     /// <summary>스토리/가치관 키워드 (부모 기반 키워드 뜻 잇기용, 예: "신의 손", "희망") — 한글 낱말로만 뜻·소리를 찾는다</summary>
     [StringLength(50, ErrorMessage = "스토리 키워드는 50자 이내여야 합니다.")] public string? StoryKeyword { get; set; }

@@ -945,13 +945,20 @@ public class ToolAccuracyRegressionTests
         var controllerAttributes = ExtractMessages(Path.Combine("Api", "Controllers"), @"\bErrorMessage\s*=\s*" + LiteralBody);
         var service = ExtractMessages(Path.Combine("Application", "Services"), @"throw new \w*Exception\(\s*" + LiteralBody,
             "RecommendationService.cs");
+        // 2026-11-27 BE-3: 성·이름·날짜 검사 문장은 공용 헬퍼(NameInput·BirthInput)로 옮겼다 — 그 두 파일의 한글 문자열 리터럴 전부(상수·보간 문장)
+        var helpers = new[] { "NameInput.cs", "BirthInput.cs" }
+            .SelectMany(f => ExtractMessages(Path.Combine("Application", "Engines", "Utils"), LiteralBody, f))
+            .Where(x => Regex.IsMatch(x.message, "[가-힣]"))
+            .ToList();
 
-        // 정규식이 비어 버리면 검사가 무의미해진다 — 실제 개수(컨트롤러 90여 개·DTO 40여 개) 근처여야 한다
-        Assert.True(controller.Count >= 80, $"컨트롤러 오류 문구 {controller.Count}개만 추출됨");
+        // 정규식이 비어 버리면 검사가 무의미해진다 — 실제 개수 근처여야 한다. 컨트롤러는 2026-11-27 에 90여 개 → 70여 개
+        // (피드백 엔드포인트 셋을 내리고 — api-surface-hardening, 성씨 빈 칸·날짜 문장을 헬퍼로 모음 — 그 문장은 helpers 가 본다)
+        Assert.True(controller.Count >= 60, $"컨트롤러 오류 문구 {controller.Count}개만 추출됨");
         Assert.True(dtoAttributes.Count >= 40, $"DTO ErrorMessage {dtoAttributes.Count}개만 추출됨");
         Assert.NotEmpty(service);
+        Assert.True(helpers.Count >= 8, $"헬퍼 문구 {helpers.Count}개만 추출됨");
 
-        var bad = controller.Concat(dtoAttributes).Concat(controllerAttributes).Concat(service)
+        var bad = controller.Concat(dtoAttributes).Concat(controllerAttributes).Concat(service).Concat(helpers)
             .Where(x => !IsKoreanOnlyMessage(x.message))
             .Select(x => $"{x.file}: {x.message}")
             .ToList();
@@ -1114,10 +1121,11 @@ public class ToolAccuracyRegressionTests
     [Fact]
     public async Task RecommendationService_BadBirthDate_ThrowsKoreanMessage()
     {
-        // 컨트롤러가 먼저 막아 실사용에선 닿지 않지만, 서비스 단독 호출 시에도 한국어 문구
+        // 컨트롤러가 먼저 막아 실사용에선 닿지 않지만, 서비스 단독 호출 시에도 한국어 문구.
+        // 2026-11-27 BE-3: 입력 검증 전용 예외(InputValidationException — ArgumentException 파생)로 던진다 — 컨트롤러는 이 타입만 400 으로 돌려준다
         var service = new RecommendationService(null!, null!, null!, null!, null!, null!, null!,
             NullLogger<RecommendationService>.Instance);
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAsync<InputValidationException>(() =>
             service.CreateRecommendationAsync(new CreateRecommendationRequestDto { LastName = "김", BirthDate = "2021-13-45" }));
         Assert.Equal("생년월일은 YYYY-MM-DD 형식이어야 합니다.", ex.Message);
     }

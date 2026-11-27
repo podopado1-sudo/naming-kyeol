@@ -114,7 +114,7 @@ public class HarmonyEngine : IHarmonyEngine
         }
 
         // 1. 자원오행 보완 (30점 만점) — 배정 한자의 부수 기준 자원오행 ↔ 사주 용신·부족/과다 오행
-        breakdown.FiveElementScore = CalculateFiveElementScore(selectedHanja, birthDate, birthTime, breakdown.Notes);
+        breakdown.FiveElementScore = CalculateFiveElementScore(selectedHanja, chart0, breakdown.Notes);
 
         // 2. 획수 조화 (20점 만점) — 이름 두 글자 획수 합의 구간 (필드명 ResourceElementScore 는 호환으로 유지)
         breakdown.ResourceElementScore = CalculateResourceElementScore(selectedHanja, name, breakdown.Notes, userLeftBlank);
@@ -171,10 +171,18 @@ public class HarmonyEngine : IHarmonyEngine
 
     // ===== 자원오행 보완 점수 (30점 만점 — 내부 100점 기준을 0.3 배) =====
 
+    /// <summary>사주를 계산하지 못해(범위 밖 날짜 등) 자원오행 보완을 기본값으로 매길 때의 노트 — 극성 키워드 '기본값'(중립)</summary>
+    public const string ChartUnavailableNote = "사주를 계산하지 못해 자원오행 보완은 기본값을 사용했습니다";
+
+    /// <summary>
+    /// <paramref name="chart"/> 는 위 배정 단계에서 구한 원국(chart0) — 같은 (출생일, 시각)이라 다시 계산하지 않는다(값은 옛 두 번째 계산과 같다).
+    /// null 이면(사주 계산 실패) 기본값 15(산식의 출발점 50 × 0.3)와 노트 — 옛 코드는 이 자리에서 CalculateChart 를 try 밖에서 다시 불러
+    /// 0001-01-01 같은 날짜의 ArgumentOutOfRangeException 이 컨트롤러까지 올라가 영문 문구 400 이 됐다(2026-11-27 birthdate-range-unchecked —
+    /// HTTP 로는 이제 컨트롤러의 날짜 범위 검사가 먼저 막는다).
+    /// </summary>
     private int CalculateFiveElementScore(
         List<HanjaInfo?> selectedHanja,
-        DateTime birthDate,
-        TimeSpan? birthTime,
+        NameForm.Domain.Models.Saju.SajuChart? chart,
         List<string> notes)
     {
         var elements = new Dictionary<string, int>
@@ -198,8 +206,12 @@ public class HarmonyEngine : IHarmonyEngine
             return 18; // 45% of 40 (unknown penalty)
         }
 
-        // SajuCalculationService로 4기둥 오행 분포 계산 (연도만 쓰던 FortuneUtils 대체)
-        var chart = _sajuCalculationService.CalculateChart(birthDate, birthTime);
+        // SajuCalculationService로 4기둥 오행 분포 계산 (연도만 쓰던 FortuneUtils 대체) — 배정 단계의 원국을 그대로 쓴다
+        if (chart == null)
+        {
+            notes.Add(ChartUnavailableNote);
+            return 15; // 50 × 0.3 — 가점·감점 없는 출발점
+        }
         var sajuElements = chart.FiveElementCount;
         // 평균 미만 = 부족, 평균의 1.5배 초과 = 과다 — 응답의 elementFit(부족·많은 오행)이 같은 식을 쓰도록 공용 헬퍼로 옮겼다(식·훑는 순서는 그대로)
         var (lackingElements, excessiveElements) = ElementFit.Balance(sajuElements);

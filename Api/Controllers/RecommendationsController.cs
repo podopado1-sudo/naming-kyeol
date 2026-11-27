@@ -17,6 +17,7 @@ namespace NameForm.Api.Controllers;
 public class RecommendationsController : ControllerBase
 {
     private readonly IRecommendationService _recommendationService;
+    // 피드백 엔드포인트를 내린 뒤(2026-11-27) 쓰는 곳이 없다 — 생성자 꼴(테스트·DI)을 지키려고 받아만 둔다. 피드백을 다시 열면 쓴다
     private readonly IRecommendationRepository _repository;
     private readonly ILogger<RecommendationsController> _logger;
     private readonly IParentBasedNamingEngine _parentBasedNamingEngine;
@@ -69,21 +70,27 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            // 입력 검증
-            if (string.IsNullOrWhiteSpace(request.LastName))
-            {
-                return BadRequest(new { error = "성씨는 필수입니다." });
-            }
+            // 입력 검증 — 성·이름은 다듬은 값(NFC·앞뒤 공백)을 request 에 다시 넣는다(NameInput — 프런트 lib/name-input.ts 와 같은 규칙·문장)
+            var surnameError = NameInput.CheckRequired(request.LastName, "성씨", NameInput.SurnameMaxLength, SurnameRequired, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             if (string.IsNullOrWhiteSpace(request.BirthDate))
             {
                 return BadRequest(new { error = "생년월일은 필수입니다." });
             }
 
-            if (!DateTime.TryParse(request.BirthDate, out _))
-            {
-                return BadRequest(new { error = "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)" });
-            }
+            // 엄격 날짜 파서 + 범위(1900-01-01 ~ 오늘 + 1년 — BirthInput). 옛 DateTime.TryParse 는 '2025/3/2'·'…Z'·0025 년도 받았다
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)", out _);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            if (timeError != null) return BadRequest(new { error = timeError });
+
+            var parents = CheckParentFields(request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName, compoundSurnames: false);
+            if (parents.Error != null) return BadRequest(new { error = parents.Error });
+            (request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName) =
+                (parents.FatherSurname, parents.FatherName, parents.MotherSurname, parents.MotherName);
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -109,16 +116,70 @@ public class RecommendationsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
+            // 서비스가 직접 막은 입력 오류만 400 — 그 밖의 ArgumentException(엔진 계산 오류)은 아래 500 으로 간다
             _logger.LogWarning(ex, "이름 추천 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
         }
         catch (Exception ex)
         {
+            // 예외 문구를 응답에 싣지 않는다(영문 프레임워크 문구·내부 매개변수 이름이 나갔다 — SajuController 와 같게)
             _logger.LogError(ex, "이름 추천 생성 중 오류 발생");
-            return StatusCode(500, new { error = "서버 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "서버 오류가 발생했습니다." });
         }
+    }
+
+    // ── 입력 검사 공용 ──────────────────────────────────────────────────────────────
+
+    /// <summary>성씨 칸이 비었을 때 — 모든 엔드포인트가 원래 쓰던 문장</summary>
+    private const string SurnameRequired = "성씨는 필수입니다.";
+
+    /// <summary>
+    /// 성씨 칸 — 다듬기·한글 검사(NameInput)와, <paramref name="compoundSurnames"/> 이면 두 글자 복성 목록 검사(/rare-surname·/parent-based 화면과 같다).
+    /// 문제가 있으면 400 문장, 없으면 null. <paramref name="cleaned"/> 는 다듬은 값.
+    /// </summary>
+    private static string? CheckSurname(string? raw, string label, bool compoundSurnames, out string cleaned)
+    {
+        var error = NameInput.CheckRequired(raw, label, NameInput.SurnameMaxLength, SurnameRequired, out cleaned);
+        if (error != null || !compoundSurnames) return error;
+        return NameInput.CompoundSurnameProblem(cleaned, label);
+    }
+
+    /// <summary>
+    /// 부모 성·이름 네 칸(모두 선택) — 폼 순서(아버지 성씨 → 아버지 이름 → 어머니 성씨 → 어머니 이름)로 첫 문제 하나. 빈 칸은 null 로 다듬는다.
+    /// 라벨은 /parent-based 화면과 같다. 부모 이름은 10자(NameInput.GivenNameMaxLength — 엔진 길이 가드와 같은 값).
+    /// </summary>
+    private static (string? Error, string? FatherSurname, string? FatherName, string? MotherSurname, string? MotherName) CheckParentFields(
+        string? fatherSurname, string? fatherName, string? motherSurname, string? motherName, bool compoundSurnames)
+    {
+        string? Surname(string? raw, string label, out string? cleaned)
+        {
+            var error = NameInput.CheckOptional(raw, label, NameInput.SurnameMaxLength, out cleaned);
+            return error ?? (compoundSurnames ? NameInput.CompoundSurnameProblem(cleaned, label) : null);
+        }
+
+        var fsError = Surname(fatherSurname, "아버지 성씨", out var fs);
+        var fnError = NameInput.CheckOptional(fatherName, "아버지 이름", NameInput.GivenNameMaxLength, out var fn);
+        var msError = Surname(motherSurname, "어머니 성씨", out var ms);
+        var mnError = NameInput.CheckOptional(motherName, "어머니 이름", NameInput.GivenNameMaxLength, out var mn);
+        var first = fsError ?? fnError ?? msError ?? mnError;
+        return first != null ? (first, null, null, null, null) : (null, fs, fn, ms, mn);
+    }
+
+    /// <summary>
+    /// 필수 글자 칸(선택) — 한글 음절 한 글자. 비었으면 문제 없음(null 값). 낱자모는 프런트 nameInputMessage('jamo', '필수 글자') 문장,
+    /// 한글이 아닌 글자는 /search 화면 문장.
+    /// </summary>
+    private static string? CheckRequiredChar(string? raw, out string? cleaned)
+    {
+        var v = NameInput.Clean(raw);
+        cleaned = v.Length == 0 ? null : v;
+        if (cleaned == null) return null;
+        if (cleaned.Length != 1) return "필수 글자는 한 글자여야 합니다.";
+        if (NameInput.IsJamo(cleaned[0])) return NameInput.MessageFor(NameInput.Problem.Jamo, "필수 글자", 1);
+        if (!HanjaInput.IsHangulSyllables(cleaned)) return "필수 글자는 한글 한 글자로 입력해주세요.";
+        return null;
     }
 
     /// <summary>
@@ -315,7 +376,8 @@ public class RecommendationsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return StatusCode(500, new { error = "한자 데이터 로드 중 오류가 발생했습니다.", message = ex.Message });
+            _logger.LogError(ex, "한자 데이터 통계 조회 중 오류 발생");
+            return StatusCode(500, new { error = "한자 데이터 로드 중 오류가 발생했습니다." });
         }
     }
 
@@ -337,219 +399,9 @@ public class RecommendationsController : ControllerBase
         return Ok(result);
     }
 
-    /// <summary>
-    /// 사용자 피드백 제출 (향후 확장: 데이터 수집 및 모델 보정)
-    /// </summary>
-    [HttpPost("feedback")]
-    public async Task<ActionResult<UserFeedbackResponseDto>> SubmitFeedback(
-        [FromBody] CreateUserFeedbackDto feedback)
-    {
-        try
-        {
-            // 입력 검증
-            if (string.IsNullOrWhiteSpace(feedback.RecommendationId))
-            {
-                return BadRequest(new { error = "추천 ID는 필수입니다." });
-            }
-
-            if (string.IsNullOrWhiteSpace(feedback.Name))
-            {
-                return BadRequest(new { error = "이름은 필수입니다." });
-            }
-
-            var validFeedbackTypes = new[] { "like", "dislike", "selected", "rejected" };
-            if (!validFeedbackTypes.Contains(feedback.FeedbackType?.ToLower()))
-            {
-                return BadRequest(new { error = $"피드백 유형은 다음 중 하나여야 합니다: {string.Join(", ", validFeedbackTypes)}" });
-            }
-
-            _logger.LogInformation("피드백 수신: 추천ID={RecommendationId}, 이름={Name}, 유형={FeedbackType}",
-                feedback.RecommendationId, feedback.Name, feedback.FeedbackType);
-
-            // 추천 결과 존재 확인
-            var recommendation = await _recommendationService.GetRecommendationAsync(feedback.RecommendationId);
-            if (recommendation == null)
-            {
-                return NotFound(new { error = "해당 추천 결과를 찾을 수 없습니다." });
-            }
-
-            // 피드백 저장
-            var userFeedback = new UserFeedback
-            {
-                Id = Guid.NewGuid().ToString("N")[..12],
-                RecommendationId = feedback.RecommendationId,
-                Name = feedback.Name,
-                LastName = feedback.LastName,
-                FeedbackType = feedback.FeedbackType ?? string.Empty,
-                Reason = feedback.Reason,
-                SubjectiveAestheticScore = feedback.SubjectiveAestheticScore,
-                SubjectiveHarmonyScore = feedback.SubjectiveHarmonyScore,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            await _repository.SaveFeedbackAsync(userFeedback);
-            _logger.LogInformation("피드백 저장 완료: ID={FeedbackId}", userFeedback.Id);
-
-            var response = new UserFeedbackResponseDto
-            {
-                Id = userFeedback.Id,
-                RecommendationId = userFeedback.RecommendationId,
-                Name = userFeedback.Name,
-                FeedbackType = userFeedback.FeedbackType,
-                Reason = userFeedback.Reason,
-                CreatedAt = userFeedback.CreatedAt
-            };
-
-            return Ok(response);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "피드백 제출 중 오류 발생");
-            return StatusCode(500, new { error = "피드백 제출 중 오류가 발생했습니다.", message = ex.Message });
-        }
-    }
-
-    /// <summary>
-    /// 특정 추천에 대한 피드백 목록 조회
-    /// </summary>
-    [HttpGet("{recommendationId}/feedback")]
-    public async Task<ActionResult<FeedbackListResponseDto>> GetFeedbackByRecommendationId(string recommendationId)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(recommendationId))
-            {
-                return BadRequest(new { error = "추천 ID는 필수입니다." });
-            }
-
-            // 추천 결과 존재 확인
-            var recommendation = await _recommendationService.GetRecommendationAsync(recommendationId);
-            if (recommendation == null)
-            {
-                return NotFound(new { error = "해당 추천 결과를 찾을 수 없습니다." });
-            }
-
-            var feedbacks = await _repository.GetFeedbackByRecommendationIdAsync(recommendationId);
-
-            var response = new FeedbackListResponseDto
-            {
-                RecommendationId = recommendationId,
-                TotalCount = feedbacks.Count,
-                Feedbacks = feedbacks.Select(f => new UserFeedbackResponseDto
-                {
-                    Id = f.Id,
-                    RecommendationId = f.RecommendationId,
-                    Name = f.Name,
-                    FeedbackType = f.FeedbackType,
-                    Reason = f.Reason,
-                    CreatedAt = f.CreatedAt
-                }).ToList()
-            };
-
-            _logger.LogInformation("피드백 조회: 추천ID={RecommendationId}, 건수={Count}",
-                recommendationId, feedbacks.Count);
-
-            return Ok(response);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "피드백 조회 중 오류 발생");
-            return StatusCode(500, new { error = "피드백 조회 중 오류가 발생했습니다.", message = ex.Message });
-        }
-    }
-
-    /// <summary>
-    /// 특정 추천에 대한 피드백 집계/요약 조회
-    /// </summary>
-    [HttpGet("{recommendationId}/feedback/summary")]
-    public async Task<ActionResult<FeedbackSummaryResponseDto>> GetFeedbackSummary(string recommendationId)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(recommendationId))
-            {
-                return BadRequest(new { error = "추천 ID는 필수입니다." });
-            }
-
-            // 추천 결과 존재 확인
-            var recommendation = await _recommendationService.GetRecommendationAsync(recommendationId);
-            if (recommendation == null)
-            {
-                return NotFound(new { error = "해당 추천 결과를 찾을 수 없습니다." });
-            }
-
-            var feedbacks = await _repository.GetFeedbackByRecommendationIdAsync(recommendationId);
-
-            // 피드백 타입별 집계
-            var feedbackTypeCounts = feedbacks
-                .GroupBy(f => f.FeedbackType.ToLower())
-                .ToDictionary(g => g.Key, g => g.Count());
-
-            // 주관적 점수 평균 계산
-            var aestheticScores = feedbacks
-                .Where(f => f.SubjectiveAestheticScore.HasValue)
-                .Select(f => f.SubjectiveAestheticScore!.Value)
-                .ToList();
-
-            var harmonyScores = feedbacks
-                .Where(f => f.SubjectiveHarmonyScore.HasValue)
-                .Select(f => f.SubjectiveHarmonyScore!.Value)
-                .ToList();
-
-            // 이름별 피드백 요약
-            var nameSummaries = feedbacks
-                .GroupBy(f => f.Name)
-                .Select(g =>
-                {
-                    var nameAestheticScores = g
-                        .Where(f => f.SubjectiveAestheticScore.HasValue)
-                        .Select(f => f.SubjectiveAestheticScore!.Value)
-                        .ToList();
-                    var nameHarmonyScores = g
-                        .Where(f => f.SubjectiveHarmonyScore.HasValue)
-                        .Select(f => f.SubjectiveHarmonyScore!.Value)
-                        .ToList();
-
-                    return new NameFeedbackSummaryDto
-                    {
-                        Name = g.Key,
-                        LikeCount = g.Count(f => f.FeedbackType.Equals("like", StringComparison.OrdinalIgnoreCase)),
-                        DislikeCount = g.Count(f => f.FeedbackType.Equals("dislike", StringComparison.OrdinalIgnoreCase)),
-                        SelectedCount = g.Count(f => f.FeedbackType.Equals("selected", StringComparison.OrdinalIgnoreCase)),
-                        RejectedCount = g.Count(f => f.FeedbackType.Equals("rejected", StringComparison.OrdinalIgnoreCase)),
-                        AverageAestheticScore = nameAestheticScores.Count > 0
-                            ? Math.Round(nameAestheticScores.Average(), 1) : null,
-                        AverageHarmonyScore = nameHarmonyScores.Count > 0
-                            ? Math.Round(nameHarmonyScores.Average(), 1) : null
-                    };
-                })
-                .OrderByDescending(n => n.LikeCount + n.SelectedCount)
-                .ThenBy(n => n.DislikeCount + n.RejectedCount)
-                .ToList();
-
-            var response = new FeedbackSummaryResponseDto
-            {
-                RecommendationId = recommendationId,
-                TotalFeedbackCount = feedbacks.Count,
-                FeedbackTypeCounts = feedbackTypeCounts,
-                AverageSubjectiveAestheticScore = aestheticScores.Count > 0
-                    ? Math.Round(aestheticScores.Average(), 1) : null,
-                AverageSubjectiveHarmonyScore = harmonyScores.Count > 0
-                    ? Math.Round(harmonyScores.Average(), 1) : null,
-                NameSummaries = nameSummaries
-            };
-
-            _logger.LogInformation("피드백 집계 조회: 추천ID={RecommendationId}, 총건수={TotalCount}, 이름수={NameCount}",
-                recommendationId, feedbacks.Count, nameSummaries.Count);
-
-            return Ok(response);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "피드백 집계 조회 중 오류 발생");
-            return StatusCode(500, new { error = "피드백 집계 조회 중 오류가 발생했습니다.", message = ex.Message });
-        }
-    }
+    // 피드백 쓰기·읽기 엔드포인트(POST feedback · GET {id}/feedback · GET {id}/feedback/summary)는 2026-11-27 에 내렸다(api-surface-hardening —
+    // 화면이 쓰지 않는데 인증 없이 열려 있어, 레거시 추천 ID 만 있으면 DB 에 임의 글을 쓸 수 있었다). 저장소 메서드와 DTO(CreateUserFeedbackDto — 길이·필수 제약)는
+    // 남겨 두었으니 다시 열 때는 인증·리미터와 함께 연다.
 
     /// <summary>
     /// 필수 글자 포함 이름 추천 (돌림자/지정 글자)
@@ -560,15 +412,17 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             // RequiredChar 또는 RequiredHanja 둘 중 하나는 필수
             if (string.IsNullOrWhiteSpace(request.RequiredChar) && string.IsNullOrWhiteSpace(request.RequiredHanja))
                 return BadRequest(new { error = "필수 글자 또는 항렬자 중 하나는 입력해야 합니다." });
 
-            if (!string.IsNullOrWhiteSpace(request.RequiredChar) && request.RequiredChar.Length != 1)
-                return BadRequest(new { error = "필수 글자는 한 글자여야 합니다." });
+            var requiredCharError = CheckRequiredChar(request.RequiredChar, out var requiredChar);
+            if (requiredCharError != null) return BadRequest(new { error = requiredCharError });
+            request.RequiredChar = requiredChar ?? string.Empty;
 
             if (!string.IsNullOrWhiteSpace(request.RequiredHanja) && request.RequiredHanja.Length != 1)
                 return BadRequest(new { error = "항렬자는 한자 한 글자여야 합니다." });
@@ -577,8 +431,11 @@ public class RecommendationsController : ControllerBase
             if (!validPositions.Contains(request.Position?.ToLower()))
                 return BadRequest(new { error = "위치는 'first', 'last', 'any' 중 하나여야 합니다." });
 
-            if (string.IsNullOrWhiteSpace(request.BirthDate) || !DateTime.TryParse(request.BirthDate, out var birthDate))
-                return BadRequest(new { error = "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다." });
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
             if (!string.IsNullOrEmpty(request.Gender) && !validGenders.Contains(request.Gender.ToLower()))
@@ -590,7 +447,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("필수 글자 이름 요청: 성={LastName}, 글자={RequiredChar}, 위치={Position}",
                 request.LastName, request.RequiredChar, request.Position);
-            await _usageTracker.TrackAsync("endpoint", "required-char");
 
             // 프론트가 "Male"/"Soft"처럼 대문자로 보내는데 엔진은 소문자로 비교한다 —
             // 스마트 서비스와 같은 정규화 (없으면 성별·톤 보너스가 통째로 빠진다).
@@ -605,9 +461,11 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("필수 글자 이름 완료: 후보수={CandidateCount}", candidates.Count);
 
+            // 사용량은 결과를 만든 요청만 센다(옛 위치는 계산 앞이라 400·500 요청까지 셌다 — usage-tracking-counts-failures)
+            await _usageTracker.TrackAsync("endpoint", "required-char");
             return Ok(candidates);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "필수 글자 이름 입력 오류");
             return BadRequest(new { error = ex.Message });
@@ -615,7 +473,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "필수 글자 이름 생성 중 오류");
-            return StatusCode(500, new { error = "필수 글자 이름 생성 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "필수 글자 이름 생성 중 오류가 발생했습니다." });
         }
     }
 
@@ -628,11 +486,24 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            // 성·부모 성·이름 — /parent-based 화면과 같은 라벨·규칙(두 글자 성씨는 복성 목록, 부모 이름 10자). 옛 검사는 빈 값만 보아
+            // 부모 이름 'Minsu'·'金 民秀'·자녀 성씨 'Kim'·'김민'이 그대로 엔진에 갔다
+            var surnameError = CheckSurname(request.LastName, "자녀 성씨", compoundSurnames: true, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
-            if (string.IsNullOrWhiteSpace(request.BirthDate) || !DateTime.TryParse(request.BirthDate, out var birthDate))
-                return BadRequest(new { error = "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다." });
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            // 출생 시각 — 부모 이름 뜻 잇기의 음절 한자를 '이 이름 평가하기'(/evaluate — 같은 생년월일·시각·성별)와 같은 용신 배정으로 고른다.
+            // 엄격 파서(HH:mm·HH:mm:ss) — 옛 TimeSpan.TryParse 는 '25:00'을 조용히 버리고 '1.02:00'을 하루 뒤로 읽었다
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
+            if (timeError != null) return BadRequest(new { error = timeError });
+
+            var parents = CheckParentFields(request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName, compoundSurnames: true);
+            if (parents.Error != null) return BadRequest(new { error = parents.Error });
+            (request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName) =
+                (parents.FatherSurname, parents.FatherName, parents.MotherSurname, parents.MotherName);
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -644,15 +515,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("부모 기반 작명 요청: 성={LastName}, 성별={Gender}, 톤={Tone}",
                 request.LastName, request.Gender, request.Tone);
-            await _usageTracker.TrackAsync("endpoint", "parent-based");
-
-            // 출생 시각 — 부모 이름 뜻 잇기의 음절 한자를 '이 이름 평가하기'(/evaluate — 같은 생년월일·시각·성별)와 같은 용신 배정으로 고른다
-            TimeSpan? birthTime = null;
-            if (!string.IsNullOrEmpty(request.BirthTime) &&
-                TimeSpan.TryParse(request.BirthTime, out var parsedBirthTime))
-            {
-                birthTime = parsedBirthTime;
-            }
 
             var candidates = await _parentBasedNamingEngine.GenerateCandidatesAsync(
                 request.LastName,
@@ -667,9 +529,10 @@ public class RecommendationsController : ControllerBase
                 birthTime);
 
             _logger.LogInformation("부모 기반 작명 완료: 후보수={CandidateCount}", candidates.Count);
+            await _usageTracker.TrackAsync("endpoint", "parent-based");
             return Ok(candidates);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "부모 기반 작명 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -677,7 +540,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "부모 기반 작명 중 오류 발생");
-            return StatusCode(500, new { error = "부모 기반 작명 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "부모 기반 작명 중 오류가 발생했습니다." });
         }
     }
 
@@ -690,11 +553,17 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
-            if (string.IsNullOrWhiteSpace(request.BirthDate) || !DateTime.TryParse(request.BirthDate, out var birthDate))
-                return BadRequest(new { error = "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다." });
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            // 출생 시각도 엔진에 — 대표 한자가 같은 입력의 /evaluate 용신 배정과 같아야 해서('이 이름 평가하기' 링크는 시각을 싣는다).
+            // 엄격 파서 — 형식이 틀리면 400(옛 TimeSpan.TryParse 는 '25:00'을 조용히 시각 없음으로 계산했다)
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
+            if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -706,16 +575,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("이중 이름 요청: 성={LastName}, 영어이름={EnglishName}, 성별={Gender}",
                 request.LastName, request.PreferredEnglishName, request.Gender);
-            await _usageTracker.TrackAsync("endpoint", "dual-name");
-
-            // 출생 시각도 엔진에 — 대표 한자가 같은 입력의 /evaluate 용신 배정과 같아야 해서('이 이름 평가하기' 링크는 시각을 싣는다).
-            // 파싱 실패는 시각 없음(RecommendationService 와 같은 방식)
-            TimeSpan? birthTime = null;
-            if (!string.IsNullOrEmpty(request.BirthTime) &&
-                TimeSpan.TryParse(request.BirthTime, out var parsedBirthTime))
-            {
-                birthTime = parsedBirthTime;
-            }
 
             var candidates = await _dualNameEngine.GenerateDualNamesAsync(
                 request.LastName,
@@ -726,9 +585,10 @@ public class RecommendationsController : ControllerBase
                 birthTime);
 
             _logger.LogInformation("이중 이름 생성 완료: 후보수={CandidateCount}", candidates.Count);
+            await _usageTracker.TrackAsync("endpoint", "dual-name");
             return Ok(candidates);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "이중 이름 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -736,7 +596,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "이중 이름 생성 중 오류 발생");
-            return StatusCode(500, new { error = "이중 이름 생성 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "이중 이름 생성 중 오류가 발생했습니다." });
         }
     }
 
@@ -749,8 +609,9 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -765,7 +626,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("순우리말 이름 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.Count);
-            await _usageTracker.TrackAsync("endpoint", "pure-korean");
 
             var candidates = await _pureKoreanNameEngine.GenerateCandidatesAsync(
                 request.LastName,
@@ -790,9 +650,10 @@ public class RecommendationsController : ControllerBase
             };
 
             _logger.LogInformation("순우리말 이름 완료: 후보수={CandidateCount}", candidates.Count);
+            await _usageTracker.TrackAsync("endpoint", "pure-korean");
             return Ok(response);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "순우리말 이름 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -800,7 +661,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "순우리말 이름 생성 중 오류 발생");
-            return StatusCode(500, new { error = "순우리말 이름 생성 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "순우리말 이름 생성 중 오류가 발생했습니다." });
         }
     }
 
@@ -813,11 +674,16 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            // 두 글자 성씨는 복성 목록 — /rare-surname 화면과 같다. 옛 검사는 빈 값만 보아 '金'·'김씨'·'남궁민'이 희귀 성씨(희귀도 3)로 판정됐다
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: true, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
-            if (string.IsNullOrWhiteSpace(request.BirthDate) || !DateTime.TryParse(request.BirthDate, out var birthDate))
-                return BadRequest(new { error = "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다." });
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -832,7 +698,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("희귀 성씨 이름 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.Count);
-            await _usageTracker.TrackAsync("endpoint", "rare-surname");
 
             var analysis = await _rareSurnameEngine.AnalyzeAndRecommendAsync(
                 request.LastName,
@@ -860,9 +725,10 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("희귀 성씨 이름 완료: 후보수={CandidateCount}, 희귀도={RarityLevel}",
                 response.TotalCount, response.RarityLevel);
+            await _usageTracker.TrackAsync("endpoint", "rare-surname");
             return Ok(response);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "희귀 성씨 이름 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -870,7 +736,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "희귀 성씨 이름 생성 중 오류 발생");
-            return StatusCode(500, new { error = "희귀 성씨 이름 생성 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "희귀 성씨 이름 생성 중 오류가 발생했습니다." });
         }
     }
 
@@ -883,8 +749,9 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -903,7 +770,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("3글자 이름 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 유형={NameType}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.NameType, request.Count);
-            await _usageTracker.TrackAsync("endpoint", "three-syllable");
 
             var candidates = await _threeSyllableEngine.GenerateCandidatesAsync(
                 request.LastName,
@@ -913,9 +779,10 @@ public class RecommendationsController : ControllerBase
                 request.Count);
 
             _logger.LogInformation("3글자 이름 완료: 후보수={CandidateCount}", candidates.Count);
+            await _usageTracker.TrackAsync("endpoint", "three-syllable");
             return Ok(candidates);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "3글자 이름 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -923,7 +790,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "3글자 이름 생성 중 오류 발생");
-            return StatusCode(500, new { error = "3글자 이름 생성 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "3글자 이름 생성 중 오류가 발생했습니다." });
         }
     }
 
@@ -936,8 +803,9 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -952,7 +820,6 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("창의적 작명 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.Count);
-            await _usageTracker.TrackAsync("endpoint", "creative");
 
             var candidates = await _creativeNamingEngine.GenerateCandidatesAsync(
                 request.LastName,
@@ -961,9 +828,10 @@ public class RecommendationsController : ControllerBase
                 request.Count);
 
             _logger.LogInformation("창의적 작명 완료: 후보수={CandidateCount}", candidates.Count);
+            await _usageTracker.TrackAsync("endpoint", "creative");
             return Ok(candidates);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "창의적 작명 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -971,7 +839,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "창의적 작명 중 오류 발생");
-            return StatusCode(500, new { error = "창의적 작명 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "창의적 작명 중 오류가 발생했습니다." });
         }
     }
 
@@ -984,11 +852,30 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(request.LastName))
-                return BadRequest(new { error = "성씨는 필수입니다." });
+            // 성씨 — 한글 1~2자(NameInput). 옛 검사는 빈 값만 보아 '金'·'ㅅ'·'K' 가 희귀 성씨 배너와 '특이 성씨 최적화' 탭을 받았다(contract/C10·rt-core/CF-05)
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out var lastName);
+            if (surnameError != null) return BadRequest(new { error = surnameError });
+            request.LastName = lastName;
 
             if (string.IsNullOrWhiteSpace(request.BirthDate))
                 return BadRequest(new { error = "생년월일은 필수입니다." });
+
+            // 형식 문장은 서비스가 던지던 것과 같다. 범위(1900-01-01 ~ 오늘 + 1년)는 새로 — 0025-03-02 가 서기 25년 사주로 추천됐다(fe-home-search/HS-15)
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 YYYY-MM-DD 형식이어야 합니다.", out _);
+            if (dateError != null) return BadRequest(new { error = dateError });
+
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            if (timeError != null) return BadRequest(new { error = timeError });
+
+            // 부모 칸 — /search 는 성 포함 전체 이름 칸을 나눠 보낸다(성 칸이 빈 옛 꼴은 서비스가 나눈다). 복성 목록은 보지 않는다(그 화면은 보지 않는다)
+            var parents = CheckParentFields(request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName, compoundSurnames: false);
+            if (parents.Error != null) return BadRequest(new { error = parents.Error });
+            (request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName) =
+                (parents.FatherSurname, parents.FatherName, parents.MotherSurname, parents.MotherName);
+
+            var requiredCharError = CheckRequiredChar(request.RequiredChar, out var requiredChar);
+            if (requiredCharError != null) return BadRequest(new { error = requiredCharError });
+            request.RequiredChar = requiredChar;
 
             var validGenders = new HashSet<string> { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower() ?? "none"))
@@ -998,12 +885,14 @@ public class RecommendationsController : ControllerBase
             if (!validTones.Contains(request.Tone?.ToLower() ?? "neutral"))
                 return BadRequest(new { error = "톤은 'neutral', 'soft', 'strong' 중 하나입니다." });
 
-            await _usageTracker.TrackAsync("endpoint", "smart");
             var result = await _smartRecommendationService.GenerateSmartRecommendationsAsync(request);
+            // 사용량은 결과를 만든 요청만 센다(옛 위치는 계산 앞 — 400·500 요청까지 셌다)
+            await _usageTracker.TrackAsync("endpoint", "smart");
             return Ok(result);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
+            _logger.LogWarning(ex, "스마트 추천 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
         }
         catch (Exception ex)
@@ -1056,17 +945,35 @@ public class RecommendationsController : ControllerBase
                 return BadRequest(new { error = "성씨는 필수입니다." });
             }
 
+            // 이름·성씨 다듬기(NFC·앞뒤 공백) — 한자를 정한 요청도 다듬은 값으로 한자 칸을 센다('서윤 ' 끝 공백이 name_not_hangul 이 되지 않게)
+            request.Name = NameInput.Clean(request.Name);
+            request.LastName = NameInput.Clean(request.LastName);
+
+            // 한자를 정하지 않은 요청의 한글 검사(NameInput — 프런트 lib/name-input.ts 와 같은 문장). 옛 검사는 빈 값만 보아 이름 'ㅅ'·'瑞潤'·성 '金'이
+            // 그대로 채점됐다(rt-core/CF-11·fe-evaluate/EA-01). 한자를 정한 요청은 아래 HanjaInput.Resolve 가 같은 입력을 code 'name_not_hangul'
+            // (화면이 칸을 열지 않고 문장만 띄우는 slot -1)로 막는다 — 그 계약을 지키려고 여기서는 보지 않는다
+            bool hanjaSpecified = HanjaInput.Strip(request.NameHanja).Length > 0 || HanjaInput.Strip(request.LastNameHanja).Length > 0;
+            if (!hanjaSpecified)
+            {
+                var nameError = NameInput.CheckRequired(request.Name, "이름", NameInput.GivenNameMaxLength, "이름은 필수입니다.", out _);
+                if (nameError != null) return BadRequest(new { error = nameError });
+                var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out _);
+                if (surnameError != null) return BadRequest(new { error = surnameError });
+            }
+
             // 출생일은 선택 사항 — 없으면 미학 점수만 평가한다(평가 서비스가 처리).
-            // 입력된 경우에만 형식을 검증한다.
+            // 입력된 경우에만 형식(엄격 yyyy-MM-dd)과 범위(1900-01-01 ~ 오늘 + 1년)를 검증한다 — 옛 DateTime.TryParse 는 0025-03-02 를 서기 25년으로,
+            // 0001-01-01 을 프레임워크 영문 문구 400 으로 돌려줬다(be-scoring/SE-14)
             DateTime? birthDate = null;
             if (!string.IsNullOrWhiteSpace(request.BirthDate))
             {
-                if (!DateTime.TryParse(request.BirthDate, out var parsedBirth))
-                {
-                    return BadRequest(new { error = "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)" });
-                }
+                var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)", out var parsedBirth);
+                if (dateError != null) return BadRequest(new { error = dateError });
                 birthDate = parsedBirth;
             }
+
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
+            if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
             if (!validGenders.Contains(request.Gender?.ToLower()))
@@ -1099,15 +1006,6 @@ public class RecommendationsController : ControllerBase
             // 로그 템플릿에 한자를 넣지 않는다(이름·성씨 평문은 기존 그대로 — 개인정보처리방침 1항 '서버 로그')
             _logger.LogInformation("이름 평가 요청: 이름={Name}, 성={LastName}, 성별={Gender}, 톤={Tone}",
                 request.Name, request.LastName, request.Gender, request.Tone);
-            // 한자를 정한 요청은 키를 따로 센다 — 한자를 바꿀 때마다 다시 부르는 재계산이 'evaluate' 수를 부풀리지 않고, 이 기능이 쓰이는지 잴 수 있다
-            await _usageTracker.TrackAsync("endpoint", picks != null ? "evaluate-hanja" : "evaluate");
-
-            TimeSpan? birthTime = null;
-            if (!string.IsNullOrEmpty(request.BirthTime) &&
-                TimeSpan.TryParse(request.BirthTime, out var parsedBirthTime))
-            {
-                birthTime = parsedBirthTime;
-            }
 
             var result = await _nameEvaluationService.EvaluateNameAsync(
                 request.Name, request.LastName, birthDate,
@@ -1116,9 +1014,12 @@ public class RecommendationsController : ControllerBase
             _logger.LogInformation("이름 평가 완료: {FullName}, 최종점수={FinalScore}",
                 result.FullName, result.FinalScore);
 
+            // 사용량은 결과를 만든 요청만 센다. 한자를 정한 요청은 키를 따로 센다 — 한자를 바꿀 때마다 다시 부르는 재계산이 'evaluate' 수를 부풀리지 않고,
+            // 이 기능이 쓰이는지 잴 수 있다
+            await _usageTracker.TrackAsync("endpoint", picks != null ? "evaluate-hanja" : "evaluate");
             return Ok(result);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
             _logger.LogWarning(ex, "이름 평가 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
@@ -1126,7 +1027,7 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "이름 평가 중 오류 발생");
-            return StatusCode(500, new { error = "서버 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "서버 오류가 발생했습니다." });
         }
     }
 }

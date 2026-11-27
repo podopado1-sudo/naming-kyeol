@@ -21,9 +21,9 @@ public class SmartRecommendationRequestDto
 
     // 부모 정보 (선택)
     [StringLength(2, ErrorMessage = "아버지 성씨는 2자 이내여야 합니다.")] public string? FatherSurname { get; set; }
-    [StringLength(20, ErrorMessage = "아버지 이름은 20자 이내여야 합니다.")] public string? FatherName { get; set; }
+    [StringLength(10, ErrorMessage = "아버지 이름은 10자 이내여야 합니다.")] public string? FatherName { get; set; }
     [StringLength(2, ErrorMessage = "어머니 성씨는 2자 이내여야 합니다.")] public string? MotherSurname { get; set; }
-    [StringLength(20, ErrorMessage = "어머니 이름은 20자 이내여야 합니다.")] public string? MotherName { get; set; }
+    [StringLength(10, ErrorMessage = "어머니 이름은 10자 이내여야 합니다.")] public string? MotherName { get; set; }
     [StringLength(50, ErrorMessage = "스토리 키워드는 50자 이내여야 합니다.")] public string? StoryKeyword { get; set; }
 
     // 영어 이름 (선택)

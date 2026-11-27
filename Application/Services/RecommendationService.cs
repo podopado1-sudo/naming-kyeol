@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
+using NameForm.Application.Engines.Utils;
 using NameForm.Domain.Models;
 using NameForm.Infrastructure.Repositories;
 using static NameForm.Application.Engines.Data.HanjaData;
@@ -40,26 +41,27 @@ public class RecommendationService : IRecommendationService
 
     public async Task<RecommendationResponseDto> CreateRecommendationAsync(CreateRecommendationRequestDto request)
     {
-        // 1. 입력 검증
-        if (!DateTime.TryParse(request.BirthDate, out var birthDate))
+        // 1. 입력 검증 — 엄격 yyyy-MM-dd(BirthInput). 입력 검증 예외라 컨트롤러가 400 으로 돌려준다(옛 DateTime.TryParse 는 '2025/3/2'·'…Z' 를 받았다)
+        if (!BirthInput.TryParseDate(request.BirthDate, out var birthDate))
         {
-            throw new ArgumentException("생년월일은 YYYY-MM-DD 형식이어야 합니다.");
+            throw new InputValidationException("생년월일은 YYYY-MM-DD 형식이어야 합니다.");
         }
 
-        TimeSpan? birthTime = null;
-        if (!string.IsNullOrEmpty(request.BirthTime) &&
-            TimeSpan.TryParse(request.BirthTime, out var parsedBirthTime))
-        {
-            birthTime = parsedBirthTime;
-        }
+        // 출생 시각 — HH:mm·HH:mm:ss 만(형식이 틀린 값은 컨트롤러가 먼저 400). 옛 TimeSpan.TryParse 는 '1.02:00'을 하루 뒤로 읽었다
+        var birthTime = BirthInput.ParseOptionalTime(request.BirthTime);
+
+        // 성별·톤 정규화(2026-11-27 legacy-recommend-case) — 컨트롤러는 ToLower 로 비교만 하고 원문을 넘겨, POST /api/v1/recommendations 에
+        // 'Female'·'Soft'를 보내면 NamePoolEngine 의 == "male"·== "soft" 거르기와 개인화 점수가 빠졌다. /smart 는 이미 소문자로 보낸다(그 경로는 그대로)
+        var gender = ScoringService.NormalizeGender(request.Gender);
+        var tone = ScoringService.NormalizeTone(request.Tone);
 
         // 2. 이름 후보 생성
-        _logger.LogDebug("이름 후보 생성 시작: 성={LastName}, 성별={Gender}, 톤={Tone}", request.LastName, request.Gender, request.Tone);
+        _logger.LogDebug("이름 후보 생성 시작: 성={LastName}, 성별={Gender}, 톤={Tone}", request.LastName, gender, tone);
         var nameCandidates = await _namePoolEngine.GenerateCandidatesAsync(
             request.LastName,
             birthDate,
-            request.Gender,
-            request.Tone,
+            gender,
+            tone,
             nameLength: 2,
             preferredMeanings: request.PreferredMeanings);
 
@@ -86,8 +88,8 @@ public class RecommendationService : IRecommendationService
                 request.MotherName,
                 request.StoryKeyword,
                 birthDate,
-                request.Gender,
-                request.Tone,
+                gender,
+                tone,
                 birthTime);
 
             foreach (var pc in parentCandidates)
@@ -109,8 +111,8 @@ public class RecommendationService : IRecommendationService
                 request.LastName,
                 request.PreferredEnglishName,
                 birthDate,
-                request.Gender,
-                request.Tone,
+                gender,
+                tone,
                 birthTime);
 
             foreach (var dc in dualCandidates)
@@ -135,7 +137,7 @@ public class RecommendationService : IRecommendationService
         {
             // 단일 진실의 원천: ScoringService — 어떤 페이지든 동일한 결과 보장
             var score = await _scoringService.EvaluateAsync(
-                name, request.LastName, birthDate, request.Gender, request.Tone, birthTime);
+                name, request.LastName, birthDate, gender, tone, birthTime);
 
             // 점수가 쓴 배정 한자(조화의 용신 배정 = 미학 성별 판정에 넘긴 목록)를 이유·카드 표시와 랭킹 자원오행 보너스에 그대로 사용 — 점수=표시 일관.
             var selectedHanja = score.AssignedHanja;
@@ -186,16 +188,26 @@ public class RecommendationService : IRecommendationService
             Id = Guid.NewGuid().ToString("N")[..12], // 12자리 ID
             LastName = request.LastName,
             BirthDate = birthDate,
-            Gender = request.Gender,
-            Tone = request.Tone,
+            Gender = gender,
+            Tone = tone,
             TopCandidates = topCandidates
         };
 
-        await _repository.SaveAsync(recommendation);
-        _logger.LogInformation("추천 저장 완료: ID={RecommendationId}, 1위={TopName}({TopScore}점)",
-            recommendation.Id,
-            topCandidates.FirstOrDefault()?.Name ?? "-",
-            topCandidates.FirstOrDefault()?.FinalScore ?? 0);
+        // 저장 실패는 추천 결과와 떼어 둔다(2026-11-27 smart-swallows-engine-errors) — 응답은 저장 기록을 쓰지 않는데, 옛 코드는 SaveAsync 가 try 밖이라
+        // 운영 DB 가 잠깐 끊기거나 읽기 전용이면 예외가 /smart 의 standard 작업까지 올라가 '한자 이름' 탭이 말없이 사라졌다(Top Pick 은 다른 척도의 탭에서).
+        // 경고만 남기고 결과는 그대로 돌려준다 — 레거시 POST /recommendations 의 ID 는 이때 GET 으로 다시 읽을 수 없다(화면은 이 ID 를 쓰지 않는다)
+        try
+        {
+            await _repository.SaveAsync(recommendation);
+            _logger.LogInformation("추천 저장 완료: ID={RecommendationId}, 1위={TopName}({TopScore}점)",
+                recommendation.Id,
+                topCandidates.FirstOrDefault()?.Name ?? "-",
+                topCandidates.FirstOrDefault()?.FinalScore ?? 0);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "추천 기록 저장 실패 — 결과는 그대로 돌려준다: ID={RecommendationId}", recommendation.Id);
+        }
 
         // 7. DTO 변환
         return new RecommendationResponseDto

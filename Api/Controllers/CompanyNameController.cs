@@ -71,7 +71,6 @@ public class CompanyNameController : ControllerBase
 
             _logger.LogInformation("상호 작명 요청: 업종={Industry}, 톤={Tone}, 축={Style}, 음절={Syllables}, 개수={Count}",
                 request.Industry, request.Tone, request.Style, request.Syllables, request.Count);
-            await _usageTracker.TrackAsync("endpoint", "company-name");
 
             var result = await _companyNamingEngine.GenerateAsync(
                 request.Industry,
@@ -114,17 +113,21 @@ public class CompanyNameController : ControllerBase
             };
 
             _logger.LogInformation("상호 작명 완료: 후보수={CandidateCount}", response.TotalCount);
+            // 사용량은 결과를 만든 요청만 센다(옛 위치는 계산 앞 — 400·500 요청까지 셌다)
+            await _usageTracker.TrackAsync("endpoint", "company-name");
             return Ok(response);
         }
-        catch (ArgumentException ex)
+        catch (InputValidationException ex)
         {
+            // 입력 검증 전용 예외만 400 — 엔진 안의 ArgumentException 계열(계산 오류)은 아래 500 으로 간다
             _logger.LogWarning(ex, "상호 작명 요청 검증 실패");
             return BadRequest(new { error = ex.Message });
         }
         catch (Exception ex)
         {
+            // 예외 문구를 응답에 싣지 않는다(SajuController 와 같게)
             _logger.LogError(ex, "상호 작명 중 오류 발생");
-            return StatusCode(500, new { error = "상호 작명 중 오류가 발생했습니다.", message = ex.Message });
+            return StatusCode(500, new { error = "상호 작명 중 오류가 발생했습니다." });
         }
     }
 

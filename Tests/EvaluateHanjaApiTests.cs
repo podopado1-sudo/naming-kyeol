@@ -764,22 +764,54 @@ public class EvaluateHanjaApiTests
         ("서윤", "\uDE00"),
     };
 
+    /// <summary>
+    /// ⑲ 의 2026-11-27 갱신(BE-3 server-name-hangul-validation): 한자 필드 없는 요청도 컨트롤러가 이름·성씨를 한글 음절로 검사한다
+    /// (NameInput — 프런트 lib/name-input.ts 와 같은 문장). 그래서 낱자모·공백·한자·이모지·영문·숫자 이름은 이제 200 이 아니라 400 이고
+    /// (옛 기대 '지금처럼 답한다'는 이 검사가 없을 때의 계약 — 'ㅅ'·'金'이 그대로 채점됐다), 서비스는 부르지 않고 사용량도 세지 않는다.
+    /// 앞뒤 공백만 다른 이름(' 서윤')은 다듬어 정상 평가한다. hanjaSummary 가 던지지 않는다는 원래 약속은 서비스 층에서 그대로 본다.
+    /// </summary>
     [Fact]
-    public async Task Unspecified_OddNameOrSurname_StillAnswers_WithNullSummary()
+    public async Task Unspecified_OddNameOrSurname_Controller400_ServiceStillAnswers_WithNullSummary()
     {
         foreach (var (name, lastName) in OddNames)
             foreach (var (date, time) in Births)
             {
                 var api = NewApi();
-                var response = OkBody(await api.Controller.EvaluateName(Request(name, lastName, date, time, "female")));
+                var cleanName = NameInput.Clean(name);
+                var cleanLast = NameInput.Clean(lastName);
+                var nameProblem = NameInput.ProblemOf(cleanName, NameInput.GivenNameMaxLength);
+                var surnameProblem = NameInput.ProblemOf(cleanLast, NameInput.SurnameMaxLength);
 
+                var result = await api.Controller.EvaluateName(Request(name, lastName, date, time, "female"));
+                if (nameProblem == null && surnameProblem == null)
+                {
+                    // 앞뒤 공백만 — 다듬은 이름으로 평가(한글 음절만이라 hanjaSummary 도 실린다)
+                    var ok = OkBody(result);
+                    Assert.Equal(cleanName, ok.Name);
+                    Assert.NotNull(ok.HanjaSummary);
+                    Assert.Equal(new[] { ("endpoint", "evaluate") }, api.Tracker.Events);
+                    continue;
+                }
+
+                var expected = nameProblem != null
+                    ? NameInput.MessageFor(nameProblem.Value, "이름", NameInput.GivenNameMaxLength)
+                    : NameInput.MessageFor(surnameProblem!.Value, "성씨", NameInput.SurnameMaxLength);
+                var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
+                Assert.Equal(expected, (string)bad.Value!.GetType().GetProperty("error")!.GetValue(bad.Value)!);
+                Assert.Empty(api.Service.Picks);     // 서비스를 부르지 않았다
+                Assert.Empty(api.Tracker.Events);    // 실패한 요청은 세지 않는다
+
+                // 빈 문자열 한자 필드도 지정 없음이다 — 같은 400
+                var withEmptyFields = Assert.IsType<BadRequestObjectResult>(
+                    (await api.Controller.EvaluateName(Request(name, lastName, date, time, "female", "", " "))).Result);
+                Assert.Equal(Json(bad.Value), Json(withEmptyFields.Value));
+
+                // 서비스 층은 예전처럼 던지지 않고 hanjaSummary 만 비운다(서비스를 바로 부르는 경로의 약속)
+                DateTime? birthDate = date == null ? null : DateTime.Parse(date, System.Globalization.CultureInfo.InvariantCulture);
+                TimeSpan? birthTime = time == null ? null : TimeSpan.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+                var response = await api.Service.EvaluateNameAsync(name, lastName, birthDate, "female", "neutral", birthTime);
                 Assert.Null(response.HanjaSummary);
                 Assert.Equal(name, response.Name);
-                Assert.Equal(new[] { ("endpoint", "evaluate") }, api.Tracker.Events);
-
-                // 빈 문자열 한자 필드도 지정 없음이다 — 같은 응답
-                var withEmptyFields = OkBody(await api.Controller.EvaluateName(Request(name, lastName, date, time, "female", "", " ")));
-                Assert.Equal(Json(response), Json(withEmptyFields));
             }
     }
 

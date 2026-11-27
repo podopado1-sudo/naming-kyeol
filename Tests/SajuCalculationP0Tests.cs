@@ -129,11 +129,13 @@ public class SajuCalculationP0Tests
         // ⚠️ 이 검사는 계산 두 파일만 본다. 계산을 부르는 옛 호출부는 아직 서버 시간대에 닿을 수 있다(P0 전부터 — 2026-11-19 검토, 설계 §17-8):
         // 길이 제한이 없는 BirthDate(/dual-name·/parent-based·/rare-surname)를 DateTime.TryParse 로 읽어 '…Z'·'+09:00' 이 붙은 문자열이면
         // 서버 지역 시간으로 바뀐 날짜가 들어오고, TwinNameService 에는 DateTime.Now 대체값이 있다(컨트롤러가 먼저 막아 닿지 않음).
-        // 엄격한 공용 파서(SajuController 의 yyyy-MM-dd · HH:mm 파서를 빼낸 것)를 만들면 그 파일도 아래 목록에 넣을 것.
+        // 엄격한 공용 파서(SajuController 의 yyyy-MM-dd · HH:mm 파서를 빼낸 것) — 2026-11-27 BirthInput 으로 만들어 목록에 넣었다
+        // (옛 엔드포인트 호출부의 DateTime.TryParse·TwinNameService 의 DateTime.Now 대체값은 이 파서로 바꿨다 — BE-3)
         foreach (var file in new[]
                  {
                      Path.Combine("Application", "Services", "SajuCalculationService.cs"),
                      Path.Combine("Application", "Engines", "Data", "SolarTermCalculator.cs"),
+                     Path.Combine("Application", "Engines", "Utils", "BirthInput.cs"),
                  })
         {
             var src = File.ReadAllText(Path.Combine(RepoRoot(), file));

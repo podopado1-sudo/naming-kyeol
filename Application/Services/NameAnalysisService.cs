@@ -43,8 +43,10 @@ public class NameAnalysisService : INameAnalysisService
 
     public async Task<NameAnalysisResponseDto> AnalyzeNameAsync(NameAnalysisRequestDto request)
     {
-        var firstName = request.FirstName;
-        var lastName = request.LastName;
+        // 다듬은 값(NFC·앞뒤 공백 — NameInput)으로 채점한다. 컨트롤러가 다듬어 넘기지만, 서비스를 바로 부르는 경로에서도 끝 공백 '서윤 '이
+        // 3음절(공백 한 칸)로 채점돼 유니크 10 → 90 이 되지 않게(contract/C5·rt-core/CF-01)
+        var firstName = NameInput.Clean(request.FirstName);
+        var lastName = NameInput.Clean(request.LastName);
         var fullName = lastName + firstName;
         // gender/tone 정규화 — ScoringService와 동일 규칙
         var tone = ScoringService.NormalizeTone(request.Tone);
@@ -52,13 +54,9 @@ public class NameAnalysisService : INameAnalysisService
 
         _logger.LogInformation("이름 분석 요청: {FullName}", fullName);
 
-        // BirthTime 파싱
-        TimeSpan? birthTime = null;
-        if (!string.IsNullOrEmpty(request.BirthTime) &&
-            TimeSpan.TryParse(request.BirthTime, out var parsedBirthTimeEarly))
-        {
-            birthTime = parsedBirthTimeEarly;
-        }
+        // BirthTime 파싱 — HH:mm·HH:mm:ss 만(BirthInput). 형식이 틀린 값은 컨트롤러가 먼저 400 으로 막는다
+        // (옛 TimeSpan.TryParse 는 '1.02:00'을 하루 뒤로 읽어 다른 날의 원국을 냈다)
+        var birthTime = BirthInput.ParseOptionalTime(request.BirthTime);
 
         // 채점 — BirthDate 있으면 ScoringService 단일 진입점 (smart/evaluate와 동등성 보장),
         // 없으면 미학+희귀도만 별도 계산
@@ -69,10 +67,13 @@ public class NameAnalysisService : INameAnalysisService
         // 점수가 쓴 배정 한자(출생일이 있을 때만 — ScoringService.AssignedHanja). 큰 카드·이유의 한자 줄·용신 배지가 이 한자를 쓴다.
         IReadOnlyList<HanjaData.HanjaInfo?>? assignedHanja = null;
 
+        // 출생일 — 엄격 yyyy-MM-dd(BirthInput). 옛 DateTime.TryParse 는 '…Z'·'+09:00' 이 붙으면 서버 지역 시간으로 바뀐 날짜를 썼다.
+        // 비었으면 출생일 없이(미학·희귀도만), 형식이 틀리면 입력 검증 예외(컨트롤러가 형식·범위를 먼저 본다 — 서비스를 바로 부를 때의 방어)
         DateTime? birthDateParsed = null;
-        if (!string.IsNullOrEmpty(request.BirthDate) &&
-            DateTime.TryParse(request.BirthDate, out var bd))
+        if (!string.IsNullOrWhiteSpace(request.BirthDate))
         {
+            if (!BirthInput.TryParseDate(request.BirthDate, out var bd))
+                throw new InputValidationException("생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)");
             birthDateParsed = bd;
         }
 
