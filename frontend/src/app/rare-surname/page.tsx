@@ -230,11 +230,14 @@ function buildRareResultData(
         )
       : 0;
 
-  // 성씨 분석 — 발음 분석 문장은 backend phoneticAnalysis 그대로. 고려사항·발음 패턴은 엔진이 실제로 하는 일만 적는다
+  // 성씨 분석 — 발음 분석 문장은 backend phoneticAnalysis 그대로(점수와 같은 표에서 만든 문장 — RareSurnameEngine.AnalyzePhonetics).
+  // 고려사항·발음 패턴은 엔진이 실제로 하는 일만 적는다
   // (RareSurnameEngine: GenerateNameCandidates 는 두 글자 이름만 만든다 — 외자 없음. ScoreCandidateCore 는 성씨 끝 글자와
-  //  이름 첫소리 연결·이름 두 글자 음령오행·성+이름 초성 다양성·리듬·이름 자리에 흔한 소리인지·받침 수로 발음 조화를 매기고(2026-11-27 —
-  //  옛 산식의 음절 길이 가산은 뺐다), 그 앞쪽 후보를 ScoringService 종합 점수로 다시 줄 세운다). 옛 문구는 외자 이름 배치·종성 조절·
-  //  '이름이 튀지 않게 균형'·의미 선별처럼 엔진에 없는 일을 말했고, 흔한 성씨(김)에도 '단음 희귀형'이라 했다(2026-10-28)
+  //  이름 첫소리 연결(받침 때문에 이름 첫소리가 바뀌면 낮게 — 탁수 [탁쑤]·설나 [설라], 성씨 받침만 바뀌면 부드럽게 — 탁나 [탕나])·
+  //  성씨 끝 글자 → 이름 첫 글자 음령오행·성씨와 이름 첫 글자의 모음 소리(같으면 낮게)·이름 두 글자 음령오행·성+이름 초성 다양성·리듬·
+  //  이름 자리에 흔한 소리인지·받침 수로 발음 조화를 매기고(2026-11-27 — 옛 산식의 음절 길이 가산은 뺐다), 그 앞쪽 후보를 ScoringService 종합 점수로
+  //  다시 줄 세운다). 옛 문구는 외자 이름 배치·종성 조절·'이름이 튀지 않게 균형'·의미 선별처럼 엔진에 없는 일을 말했고, 흔한 성씨(김)에도
+  //  '단음 희귀형'이라 했다(2026-10-28). 11/27 재검토: 고려사항 첫 줄이 음령오행·모음 소리 항목을 말하지 않았다
   const lastChar = response.lastName.slice(-1);
   const totalSyllables = isCompound ? "네" : "세";
   const surnameAnalysis: RareSurnameAnalysis = {
@@ -242,7 +245,7 @@ function buildRareResultData(
     phoneticAnalysis:
       response.phoneticAnalysis || "성씨 발음 분석 정보를 불러올 수 없었어요.",
     considerations: [
-      `성씨 끝 글자 '${lastChar}'${josa(lastChar, "과/와")} 이름 첫 글자가 이어지는 소리를 점수에 넣었어요.`,
+      `성씨 끝 글자 '${lastChar}'${josa(lastChar, "과/와")} 이름 첫 글자가 이어지는 소리(받침 때문에 이름 첫소리가 바뀌는지), 두 글자의 음령오행과 모음 소리를 점수에 넣었어요.`,
       `성과 이름 ${totalSyllables} 글자의 첫소리(초성)가 서로 겹치지 않는지, 이어 읽을 때 리듬이 고른지, 이름에 흔히 쓰는 소리인지도 함께 봤어요.`,
       ...(avgFinal != null
         ? [
@@ -258,7 +261,8 @@ function buildRareResultData(
       {
         key: "phonetic",
         label: "발음 균형",
-        detail: "성씨 끝소리와 이름 첫소리가 부드럽게 이어지고, 같은 자음이 잇달아 나오지 않는 이름을 우선했어요.",
+        detail:
+          "성씨 받침 때문에 이름 첫소리가 된소리·거센소리 등으로 바뀌지 않고 부드럽게 이어지며, 같은 자음이 잇달아 나오지 않고 성씨와 이름 첫 글자의 모음 소리가 겹치지 않는 이름을 우선했어요.",
       },
       {
         // 옛 '희귀도 매칭'(성씨에 맞춰 흔하지 않은 이름 선별)은 엔진에 없는 단계였다 — 엔진이 실제로 거르는 것만 적는다

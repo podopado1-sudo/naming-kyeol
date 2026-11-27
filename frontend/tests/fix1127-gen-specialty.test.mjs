@@ -150,3 +150,44 @@ test("/creative — 안내는 실제 결과를 말하고, 예시 낱말은 서�
   const words = new Set([...table[1].matchAll(/"([가-힣]+)"/g)].map((x) => x[1]));
   for (const ex of m[1].split("·")) assert.ok(words.has(ex), `예시 '${ex}'가 서버 표에 없다`);
 });
+
+// ─── 11/27 재검토 반영 — /creative 메타 설명 · /rare-surname 고려사항 ───────────────────────
+
+function verifiedSurnameWords() {
+  const engine = fromRepo("Application/Engines/CreativeNamingEngine.cs");
+  const table = /VerifiedSurnameWords = new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/.exec(engine);
+  assert.ok(table, "서버 검수 낱말 표");
+  return new Set([...table[1].matchAll(/"([가-힣]+)"/g)].map((x) => x[1]));
+}
+
+test("/creative 메타 설명 — 엔진에 없는 예시를 쓰지 않고 page.tsx 안내와 같은 것을 말한다", () => {
+  // 옛 설명 '성씨의 한자 뜻을 활용해 … 김(金)+빛나리, 박(朴)+소담 같은 의미 연결형 작명'은 엔진에 없는 예시(빛나리)와 자리를 받지 않는 뜻 확장 행(소담)이었다
+  const layout = stripComments(read("app/creative/layout.tsx"));
+  const page = stripComments(read("app/creative/page.tsx"));
+  for (const gone of ["빛나리", "소담", "한자 뜻", "의미 연결형", "문장형", "하나의 문장"])
+    assert.ok(!layout.includes(gone), `메타 설명의 옛 약속 '${gone}'`);
+  const desc = /description:\s*"([^"]+)"/.exec(layout);
+  assert.ok(desc, "메타 description");
+  const m = /성씨와 이어 읽으면 낱말이 되는 이름\(([^)]*)처럼 그런 짝이 있는 성씨만\)과, 성씨와 발음이 어울리는 흔치 않은 실명/.exec(desc[1]);
+  assert.ok(m, `메타 설명이 page.tsx 안내와 같은 두 갈래를 말한다: ${desc[1]}`);
+  const words = verifiedSurnameWords();
+  for (const ex of m[1].split("·")) assert.ok(words.has(ex), `메타 설명 예시 '${ex}'가 서버 표에 없다`);
+  // page.tsx 안내의 예시와 같은 낱말
+  const pageEx = /성씨와 이어 읽으면 낱말이 되는 이름\(([^)]*)처럼/.exec(page);
+  assert.ok(pageEx);
+  assert.equal(m[1], pageEx[1]);
+  const og = /openGraph:[\s\S]*?description:\s*"([^"]+)"/.exec(layout);
+  assert.ok(og && og[1].includes("낱말이 되는 이름") && og[1].includes("흔치 않은 실명"), `OG 설명: ${og && og[1]}`);
+});
+
+test("/rare-surname 고려사항·추천 전략 — 엔진 발음 조화 항목(받침 소리 변화·음령오행·모음 소리)을 말하고, 엔진 원문에 그 항목이 있다", () => {
+  // 11/27 재검토: 첫 줄이 '이어지는 소리'만 말해 카드 근거('성씨와 이름 첫 글자 음령오행 상생'·'모음 소리가 같아')와 어긋났다
+  const page = stripComments(read(RARE_PAGE));
+  assert.match(page, /이름 첫 글자가 이어지는 소리\(받침 때문에 이름 첫소리가 바뀌는지\), 두 글자의 음령오행과 모음 소리를 점수에 넣었어요/);
+  assert.match(page, /이름 첫소리가 된소리·거센소리 등으로 바뀌지 않고 부드럽게 이어지며/);
+  assert.match(page, /성씨와 이름 첫 글자의 모음 소리가 겹치지 않는 이름/);
+  const engine = fromRepo("Application/Engines/RareSurnameEngine.cs");
+  assert.match(engine, /EvalOhaengSynergy\(lastName\[\^1\]\.ToString\(\), first\)/, "성씨 끝 글자 → 이름 첫 글자 음령오행");
+  assert.match(engine, /SameVowelSound\(lastName\[\^1\], first\[0\]\)/, "성씨와 이름 첫 글자 모음 소리");
+  assert.match(engine, /JointChange\.NameTense/, "이름 첫소리가 된소리로 바뀌는 칸");
+});
