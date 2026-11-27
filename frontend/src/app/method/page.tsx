@@ -69,10 +69,10 @@ interface PrincipleCard {
 
 const AESTHETIC_ROWS: PillarRow[] = [
   { label: "발음", weight: 30, detail: "자음·모음 흐름, 동음 반복 회피, 입에 붙는지" },
-  { label: "리듬", weight: 25, detail: "음절 강약, 받침 분포, 단조로움 방지" },
+  { label: "리듬", weight: 25, detail: "음절 강약, 받침 분포, 단조로움 방지 — 두 글자 이름은 18점이 최고(평가 화면 막대는 이름 길이의 최고점 기준)" },
   { label: "음절", weight: 15, detail: "성씨와의 결합 길이, 4·5음절 무리한 조합 감점" },
   { label: "세대 중립", weight: 15, detail: "특정 연대 유행 이름 회피" },
-  { label: "의미", weight: 10, detail: "한자 사전적 뜻의 긍정·중립 여부" },
+  { label: "의미", weight: 10, detail: "한자 사전적 뜻의 긍정·중립 여부 — 톤을 고르지 않으면 9점이 최고" },
 ];
 
 const HARMONY_ROWS: PillarRow[] = [
@@ -305,7 +305,7 @@ export default function MethodPage() {
               title="미학 점수"
               subtitle="100점 만점 · 가중치 70%"
               rows={AESTHETIC_ROWS}
-              tail="톤·성별 보너스 가산, 부적절 패턴 감점"
+              tail="톤·성별 보너스와 복성·희귀 성씨 리듬 보정 가감, 부정 연상 감점(겹친 연상은 한 번만)"
               accent="var(--color-teal)"
             />
             <ScoreBlock

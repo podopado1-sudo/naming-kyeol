@@ -58,9 +58,21 @@ import {
   shareNotice,
   shareOrCopy,
 } from "@/lib/hanja-summary-text";
-import type { GenerationFit, NameEvaluationResponse } from "@/lib/types";
+import type { AestheticBreakdown, GenerationFit, NameEvaluationResponse } from "@/lib/types";
 
 import { evaluateHref, similarSearchHref, type EvalInput } from "./evaluate-params";
+
+/**
+ * 미학 응답의 2026-11-27 추가 필드(백엔드 AestheticBreakdownDto) — 옛 백엔드면 없다.
+ * surnameBonus: 복성·흔하지 않은 성씨 리듬 보정(표의 '성씨 리듬 보정' 행 — 옛 화면은 총점에만 들어가 행 합 ≠ 총점, surname-bonus-hidden).
+ * rhythmMax·meaningMax: 이 이름 길이·톤에서 받을 수 있는 가장 높은 리듬·의미 점수(2음절 리듬 18 · 중립 톤 의미 9 — 결정 B, 점수는 그대로).
+ * 막대 만점을 화면이 엔진 규칙으로 따로 계산하지 않고 서버 값을 그린다.
+ */
+type AestheticWithRows = AestheticBreakdown & {
+  surnameBonus?: number;
+  rhythmMax?: number;
+  meaningMax?: number;
+};
 
 // ============================================================
 // 백엔드 → 디자인 매핑
@@ -151,14 +163,18 @@ export function EvaluateResultView({
         }
       : null;
 
+  // 미학 표 — 행을 모두 더하면 총점(0~100 자르기 전). 리듬·의미 막대의 만점은 서버가 주는 실제 최대(옛 백엔드면 명목 25·10) —
+  // 옛 /25·/10 눈금에서는 가장 좋은 2음절 이름도 리듬 막대가 72% 에서 멈춰 '높음' 색이 될 수 없었다(aesthetic-subscore-max).
+  const aesthetic: AestheticWithRows = data.aesthetic;
   const aestheticRows = [
     { label: "발음", value: data.aesthetic.pronunciation, max: 30 },
-    { label: "리듬", value: data.aesthetic.rhythm, max: 25 },
+    { label: "리듬", value: data.aesthetic.rhythm, max: aesthetic.rhythmMax || 25 },
     { label: "음절", value: data.aesthetic.syllable, max: 15 },
     { label: "세대 중립", value: data.aesthetic.neutrality, max: 15 },
-    { label: "의미", value: data.aesthetic.meaning, max: 10 },
+    { label: "의미", value: data.aesthetic.meaning, max: aesthetic.meaningMax || 10 },
     { label: "톤 보너스", value: data.aesthetic.toneBonus, max: 0, bonus: true },
     { label: "성별 보너스", value: data.aesthetic.genderBonus, max: 0, bonus: true },
+    { label: "성씨 리듬 보정", value: aesthetic.surnameBonus ?? 0, max: 0, bonus: true },
     { label: "감점", value: -data.aesthetic.penalty, max: 0, bonus: true },
   ].filter((r) => r.max > 0 || r.value !== 0);
 

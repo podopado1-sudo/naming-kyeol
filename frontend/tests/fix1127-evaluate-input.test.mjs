@@ -404,8 +404,9 @@ test("톤 도움말은 '의미' 줄의 톤 가점(+1)도 말한다 — Aesthetic
       "또 이름 음절로 읽는 한자 가운데 고른 톤으로 분류된 글자가 하나라도 있으면(화면에 보이는 한자가 아니어도) 의미 점수가 1점 올라요. 이 1점은 따로 줄 없이 ‘의미’ 줄에 들어가요.",
     ),
   );
-  // 결과 화면의 '의미' 줄(만점 10 — 늘 그린다)
-  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "의미", value: data\.aesthetic\.meaning, max: 10 \}/);
+  // 결과 화면의 '의미' 줄(늘 그린다). 2026-11-27 미학 갈래 결정 B: 막대 만점은 서버가 주는 실제 최대(meaningMax — 중립 9·부드러운/강한 10,
+  // 옛 백엔드면 10)라 고정 'max: 10' 대신 그 값을 본다 — 톤 가점 1점이 이 줄의 10점 만점을 채우는 것은 그대로다
+  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "의미", value: data\.aesthetic\.meaning, max: aesthetic\.meaningMax \|\| 10 \}/);
 
   const engine = readAt(FRONT, "..", "Application", "Engines", "AestheticEngine.cs");
   // 고른 톤이 의미 평가로 들어가고, 원점수 ×0.10 이 '의미' 줄이다
