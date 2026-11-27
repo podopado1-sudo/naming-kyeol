@@ -218,7 +218,18 @@ public class RareSurnameEngine : IRareSurnameEngine
     }
 
     /// <summary>
-    /// 성씨 발음 특성 분석
+    /// 이름 첫 글자 초성 — 발음 분석 문장이 훑는 순서(문장에 나오는 순서). ㄹ 은 없다: 생성 경로 공용 관문(두음 — 자모 규칙)이 ㄹ 로 시작하는 이름을 만들지 않는다.
+    /// 평음 다섯은 된소리 예시가 거르기(같은 자음 겹침 — 탁가)에 걸리지 않게 ㅅ·ㅈ 을 앞에 둔다
+    /// </summary>
+    private static readonly string[] PhoneticSampleInitials =
+        { "ㅇ", "ㄴ", "ㅁ", "ㅅ", "ㅈ", "ㄱ", "ㄷ", "ㅂ", "ㅎ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ" };
+
+    /// <summary>
+    /// 성씨 발음 특성 분석 — /rare-surname '발음 분석' 문장. 점수와 같은 표(<see cref="JointRule"/>·<see cref="JointBand"/>)에서 만든다:
+    /// 이름 첫 초성마다 성씨 끝 글자 + (초성 + ㅏ) 를 그 표로 매겨, 카드 근거(<see cref="ScoreCandidateCore"/>)와 같은 띠
+    /// (0.85 이상 '부드럽게 이어짐' · 0.65 이상 '무난' · 그 아래 '딱딱함')로 묶고, 소리가 바뀌는 칸은 바뀐 소리를 적는다.
+    /// 옛 문장은 받침 유무만 보고 받침 있는 성 모두에 'ㅇ/ㄴ/ㅁ 시작이면 부드럽다', 받침 없는 성에 '자음으로 시작하면 구분감이 생겨 좋다'고 했다 —
+    /// 앞의 것은 설(ㄹ 받침 + ㄴ → [설라]) 카드의 감점 근거와, 뒤의 것은 점수(받침 없는 성은 ㅇ 시작이 가장 높다 — EvalSurnameFlow)와 반대였다(2026-11-27 재검토)
     /// </summary>
     public string AnalyzePhonetics(string surname)
     {
@@ -226,26 +237,291 @@ public class RareSurnameEngine : IRareSurnameEngine
             return "성씨가 비어 있습니다.";
 
         var lastChar = surname[^1];
-        var (initial, vowel, final_) = KoreanUtils.Decompose(lastChar);
-        var hasFinal = !string.IsNullOrEmpty(final_);
+        if (!IsHangulSyllable(lastChar))
+            return $"성씨 '{surname}': 한글 성씨가 아니어서 발음을 나눠 보지 못했어요.";
 
-        var parts = new List<string>();
-
-        parts.Add($"초성 '{initial}'");
-
-        if (hasFinal)
+        var (initial, vowel, rawFinal) = KoreanUtils.Decompose(lastChar);
+        var final_ = PhonologyJointLoader.NormalizeFinal(rawFinal);
+        // 복성은 이름과 맞닿는 끝 글자를 밝힌다(남궁 → '궁')
+        var who = surname.Length > 1 ? $"성씨 '{surname}'(끝 글자 '{lastChar}')" : $"성씨 '{surname}'";
+        var sentences = new List<string>
         {
-            parts.Add($"받침 '{final_}' 있음");
-            parts.Add("이름 첫 글자가 모음이나 ㅇ/ㄴ/ㅁ으로 시작하면 부드럽게 연결됩니다");
-        }
-        else
+            string.IsNullOrEmpty(final_)
+                ? $"{who}: 초성 '{initial}', 받침 없음 — 이름 첫소리가 성씨 받침 때문에 바뀌는 일이 없습니다."
+                : $"{who}: 초성 '{initial}', 받침 '{final_}'."
+        };
+
+        var rows = PhoneticSampleInitials
+            .Select(ini =>
+            {
+                var sample = ComposeSyllable(ini, VowelA, "");
+                var (ratio, change) = JointRule(lastChar, sample);
+                return (Initial: ini, Sample: sample, Ratio: ratio, Change: change, Band: JointBand(ratio));
+            })
+            .ToList();
+
+        // ① 부드럽게 이어짐(0.85 이상) — 연음·성씨 받침만 바뀌는 칸은 그 소리를 함께 적는다
+        var smooth = rows.Where(r => r.Band == JointBandKind.Smooth).ToList();
+        if (smooth.Count > 0)
         {
-            parts.Add("받침 없음");
-            parts.Add("이름 첫 글자가 자음으로 시작하면 구분감이 생겨 좋습니다");
+            var liaison = smooth.Where(r => r.Change == JointChange.Liaison).ToList();
+            var surnameOnly = smooth.Where(r => r.Change is JointChange.SurnameNasal or JointChange.SurnameLiquid).ToList();
+            var details = new List<string>();
+            if (liaison.Count > 0)
+                details.Add($"{JamoList(liaison.Select(r => r.Initial))} 앞에서는 받침이 넘어가 이어 읽{(surnameOnly.Count > 0 ? "히고" : "혀요")}" +
+                            $"({Example(lastChar, liaison[0].Sample, JointChange.Liaison)})");
+            if (surnameOnly.Count > 0)
+            {
+                var how = surnameOnly[0].Change == JointChange.SurnameNasal ? "콧소리로" : "'ㄹ'로";
+                details.Add($"{JamoList(surnameOnly.Select(r => r.Initial))} 앞에서는 받침만 {how} 바뀌어" +
+                            $"({Example(lastChar, surnameOnly[0].Sample, surnameOnly[0].Change)}) 이름 소리는 그대로예요");
+            }
+            var head = $"이름 첫 글자가 {JamoList(smooth.Select(r => r.Initial))}{JamoEuro(smooth[^1].Initial)} 시작하면 부드럽게 이어집니다";
+            sentences.Add(details.Count == 0 ? head + "." : $"{head} — {string.Join(", ", details)}.");
         }
 
-        return $"성씨 '{surname}': {string.Join(", ", parts)}.";
+        // ② 이름 첫소리가 바뀜(딱딱함 띠) — 바뀐 소리마다 한 묶음
+        var shifted = rows.Where(r => r.Band == JointBandKind.Rough && IsNameShift(r.Change)).ToList();
+        if (shifted.Count > 0)
+        {
+            var parts = shifted
+                .GroupBy(r => r.Change)
+                .Select((g, i) => $"{JamoList(g.Select(r => r.Initial))}{JamoEuro(g.Last().Initial)} 시작하면 {(i == 0 ? "이름 첫소리가 " : "")}" +
+                                  $"{ChangeLabel(g.Key)}({Example(lastChar, g.First().Sample, g.Key)})")
+                .ToList();
+            sentences.Add($"{string.Join(", ", parts)} 바뀌어 점수를 낮게 줍니다.");
+        }
+
+        // ③ 소리는 그대로인데 딱딱한 칸(받침 없는 성의 된소리 — 0.65 아래)
+        var plainRough = rows.Where(r => r.Band == JointBandKind.Rough && !IsNameShift(r.Change)).ToList();
+        if (plainRough.Count > 0)
+            sentences.Add($"{JamoList(plainRough.Select(r => r.Initial))}{JamoEuro(plainRough[^1].Initial)} 시작하면 다소 딱딱하게 들려 점수를 낮게 줍니다.");
+
+        // ④ 나머지 — 무난(0.65 이상, 소리 그대로). ①~③이 이미 적은 자음 밖이라 '그 밖의 자음'
+        if (rows.Any(r => r.Band == JointBandKind.Ok))
+            sentences.Add($"그 밖의 자음으로 시작하면 {(string.IsNullOrEmpty(final_) ? "" : "소리가 바뀌지 않아 ")}무난합니다.");
+
+        // ⑤ 성씨 모음과 같은 모음 소리로 시작하는 이름(작명 스킬 10 — ScoreCandidateCore 2-3)
+        var sameVowel = SameVowelExamples(lastChar);
+        var label = VowelSoundLabel(vowel);
+        sentences.Add(label.EndsWith("소리", StringComparison.Ordinal)
+            ? $"성씨 모음과 같은 {label}로 시작하는 이름{(sameVowel.Length > 0 ? $"({sameVowel} …)" : "")}은 단조롭게 들려 점수를 조금 낮게 줍니다."
+            : $"성씨 모음 {label}와 같은 모음으로 시작하는 이름{(sameVowel.Length > 0 ? $"({sameVowel} …)" : "")}은 단조롭게 들려 점수를 조금 낮게 줍니다.");
+
+        return string.Join(" ", sentences);
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 성씨 끝소리 ↔ 이름 첫소리 — 점수(EvalSurnameJoint)와 발음 분석 문장(AnalyzePhonetics)이 함께 쓰는 표
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>성씨 끝 받침과 이름 첫 초성이 만날 때의 소리 변화 (표준 발음법 — 7종성으로 묶은 받침 기준)</summary>
+    private enum JointChange
+    {
+        /// <summary>소리 그대로 — 받침 없는 성, 울림소리 받침(ㄴ·ㄹ·ㅁ·ㅇ) 뒤 평음(김가 [김가]), ㅇ 받침 뒤 모음(봉아 [봉아])</summary>
+        None,
+        /// <summary>연음 — 받침이 이름 첫 글자로 넘어가 이어 읽힌다(김아 → [기마]). 이름 첫 자음이 다른 소리로 바뀌지는 않는다</summary>
+        Liaison,
+        /// <summary>성씨 받침만 콧소리로(탁나 → [탕나]) — 이름 첫소리는 그대로</summary>
+        SurnameNasal,
+        /// <summary>성씨 받침 ㄴ 만 ㄹ 로(편리 → [펼리]) — 이름 첫소리는 그대로</summary>
+        SurnameLiquid,
+        /// <summary>이름 첫소리가 된소리로(탁수 → [탁쑤])</summary>
+        NameTense,
+        /// <summary>이름 첫소리가 거센소리로(탁하 → [타카])</summary>
+        NameAspirate,
+        /// <summary>이름 첫소리 ㄹ 이 ㄴ 으로(김리 → [김니] · 탁리 → [탕니])</summary>
+        NameNasal,
+        /// <summary>이름 첫소리 ㄴ 이 ㄹ 로(설나 → [설라])</summary>
+        NameLiquid,
+    }
+
+    private enum JointBandKind { Smooth, Ok, Rough }
+
+    /// <summary>카드 근거와 발음 분석 문장이 같은 띠를 쓴다 — 0.85 이상 '매우 자연스러움' · 0.65 이상 '무난' · 그 아래 '다소 딱딱함'</summary>
+    private static JointBandKind JointBand(double ratio)
+        => ratio >= 0.85 ? JointBandKind.Smooth : ratio >= 0.65 ? JointBandKind.Ok : JointBandKind.Rough;
+
+    private static bool IsNameShift(JointChange c)
+        => c is JointChange.NameTense or JointChange.NameAspirate or JointChange.NameNasal or JointChange.NameLiquid;
+
+    /// <summary>
+    /// 성씨 끝 글자 ↔ 이름 첫 글자 (0~1, 소리 변화). 받침이 없으면 <see cref="NamingPrinciples.EvalSurnameFlow"/> 그대로(소리 변화 없음).
+    /// 받침이 있으면 받침을 7종성으로 묶어(<see cref="PhonologyJointLoader.NormalizeFinal"/>) 표준 발음법의 소리 변화를 보고, 기준은 하나 —
+    /// **이름 첫소리가 다른 소리로 바뀌면 딱딱함(0.5 이하), 성씨 받침만 바뀌고 이름 소리가 그대로면 부드러움(0.85)**.
+    ///   장애음 받침(ㄱ·ㄷ·ㅂ — 탁·국·복·섭): ㄴ·ㅁ 앞 비음화는 성씨 받침만 바뀐다(탁민 → [탕민] — 0.85) · 평음 앞 경음화(탁수 → [탁쑤] — 0.5) ·
+    ///     ㅎ 앞 격음화(탁하 → [타카] — 0.5) · ㄹ 앞 비음화는 둘 다 바뀐다(탁린 → [탕닌] — 0.35)
+    ///   ㄴ 받침(편·반·빈): ㄹ 앞 유음화는 성씨 받침만(편리 → [펼리] — 0.85) / ㄹ 받침(설·필): ㄴ 앞 유음화는 이름 첫소리가(설나 → [설라] — 0.45) /
+    ///   ㅁ·ㅇ 받침(김·남궁·봉): ㄹ 앞 비음화는 이름 첫소리가(김리 → [김니] — 0.5)
+    ///   울림소리 받침(ㄴ·ㄹ·ㅁ·ㅇ) 뒤 평음은 그대로 난다(김가 [김가] — 0.75, 받침 없는 성의 평음과 같은 값).
+    /// 이름 첫 초성이 ㅇ 이면 공용 함수와 같은 1.0, 격음·경음 초성은 공용 함수와 같은 0.65.
+    /// 같은 날 1차 수정은 장애음 받침 + ㄴ·ㅁ(탁민·국미·복나)을 0.45 로 깎아(경음화 0.5 보다 낮게) '발음 분석'의 'ㄴ/ㅁ 시작이면 부드럽다'와 같은 화면에서 어긋났고,
+    /// 작명 스킬 9(<see cref="NamingPrinciples.EvalConsonantAssimilation"/> — 받침 ㄱㄷㅂ + 초성 ㄴㅁ 비음화는 자연스러움 0.95, ㄴ+ㄹ 유음화 0.85)·
+    /// /evaluate 강점 줄('성씨 받침 + 이름 초성 'ㄴ' → 부드러운 연결')과도 반대였다(2026-11-27 재검토) — 이름 소리가 그대로인 변화는 부드러운 띠로 돌렸다.
+    /// 공용 함수(EvalSurnameFlow)는 받침 유무만 보고 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 적용해, 김·남궁·봉·탁·편이 같은 이름에 같은 점수를 받았다
+    /// (rare-surname-score-saturated) — 공용 함수는 다른 엔진도 써서 여기서만 세분한다.
+    /// </summary>
+    private static (double Ratio, JointChange Change) JointRule(char surnameLast, char nameFirst)
+    {
+        var (_, _, rawFinal) = KoreanUtils.Decompose(surnameLast);
+        if (string.IsNullOrEmpty(rawFinal))
+            return (NamingPrinciples.EvalSurnameFlow(surnameLast.ToString(), nameFirst.ToString()), JointChange.None);
+
+        var final_ = PhonologyJointLoader.NormalizeFinal(rawFinal);
+        var (initial, _, _) = KoreanUtils.Decompose(nameFirst);
+        bool obstruentFinal = final_ is "ㄱ" or "ㄷ" or "ㅂ";
+
+        switch (initial)
+        {
+            case "ㅇ":
+                return (1.0, final_ == "ㅇ" ? JointChange.None : JointChange.Liaison);
+            case "ㄴ":
+                if (obstruentFinal) return (0.85, JointChange.SurnameNasal);
+                if (final_ == "ㄹ") return (0.45, JointChange.NameLiquid);
+                return (0.9, JointChange.None);
+            case "ㅁ":
+                return obstruentFinal ? (0.85, JointChange.SurnameNasal) : (0.85, JointChange.None);
+            case "ㄹ":
+                if (obstruentFinal) return (0.35, JointChange.NameNasal);
+                if (final_ == "ㄴ") return (0.85, JointChange.SurnameLiquid);
+                if (final_ is "ㅁ" or "ㅇ") return (0.5, JointChange.NameNasal);
+                return (0.85, JointChange.None);
+            case "ㄱ" or "ㄷ" or "ㅂ" or "ㅅ" or "ㅈ":
+                return obstruentFinal ? (0.5, JointChange.NameTense) : (0.75, JointChange.None);
+            case "ㅎ":
+                return obstruentFinal ? (0.5, JointChange.NameAspirate) : (0.65, JointChange.None);
+            default:
+                return (0.65, JointChange.None);
+        }
+    }
+
+    /// <summary>카드 근거 한 줄 — 소리가 바뀌는 칸만(연음·소리 그대로는 null → 띠 문장 '매우 자연스러움'·'무난'·'다소 딱딱함')</summary>
+    private static string? JointNote(char surnameLast, char nameFirst, JointChange change)
+    {
+        var (_, _, rawFinal) = KoreanUtils.Decompose(surnameLast);
+        var final_ = PhonologyJointLoader.NormalizeFinal(rawFinal);
+        var (initial, _, _) = KoreanUtils.Decompose(nameFirst);
+        var example = Example(surnameLast, nameFirst, change);
+        return change switch
+        {
+            JointChange.SurnameNasal => $"성씨 받침 '{final_}'이 '{initial}' 앞에서 콧소리로 남(비음화 — {example}) · 이름 첫소리는 그대로라 자연스러움",
+            JointChange.SurnameLiquid => $"성씨 받침 'ㄴ'이 'ㄹ' 앞에서 'ㄹ'로 남(유음화 — {example}) · 이름 첫소리는 그대로라 자연스러움",
+            JointChange.NameTense => $"이름 첫소리 '{initial}'이 성씨 받침 '{final_}' 뒤에서 된소리로 바뀜(경음화 — {example})",
+            JointChange.NameAspirate => $"이름 첫소리 'ㅎ'이 성씨 받침 '{final_}'과 합쳐 거센소리로 바뀜(격음화 — {example})",
+            JointChange.NameNasal => $"이름 첫소리 'ㄹ'이 성씨 받침 '{final_}' 뒤에서 'ㄴ'으로 바뀜(비음화 — {example})",
+            JointChange.NameLiquid => $"이름 첫소리 'ㄴ'이 성씨 받침 'ㄹ' 뒤에서 'ㄹ'로 바뀜(유음화 — {example})",
+            _ => null,
+        };
+    }
+
+    private static string ChangeLabel(JointChange c) => c switch
+    {
+        JointChange.NameTense => "된소리로",
+        JointChange.NameAspirate => "거센소리로",
+        JointChange.NameNasal => "'ㄴ'으로",
+        JointChange.NameLiquid => "'ㄹ'로",
+        _ => "",
+    };
+
+    // 한글 음절 조립 — 소리 변화 예시([탕나]·[탁쑤]·[타카])를 만든다. 음절 = 0xAC00 + (초성×21 + 중성)×28 + 종성
+    private const string InitialJamo = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+    private static readonly string[] FinalJamo =
+        { "", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ" };
+    private const int VowelA = 0; // ㅏ
+
+    private static char ComposeSyllable(string initial, int vowelIndex, string final_)
+        => (char)(0xAC00 + (InitialJamo.IndexOf(initial, StringComparison.Ordinal) * 21 + vowelIndex) * 28 + Array.IndexOf(FinalJamo, final_));
+
+    private static (string Initial, int Vowel, string Final) SplitSyllable(char syllable)
+    {
+        int i = syllable - 0xAC00;
+        return (InitialJamo[i / 588].ToString(), i % 588 / 28, FinalJamo[i % 28]);
+    }
+
+    /// <summary>'탁나 → [탕나]' 꼴 — 두 글자(성씨 끝 글자 + 이름 첫 글자)와 표준 발음</summary>
+    private static string Example(char surnameLast, char nameFirst, JointChange change)
+    {
+        var (si, sv, sf) = SplitSyllable(surnameLast);
+        var (ni, nv, nf) = SplitSyllable(nameFirst);
+        var f7 = PhonologyJointLoader.NormalizeFinal(sf);
+        string nasal = f7 switch { "ㄱ" => "ㅇ", "ㄷ" => "ㄴ", "ㅂ" => "ㅁ", _ => f7 };
+        bool obstruent = f7 is "ㄱ" or "ㄷ" or "ㅂ";
+        (char s, char n) = change switch
+        {
+            JointChange.Liaison => (ComposeSyllable(si, sv, ""), ComposeSyllable(f7, nv, nf)),
+            JointChange.SurnameNasal => (ComposeSyllable(si, sv, nasal), nameFirst),
+            JointChange.SurnameLiquid => (ComposeSyllable(si, sv, "ㄹ"), nameFirst),
+            JointChange.NameTense => (ComposeSyllable(si, sv, f7),
+                ComposeSyllable(ni switch { "ㄱ" => "ㄲ", "ㄷ" => "ㄸ", "ㅂ" => "ㅃ", "ㅅ" => "ㅆ", "ㅈ" => "ㅉ", _ => ni }, nv, nf)),
+            JointChange.NameAspirate => (ComposeSyllable(si, sv, ""),
+                ComposeSyllable(f7 switch { "ㄱ" => "ㅋ", "ㄷ" => "ㅌ", "ㅂ" => "ㅍ", _ => ni }, nv, nf)),
+            JointChange.NameNasal => (obstruent ? ComposeSyllable(si, sv, nasal) : surnameLast, ComposeSyllable("ㄴ", nv, nf)),
+            JointChange.NameLiquid => (surnameLast, ComposeSyllable("ㄹ", nv, nf)),
+            _ => (surnameLast, nameFirst),
+        };
+        return $"{surnameLast}{nameFirst} → [{s}{n}]";
+    }
+
+    private static string JamoList(IEnumerable<string> jamo) => string.Join("·", jamo);
+
+    // 자모 이름(기역·니은 … 히읗)은 모두 받침으로 끝나고 'ㄹ'(리을)만 ㄹ 받침 — 조사는 그 소리로 고른다.
+    // 모음 자모 이름(아·애 … 이)은 모두 받침이 없어 '와'
+    private static string JamoEuro(string lastJamo) => lastJamo == "ㄹ" ? "로" : "으로";
+
+    /// <summary>문장의 같은 모음 예시 — 이름 첫 글자로 흔한 음절(손으로 고른 표) 가운데 그 모음인 앞 셋. 없으면 빈 문자열</summary>
+    private static readonly string[] CommonFirstSyllables =
+        "서 지 민 하 도 수 예 시 주 유 윤 은 연 우 이 아 채 소 태 재 정 성 승 건 다 나 가 희 혜 원 영 경 진 호 보 세 제 율 휘 위 화 환 효 요 교 규 해 한 선 현 준 의 회 외 권 양 향 근 계"
+            .Split(' ');
+
+    private static string SameVowelExamples(char surnameLast)
+        => string.Join("·", CommonFirstSyllables
+            .Where(s => SameVowelSound(surnameLast, s[0]))
+            .Distinct(StringComparer.Ordinal)
+            .Take(3));
+
+    // ═══════════════════════════════════════════════════════════════
+    // 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 — 점수(ScoreCandidateCore 2-3)와 발음 분석 문장이 함께 쓴다
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>같은 모음 소리일 때의 값 — 작명 스킬 10(<see cref="NamingPrinciples.EvalVowelMonotony"/>)의 같은 모음 0.45 와 같다</summary>
+    private const double MonotonousVowelRatio = 0.45;
+
+    /// <summary>
+    /// 모음의 끝소리(이중 모음은 반모음 뒤에 남는 소리) 묶음 — ㅏ·ㅑ·ㅘ [a] / ㅓ·ㅕ·ㅝ [ʌ] / ㅗ·ㅛ [o] / ㅜ·ㅠ [u] / ㅡ [ɨ] / ㅣ·ㅟ·ㅢ [i] /
+    /// ㅐ·ㅒ·ㅔ·ㅖ·ㅙ·ㅞ·ㅚ [e]. ㅢ 는 자음 뒤에서 [ㅣ](표준 발음법 제5항 다만 3 — 희 [히]), ㅚ 는 [ㅞ]로도 발음한다(제4항 붙임),
+    /// ㅐ·ㅔ 는 표준 발음에서는 다르지만 지금 말소리에서 거의 같아 한 묶음으로 본다
+    /// </summary>
+    private static string VowelSound(string vowel) => vowel switch
+    {
+        "ㅏ" or "ㅑ" or "ㅘ" => "ㅏ",
+        "ㅓ" or "ㅕ" or "ㅝ" => "ㅓ",
+        "ㅗ" or "ㅛ" => "ㅗ",
+        "ㅜ" or "ㅠ" => "ㅜ",
+        "ㅡ" => "ㅡ",
+        "ㅣ" or "ㅟ" or "ㅢ" => "ㅣ",
+        "ㅐ" or "ㅒ" or "ㅔ" or "ㅖ" or "ㅙ" or "ㅞ" or "ㅚ" => "ㅔ",
+        _ => vowel,
+    };
+
+    /// <summary>
+    /// 성씨 끝 글자와 이름 첫 글자의 모음 소리가 같은가 — 이웃한 두 음절에 같은 모음 소리가 이어지면 단조롭다(작명 스킬 10 — NamePoolEngine 이 이름 두 글자에 쓰는 규칙을
+    /// 성과 이름 경계에). 이중 모음은 끝소리로 본다(왕하 [왕하] 의 ㅏ 소리 · 용소 의 ㅗ 소리). 옛 산식은 성씨의 모음을 보지 않아, 첫소리(음령)와 받침 부류가 같은 성
+    /// (반·필 — ㅂ·ㅍ 水 + 울림소리 받침, 김·금, 용·왕·옹)이 같은 10개를 받았다(2026-11-27 재검토 — 31개 성 465쌍 가운데 10개 중 8개 이상 겹침 25~33쌍).
+    /// 모음 조화(양성·음성)는 보지 않는다 — data/phonology-vowel-harmony.json v3 가 감점하지 않기로 한 것은 그대로다
+    /// </summary>
+    private static bool SameVowelSound(char surnameLast, char nameFirst)
+        => VowelSound(KoreanUtils.Decompose(surnameLast).vowel) == VowelSound(KoreanUtils.Decompose(nameFirst).vowel);
+
+    /// <summary>'ㅏ' 또는 'ㅏ·ㅑ·ㅘ 소리' — 성씨 모음이 묶음에서 혼자가 아니면 묶음 전체를 적는다</summary>
+    private static string VowelSoundLabel(string surnameVowel)
+    {
+        var key = VowelSound(surnameVowel);
+        var members = AllVowels.Where(v => VowelSound(v) == key).ToList();
+        return members.Count <= 1 ? $"'{surnameVowel}'" : $"'{string.Join("·", members)}' 소리";
+    }
+
+    private static readonly string[] AllVowels =
+        { "ㅏ", "ㅑ", "ㅘ", "ㅓ", "ㅕ", "ㅝ", "ㅗ", "ㅛ", "ㅜ", "ㅠ", "ㅡ", "ㅣ", "ㅟ", "ㅢ", "ㅐ", "ㅒ", "ㅔ", "ㅖ", "ㅙ", "ㅞ", "ㅚ" };
 
     /// <summary>
     /// 한자 기반 이름 후보 생성 — 품질순 발음 풀(<see cref="SelectReadingPool"/>) N×N 전수 조합.
@@ -362,11 +638,12 @@ public class RareSurnameEngine : IRareSurnameEngine
 
     /// <summary>
     /// 발음 조화 점수만 계산 — 한자 옵션은 비워 둔다 (전체 후보 채점용). 0~100, 항목마다 연속값이라 상한에 몰리지 않는다:
-    ///   기본 32 + 성씨 끝소리 ↔ 이름 첫소리 연결 0~20(받침 종류별 소리 변화 — <see cref="EvalSurnameJoint"/>) + 이름 두 글자 음령오행 0~8
-    ///   + 성씨 끝 글자 → 이름 첫 글자 음령오행 0~8 + 성+이름 초성 다양성 0~10
+    ///   기본 26 + 성씨 끝소리 ↔ 이름 첫소리 연결 0~20(받침 종류별 소리 변화 — <see cref="EvalSurnameJoint"/>) + 이름 두 글자 음령오행 0~8
+    ///   + 성씨 끝 글자 → 이름 첫 글자 음령오행 0~8 + 성씨 끝 글자 ↔ 이름 첫 글자 모음 0~6 + 성+이름 초성 다양성 0~10
     ///   + 리듬 0~10(성+이름 전체 6 · 이름 안 받침 리듬 4) + 이름다움(이름 자리 음절의 흔함) 0~8 + 받침 수 0~4.
     /// 1차 수정(기본 40, 성씨 쪽은 받침 유무뿐)은 받침 있는 성끼리 앞쪽 후보가 거의 같아 김·남궁이 순서만 다른 같은 10개였다 —
-    /// 받침 종류와 성씨 초성의 음령오행을 더해(기본 40 → 32) 성씨마다 앞쪽이 갈리게 했다(같은 날 검토).
+    /// 받침 종류와 성씨 초성의 음령오행을 더해(기본 40 → 32) 성씨마다 앞쪽이 갈리게 했다(같은 날 검토). 재검토에서 첫소리·받침 부류가 같은 성(반·필·김·금)이
+    /// 여전히 같은 10개라 성씨 모음을 더했다(기본 32 → 26).
     /// 옛 산식은 항목마다 구간 점수(+15/+8/−5 등)라 조건을 다 채운 조합 수백 개가 100(받침 없는 성 99·복성 98)에 몰려,
     /// 성이 달라도 같은 이름 10개가 같은 점수·같은 순서였다(rare-surname-score-saturated, 2026-11-27 — 김·봉 2025-03-02 10개 모두 100).
     /// 음절 길이 가산(3음절 +5·4음절 +3)은 한 요청 안 후보가 모두 같은 길이라 가르지 못해 뺐다.
@@ -374,7 +651,7 @@ public class RareSurnameEngine : IRareSurnameEngine
     private static RareSurnameCandidate ScoreCandidateCore(string lastName, string name)
     {
         var fullName = lastName + name;
-        double score = 32; // 기준점
+        double score = 26; // 기준점
         var reasons = new List<string>();
 
         // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~20) — 받침이 있으면 받침 종류(7종성)마다 실제 소리 변화(비음화·유음화·경음화·격음화)를 본다
@@ -405,6 +682,15 @@ public class RareSurnameEngine : IRareSurnameEngine
             score += surnameOhaeng * 8;
             if (surnameOhaeng >= 0.85) reasons.Add("성씨와 이름 첫 글자 음령오행 상생");
             else if (surnameOhaeng <= 0.2) reasons.Add("성씨와 이름 첫 글자 음령오행 상극");
+        }
+
+        // 2-3. 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 (0~6) — <see cref="SameVowelSound"/>
+        if (first != null && IsHangulSyllable(lastName[^1]) && IsHangulSyllable(first[0]))
+        {
+            bool same = SameVowelSound(lastName[^1], first[0]);
+            score += (same ? MonotonousVowelRatio : 1.0) * 6;
+            if (same)
+                reasons.Add($"성씨와 이름 첫 글자의 모음 소리가 같아 단조롭게 들림({VowelSoundLabel(KoreanUtils.Decompose(lastName[^1]).vowel)} — {lastName[^1]}{first})");
         }
 
         // 3. 성+이름 초성 다양성 (0~10)
@@ -460,52 +746,20 @@ public class RareSurnameEngine : IRareSurnameEngine
     }
 
     /// <summary>
-    /// 성씨 끝 받침 ↔ 이름 첫 초성 (0~1, 소리가 바뀌면 그 까닭 문장). 받침이 없으면 <see cref="NamingPrinciples.EvalSurnameFlow"/> 그대로.
-    /// 받침이 있으면 받침을 7종성으로 묶어(<see cref="PhonologyJointLoader.NormalizeFinal"/>) 표준 발음법의 소리 변화를 본다 —
-    ///   장애음 받침(ㄱ·ㄷ·ㅂ — 탁·국·복): ㄴ·ㅁ 앞 비음화(탁민 → [탕민]) · ㄹ 앞 비음화(탁린 → [탕닌]) · 평음 앞 경음화(탁수 → [탁쑤]) · ㅎ 앞 격음화(탁하 → [타카])
-    ///   ㄴ 받침(편·반·진): ㄹ 앞 유음화(편리 → [펼리]) / ㄹ 받침: ㄴ 앞 유음화(설나 → [설라]) / ㅁ·ㅇ 받침(김·남궁·봉): ㄹ 앞 비음화(김리 → [김니])
-    ///   울림소리 받침(ㄴ·ㄹ·ㅁ·ㅇ) 뒤 평음은 그대로 난다(김가 [김가]) — 받침 없는 성의 평음과 같은 값.
-    /// 공용 함수는 받침 유무만 보고 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 적용해, 김·남궁·봉·탁·편이 같은 이름에 같은 점수를 받았다
-    /// (rare-surname-score-saturated 검토 2026-11-27 — 김·남궁 상위 10 이 순서만 다른 같은 10개). 공용 함수는 다른 엔진도 써서 여기서만 세분한다.
-    /// 이름 첫 초성이 ㅇ이면 연음(김아 → [기마])이든 아니든(봉아 [봉아]) 공용 함수와 같은 1.0, 격음·경음 초성은 공용 함수와 같은 0.65.
+    /// 성씨 끝 받침 ↔ 이름 첫 초성 (0~1, 소리가 바뀌면 그 까닭 문장) — 규칙은 <see cref="JointRule"/> 한 표, 문장은 <see cref="JointNote"/>.
+    /// 같은 표로 '발음 분석'(<see cref="AnalyzePhonetics"/>)을 만든다 — 카드 근거와 성씨 설명이 같은 근거를 말한다
     /// </summary>
     private static (double Ratio, string? Note) EvalSurnameJoint(string lastName, string name)
     {
-        if (string.IsNullOrEmpty(lastName) || string.IsNullOrEmpty(name))
+        if (string.IsNullOrEmpty(lastName) || string.IsNullOrEmpty(name)
+            || !IsHangulSyllable(lastName[^1]) || !IsHangulSyllable(name[0]))
             return (NamingPrinciples.EvalSurnameFlow(lastName, name), null);
 
-        var (_, _, rawFinal) = KoreanUtils.Decompose(lastName[^1]);
-        if (string.IsNullOrEmpty(rawFinal))
-            return (NamingPrinciples.EvalSurnameFlow(lastName, name), null);
-
-        var final_ = PhonologyJointLoader.NormalizeFinal(rawFinal);
-        var (initial, _, _) = KoreanUtils.Decompose(name[0]);
-        bool obstruentFinal = final_ is "ㄱ" or "ㄷ" or "ㅂ";
-        string pair = $"{lastName[^1]}{name[0]}";
-
-        switch (initial)
-        {
-            case "ㅇ":
-                return (1.0, null);
-            case "ㄴ" or "ㅁ":
-                if (obstruentFinal) return (0.45, $"성씨 받침 '{final_}'이 '{initial}' 앞에서 콧소리로 바뀜(비음화 — {pair})");
-                if (final_ == "ㄹ" && initial == "ㄴ") return (0.45, $"성씨 받침 'ㄹ' 뒤 'ㄴ'이 'ㄹ'로 바뀜(유음화 — {pair})");
-                return (initial == "ㄴ" ? 0.9 : 0.85, null);
-            case "ㄹ":
-                if (obstruentFinal) return (0.35, $"성씨 받침 '{final_}'과 'ㄹ'이 함께 콧소리로 바뀜(비음화 — {pair})");
-                if (final_ == "ㄴ") return (0.45, $"성씨 받침 'ㄴ'이 'ㄹ' 앞에서 'ㄹ'로 바뀜(유음화 — {pair})");
-                if (final_ is "ㅁ" or "ㅇ") return (0.5, $"성씨 받침 '{final_}' 뒤 'ㄹ'이 'ㄴ'으로 바뀜(비음화 — {pair})");
-                return (0.85, null);
-            case "ㄱ" or "ㄷ" or "ㅂ" or "ㅅ" or "ㅈ":
-                if (obstruentFinal) return (0.5, $"성씨 받침 '{final_}' 뒤 '{initial}'이 된소리로 남(경음화 — {pair})");
-                return (0.75, null);
-            case "ㅎ":
-                if (obstruentFinal) return (0.5, $"성씨 받침 '{final_}'과 'ㅎ'이 거센소리로 합쳐짐(격음화 — {pair})");
-                return (0.65, null);
-            default:
-                return (0.65, null);
-        }
+        var (ratio, change) = JointRule(lastName[^1], name[0]);
+        return (ratio, JointNote(lastName[^1], name[0], change));
     }
+
+    private static bool IsHangulSyllable(char c) => c >= 0xAC00 && c <= 0xD7A3;
 
     /// <summary>
     /// 이름 각 음절의 한자 옵션 — 음절마다 최대 3자(<see cref="HanjaOptionsPerSyllable"/>). 첫 칸은 종합 점수가 쓴 배정 한자(<paramref name="assigned"/> —

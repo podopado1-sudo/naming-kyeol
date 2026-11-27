@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
 using NameForm.Application.Engines.Data;
@@ -92,7 +93,7 @@ public class SpecialtyEngineFix1127Tests
     {
         // 옛 결과: 김·봉·남궁 모두 원준·영수·유수·연수·윤정·예선·우정·아정·용준·은준(같은 순서).
         // 순서가 아니라 이름 집합으로 본다 — 1차 수정 뒤에도 김·남궁은 순서만 다른 같은 10개(9~10/10)였고 순서 비교 테스트는 그것을 통과시켰다(2026-11-27 검토).
-        // 받침 있는 성 넷(ㅁ·ㅇ·ㅇ·ㄱ 받침)끼리 짝마다 겹침 6개 이하(지금 none 5·female 6·male 6 — 옛 3배·최소 30 후보에서는 김·남궁 9~10)
+        // 받침 있는 성 넷(ㅁ·ㅇ·ㅇ·ㄱ 받침)끼리 짝마다 겹침 6개 이하(재검토 반영 뒤 none 5·female 3·male 4 — 옛 3배·최소 30 후보에서는 김·남궁 9~10)
         var engine = new RareSurnameEngine();
         var sets = new Dictionary<string, HashSet<string>>();
         foreach (var ln in new[] { "김", "남궁", "봉", "탁" })
@@ -111,31 +112,181 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Theory]
-    [InlineData("탁", "나연", "비음화")]   // ㄱ 받침 + ㄴ → [탕나]
-    [InlineData("탁", "민서", "비음화")]   // ㄱ 받침 + ㅁ → [탕민]
-    [InlineData("탁", "라온", "비음화")]   // ㄱ 받침 + ㄹ → [탕나]
-    [InlineData("탁", "수아", "경음화")]   // ㄱ 받침 + ㅅ → [탁쑤]
-    [InlineData("탁", "하윤", "격음화")]   // ㄱ 받침 + ㅎ → [타카]
-    [InlineData("편", "라온", "유음화")]   // ㄴ 받침 + ㄹ → [펼라]
-    [InlineData("김", "라온", "비음화")]   // ㅁ 받침 + ㄹ → [김나]
-    [InlineData("봉", "라온", "비음화")]   // ㅇ 받침 + ㄹ → [봉나]
-    [InlineData("김", "수아", null)]       // 울림소리 받침 뒤 평음은 그대로 [김수]
-    [InlineData("봉", "가온", null)]
-    [InlineData("김", "나연", null)]
-    [InlineData("허", "수아", null)]       // 받침 없는 성 — 공용 산식 그대로
-    public void Rare_SurnameJoint_SoundChangeByFinalType(string lastName, string name, string? change)
+    [InlineData("none", "neutral")]
+    [InlineData("female", "soft")]
+    [InlineData("male", "strong")]
+    public async Task Rare_SameSoundClassSurnames_NoLongerIdentical(string gender, string tone)
     {
-        // 옛 산식(NamingPrinciples.EvalSurnameFlow)은 받침 유무만 봐 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 매겼다 —
-        // 김 + 가X 가 탁 + 가X 와 같은 감점, 탁 + 나X(비음화)는 김 + 나X 와 같은 0.90. 받침 종류(7종성)마다 표준 발음법의 소리 변화를 본다
-        var reason = new RareSurnameEngine().ScoreCandidate(lastName, name).HarmonyReason;
+        // 재검토(2026-11-27): 첫소리 음령·받침 부류가 같은 성끼리는 여전히 같은 10개였다 — 반-필(none), 김-금·봉-반·용-왕(female/soft) 10/10,
+        // ㅂ·ㅍ 첫소리 + 울림소리 받침(봉·편·빈·반·범·필)·ㅇ 첫소리(용·왕·옹)·김·금·감 묶음이 서로 8~10.
+        // 성씨 모음 소리(작명 스킬 10 — 같은 모음 소리 이웃 단조)를 더한 뒤: 이 12개 성 66쌍에서 같은 10개는 0, 그 네 쌍은 7 이하.
+        // 남는 8~9 쌍: 편-범·빈-필·용-옹은 첫소리 음령·받침 부류에 모음 소리까지 같아(ㅓ·ㅣ·ㅗ) 이 채점에서 소리가 같은 성이고,
+        // 금-감(ㄱ 木 + ㅁ 받침)은 모음이 달라도 모음 항목(0~6)이 종합 점수 상위 후보(우지·동나·나우 …)를 앞쪽 120 밖으로 밀 만큼 크지 않다
+        string[] surnames = { "봉", "편", "빈", "반", "범", "필", "용", "왕", "옹", "김", "금", "감" };
+        var engine = new RareSurnameEngine();
+        var sets = new Dictionary<string, HashSet<string>>();
+        foreach (var ln in surnames)
+        {
+            var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, gender, tone, 10);
+            Assert.Equal(10, r.Candidates.Count);
+            sets[ln] = r.Candidates.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        }
+        int Overlap(string a, string b) => sets[a].Intersect(sets[b]).Count();
+
+        var high = new List<string>();
+        for (int i = 0; i < surnames.Length; i++)
+        for (int j = i + 1; j < surnames.Length; j++)
+        {
+            var o = Overlap(surnames[i], surnames[j]);
+            Assert.True(o <= 9, $"{gender}/{tone} {surnames[i]}-{surnames[j]}: 같은 10개");
+            if (o >= 8) high.Add($"{surnames[i]}-{surnames[j]}:{o}");
+        }
+        foreach (var (a, b) in new[] { ("반", "필"), ("김", "금"), ("봉", "반"), ("용", "왕") })
+            Assert.True(Overlap(a, b) <= 7, $"{gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
+        Assert.True(high.Count <= 6, $"{gender}/{tone} 8개 이상 겹치는 쌍 {high.Count}: {string.Join(" ", high)}");
+    }
+
+    [Theory]
+    [InlineData("탁", "나연", "비음화", "[탕나]", false)]   // ㄱ 받침 + ㄴ — 성씨 받침만 바뀐다
+    [InlineData("탁", "민서", "비음화", "[탕민]", false)]   // ㄱ 받침 + ㅁ — 성씨 받침만
+    [InlineData("국", "미기", "비음화", "[궁미]", false)]
+    [InlineData("복", "나환", "비음화", "[봉나]", false)]
+    [InlineData("섭", "나연", "비음화", "[섬나]", false)]   // ㅂ 받침 + ㄴ
+    [InlineData("탁", "라온", "비음화", "[탕나]", true)]    // ㄱ 받침 + ㄹ — 이름 첫소리 ㄹ → ㄴ
+    [InlineData("탁", "수아", "경음화", "[탁쑤]", true)]
+    [InlineData("탁", "하윤", "격음화", "[타카]", true)]
+    [InlineData("편", "라온", "유음화", "[펼라]", false)]   // ㄴ 받침 + ㄹ — 성씨 받침만
+    [InlineData("설", "나연", "유음화", "[설라]", true)]    // ㄹ 받침 + ㄴ — 이름 첫소리 ㄴ → ㄹ
+    [InlineData("김", "라온", "비음화", "[김나]", true)]    // ㅁ 받침 + ㄹ — 이름 첫소리 ㄹ → ㄴ
+    [InlineData("봉", "라온", "비음화", "[봉나]", true)]
+    [InlineData("김", "수아", null, null, false)]           // 울림소리 받침 뒤 평음은 그대로 [김수]
+    [InlineData("봉", "가온", null, null, false)]
+    [InlineData("김", "나연", null, null, false)]
+    [InlineData("허", "수아", null, null, false)]           // 받침 없는 성 — 공용 산식 그대로
+    public void Rare_SurnameJoint_SoundChangeByFinalType(string lastName, string name, string? change, string? sound, bool nameShifts)
+    {
+        // 옛 산식(NamingPrinciples.EvalSurnameFlow)은 받침 유무만 봐 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 매겼다.
+        // 받침 종류(7종성)마다 표준 발음법의 소리 변화를 보고, 이름 첫소리가 바뀌는지(딱딱함)·성씨 받침만 바뀌는지(자연스러움)를 가른다 —
+        // 1차 수정은 성씨 받침만 바뀌는 비음화(탁나 [탕나])도 경음화보다 낮게 깎아 '발음 분석'·작명 스킬 9 와 어긋났다(2026-11-27 재검토)
+        var joint = JointReason(lastName, name);
         string[] changes = { "비음화", "유음화", "경음화", "격음화" };
         if (change == null)
-            Assert.DoesNotContain(changes, c => reason.Contains(c, StringComparison.Ordinal));
+        {
+            Assert.DoesNotContain(changes, c => joint.Contains(c, StringComparison.Ordinal));
+            return;
+        }
+        Assert.Contains(change, joint, StringComparison.Ordinal);
+        Assert.Contains($"{lastName[^1]}{name[0]} → {sound}", joint, StringComparison.Ordinal);
+        if (nameShifts)
+        {
+            Assert.Contains("이름 첫소리", joint, StringComparison.Ordinal);
+            Assert.Contains("바뀜", joint, StringComparison.Ordinal);
+            Assert.DoesNotContain("자연스러움", joint, StringComparison.Ordinal);
+        }
         else
         {
-            Assert.Contains(change, reason, StringComparison.Ordinal);
-            Assert.Contains($"{lastName[^1]}{name[0]}", reason, StringComparison.Ordinal);
+            Assert.Contains("이름 첫소리는 그대로라 자연스러움", joint, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>카드 근거의 첫 줄 = 성씨 끝소리 ↔ 이름 첫소리 연결(ScoreCandidateCore 1번 항목)</summary>
+    private static string JointReason(string lastName, string name)
+        => new RareSurnameEngine().ScoreCandidate(lastName, name).HarmonyReason.Split("; ")[0];
+
+    private static string SampleName(string initial)
+    {
+        // 초성 + ㅏ + '윤' — 연결 판정은 이름 첫 글자의 초성만 본다
+        const string initials = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+        return $"{(char)(0xAC00 + initials.IndexOf(initial, StringComparison.Ordinal) * 21 * 28)}윤";
+    }
+
+    [Theory]
+    [InlineData("탁", "ㅇ·ㄴ·ㅁ", "ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
+    [InlineData("국", "ㅇ·ㄴ·ㅁ", "ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
+    [InlineData("설", "ㅇ·ㅁ", "ㄴ")]
+    [InlineData("제갈", "ㅇ·ㅁ", "ㄴ")]
+    [InlineData("김", "ㅇ·ㄴ·ㅁ", "")]
+    [InlineData("봉", "ㅇ·ㄴ·ㅁ", "")]
+    [InlineData("남궁", "ㅇ·ㄴ·ㅁ", "")]
+    [InlineData("반", "ㅇ·ㄴ·ㅁ", "")]
+    [InlineData("허", "ㅇ·ㄴ·ㅁ·ㅎ", "")]
+    public void Rare_PhoneticAnalysis_SameBasisAsCardReasons(string lastName, string smoothExpected, string shiftedExpected)
+    {
+        // 같은 화면의 '발음 분석'(PhoneticAnalysis)과 카드 근거가 같은 근거를 말한다(2026-11-27 재검토 must — 옛 문장은 받침 있는 성 모두에
+        // 'ㅇ/ㄴ/ㅁ 시작이면 부드럽다'고 했는데, 1차 수정 뒤 카드는 탁미·국미·복나에 비음화 감점을 달았다. 받침 없는 성에는 '자음으로 시작하면 좋다'였는데 점수는 ㅇ 시작이 가장 높다).
+        // 기대 묶음은 손으로 적은 값(받침 종류별 표준 발음) — 문장에서 읽은 묶음의 초성마다 카드 근거가 그 띠인지 엔진으로 다시 본다
+        var text = new RareSurnameEngine().AnalyzePhonetics(lastName);
+
+        var smooth = Regex.Match(text, @"이름 첫 글자가 ([ㄱ-ㅎ·]+)(?:으로|로) 시작하면 부드럽게 이어집니다");
+        Assert.True(smooth.Success, text);
+        Assert.Equal(smoothExpected, smooth.Groups[1].Value);
+
+        var shiftedSentence = text.Split(". ").FirstOrDefault(s => s.Contains("바뀌어 점수를 낮게 줍니다", StringComparison.Ordinal)) ?? "";
+        var shifted = string.Join("|", Regex.Matches(shiftedSentence, @"([ㄱ-ㅎ·]+)(?:으로|로) 시작하면").Select(m => m.Groups[1].Value));
+        Assert.Equal(shiftedExpected, shifted);
+
+        foreach (var ini in smooth.Groups[1].Value.Split('·'))
+        {
+            var joint = JointReason(lastName, SampleName(ini));
+            Assert.True(joint.Contains("자연스러움", StringComparison.Ordinal) && !joint.Contains("바뀜", StringComparison.Ordinal),
+                $"{lastName} + {SampleName(ini)}: 문장은 '부드럽게 이어진다', 카드는 '{joint}'");
+        }
+        foreach (var ini in shifted.Split('|', StringSplitOptions.RemoveEmptyEntries).SelectMany(g => g.Split('·')))
+        {
+            var joint = JointReason(lastName, SampleName(ini));
+            Assert.True(joint.Contains("이름 첫소리", StringComparison.Ordinal) && joint.Contains("바뀜", StringComparison.Ordinal),
+                $"{lastName} + {SampleName(ini)}: 문장은 '이름 첫소리가 바뀐다', 카드는 '{joint}'");
+        }
+        // 나머지 초성(문장의 '그 밖의 자음')은 카드도 '무난' 또는 받침 없는 성의 된소리 '딱딱함' — 소리가 바뀐다고 말하지 않는다
+        var listed = smooth.Groups[1].Value.Split('·').Concat(shifted.Split(new[] { '|', '·' }, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
+        foreach (var ini in new[] { "ㅅ", "ㅈ", "ㄱ", "ㄷ", "ㅂ", "ㅎ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ" }.Where(i => !listed.Contains(i)))
+        {
+            var joint = JointReason(lastName, SampleName(ini));
+            Assert.False(joint.Contains("바뀜", StringComparison.Ordinal) || joint.Contains("매우 자연스러움", StringComparison.Ordinal),
+                $"{lastName} + {SampleName(ini)}: '{joint}'");
+        }
+        // 받침 없는 성: 옛 문장 '자음으로 시작하면 구분감이 생겨 좋다'는 점수(ㅇ 시작이 가장 높다)와 반대였다
+        Assert.DoesNotContain("구분감", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("왕", "하윤", true)]    // ㅘ — 끝소리 ㅏ
+    [InlineData("왕", "아인", true)]
+    [InlineData("반", "하윤", true)]
+    [InlineData("용", "소윤", true)]    // ㅛ — 끝소리 ㅗ
+    [InlineData("편", "서윤", true)]    // ㅕ — 끝소리 ㅓ
+    [InlineData("김", "지호", true)]
+    [InlineData("필", "민서", true)]
+    [InlineData("금", "은서", true)]
+    [InlineData("배", "세아", true)]    // ㅐ·ㅔ
+    [InlineData("왕", "서윤", false)]
+    [InlineData("용", "하윤", false)]
+    [InlineData("김", "금비", false)]   // ㅣ ↔ ㅡ
+    [InlineData("반", "지호", false)]
+    public void Rare_SurnameVowelSound_ScoredAndExplained(string lastName, string name, bool same)
+    {
+        // 성씨 끝 글자와 이름 첫 글자의 모음 소리가 같으면 단조롭다(작명 스킬 10 — EvalVowelMonotony 를 성과 이름 경계에, 이중 모음은 끝소리로).
+        // 첫소리(음령)·받침 부류가 같은 성(반·필, 김·금, 용·왕)이 성씨 모음까지 같은 점수를 받아 같은 10개가 되던 것을 가른다
+        var engine = new RareSurnameEngine();
+        var reason = engine.ScoreCandidate(lastName, name).HarmonyReason;
+        Assert.Equal(same, reason.Contains("모음 소리가 같아", StringComparison.Ordinal));
+
+        // 같은 화면의 '발음 분석'도 그 모음을 말한다 — 이중 모음 성씨는 묶음 전체('ㅏ·ㅑ·ㅘ' 소리)
+        var text = engine.AnalyzePhonetics(lastName);
+        Assert.Contains("단조롭게 들려 점수를 조금 낮게 줍니다", text, StringComparison.Ordinal);
+        if (lastName == "왕") Assert.Contains("'ㅏ·ㅑ·ㅘ' 소리", text, StringComparison.Ordinal);
+        if (lastName == "김") Assert.Contains("'ㅣ·ㅟ·ㅢ' 소리", text, StringComparison.Ordinal);
+        if (lastName == "금") Assert.Contains("성씨 모음 'ㅡ'와 같은 모음", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rare_SameVowelSound_LowersHarmonyOnlyByThatTerm()
+    {
+        // 같은 이름에서 성씨 모음만 다를 때(초성·받침·음령이 같은 반 ↔ 번은 없어 범(ㅂ·ㅓ·ㅁ)과 밤(ㅂ·ㅏ·ㅁ) — 둘 다 ㅂ 水, 울림소리 받침 ㅁ):
+        // 하윤은 밤(ㅏ)에서, 서윤은 범(ㅓ)에서 모음 소리가 같다 — 그쪽 점수가 낮다
+        var engine = new RareSurnameEngine();
+        Assert.True(engine.ScoreCandidate("밤", "하윤").HarmonyScore < engine.ScoreCandidate("범", "하윤").HarmonyScore);
+        Assert.True(engine.ScoreCandidate("범", "서윤").HarmonyScore < engine.ScoreCandidate("밤", "서윤").HarmonyScore);
     }
 
     [Fact]
