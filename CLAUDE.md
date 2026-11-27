@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (2,925 테스트, 2026-11-25 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (3,564 테스트, 2026-11-27 서버 묶음 뒤 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.2 (App Router) + React 19.2 + TypeScript 5
@@ -60,8 +60,8 @@
   (서버 `BuildCuratedComponents` 가 앞 두 음절 + 끝 음절로 기계적으로 잘라 솔이슬 → 솔이 + 슬)
 - **2026-11-27 버그 목록 프런트 81건 수정에서 정한 약속** (목록·묶음은 저장소 밖 tmp/handoff-2026-11-26/research/버그목록-1127.md, 묶음별 테스트 `tests/fix1127-<묶음>.test.mjs`):
   - **입력 검사는 `lib/name-input.ts`** — `cleanNameInput`(NFC + 앞뒤 공백)·`nameInputProblem`(빈 칸·낱자모·가운데 공백·한글 아님·길이)·`nameInputMessage`(조사 맞춤)·
-    `SURNAME_MAX_LENGTH`(2, 복성). 성·이름 칸을 새로 만들면 이것으로 다듬고 막는다(실제 성씨 사전은 보지 않는다 — 희귀 성씨 도구가 있다). 서버 쪽 같은 검사는 서버 묶음 BE-3.
-    ⚠️ 주소로 들어오는 /evaluate 자동 평가(`app/evaluate/evaluate-params.ts` canAutoEvaluate)는 아직 빈 값만 본다 — 한자 이름 입력(K1) 때 같은 검사를 넣는다
+    `SURNAME_MAX_LENGTH`(2, 복성). 성·이름 칸을 새로 만들면 이것으로 다듬고 막는다(실제 성씨 사전은 보지 않는다 — 희귀 성씨 도구가 있다). 서버도 같은 규칙·같은 문장(`Application/Engines/Utils/NameInput.cs` — 서버 묶음 BE-3).
+    주소로 들어오는 /evaluate 자동 평가(`app/evaluate/evaluate-params.ts` canAutoEvaluate)도 같은 검사(못 지나가면 값을 채운 입력 폼 — 2026-11-27)
   - **인쇄**: 숨길 조작 요소는 `data-hide-print`(globals.css 인쇄 규칙). 전역 규칙은 **사이트 머리말·꼬리말만** 숨긴다 — 결과 화면 안의 `<header>`·`<footer>`(미니 머리·
     /company 카드 머리·도구 제목)는 인쇄되니 그 안 단추·링크에 data-hide-print 를 단다. `print-color-adjust: exact` 가 전역이라(막대·타일이 '배경 그래픽' 꺼짐에서도 찍힌다)
     인쇄에 필요 없는 짙은 단추·링크도 data-hide-print. 큰 section 은 쪽 경계에서 나뉘게 두고 점수 행·타일·짧은 카드만 break-inside: avoid(옛 section 전체 avoid 가 K5 의 5쪽 원인).
@@ -95,7 +95,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 2,925개, 2026-11-25)
+# 테스트 실행 (NameForm.slnx 경유 — 3,564개, 2026-11-27)
 dotnet test
 
 # Swagger UI: https://localhost:5001/swagger
@@ -119,7 +119,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-11-27 기준 825개 — 버그 목록 프런트 수정 뒤, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -182,7 +182,7 @@ D:\MyDev\NameForm\
           ├── 핵심 엔진
           │     NamePoolEngine          → 한자 기반 이름 후보 100개 생성
           │     AestheticEngine         → 미학 점수 0~100 (발음 30 + 리듬 25 + 음절 15 + 세대중립 15 + 의미 10 - 감점)
-          │     HarmonyEngine           → 조화 점수 0~100 (자원오행 보완 30 + 획수 조화 20 + 음양 10 + 발음오행 25 + 전통 81수리 15 — 성조화 필드는 폐기, 항상 0)
+          │     HarmonyEngine           → 조화 점수 0~100 (자원오행 보완 30 + 획수 조화 20 + 음양 10 + 발음오행 25 + 전통 81수리 15(통용 원형이정 네 격 — 2026-11-27) — 성조화 필드는 폐기, 항상 0)
           │                               ⚠️ 2026-10-22 S4 축 이름: '자원오행 보완' = 배정 한자의 부수 기준 자원오행 ↔ 사주(옛 '오행 30'),
           │                               '획수 조화' = 두 글자 획수 합 구간(옛 '자원오행 20' — 오행 무관). 산식·DTO 필드명(fiveElement·resourceElement) 유지
           │                               ⚠️ S5a 수리 15 의 성씨 획수 = 성씨 대표 한자 표(`SurnameData.RepresentativeHanja` — 이 李·박 朴·유 柳, 복성은
@@ -265,6 +265,46 @@ D:\MyDev\NameForm\
                                           원국·용신 → DTO 는 `SajuDtoMapper`(/name-analysis 와 같은 함수)
                 YongshinCalculationService → 용신 분석 (억부법 + 조후법)
 ```
+
+### 서버 묶음 BE-1~6 (2026-11-27 — 버그 목록 서버 32건 + 사용자 결정 8건 '추천대로')
+
+목록은 저장소 밖 tmp/handoff-2026-11-26/research/버그목록-1127.md, 커밋 메시지에 항목 이름(slug)과 잰 값이 있다. 아래는 앞으로 지킬 계약만.
+
+- **입력 검사(서버)**: 성·이름은 `Application/Engines/Utils/NameInput.cs`(프런트 `lib/name-input.ts` 와 같은 규칙·같은 문장 — NFC·앞뒤 공백·낱자모·가운데 공백·한글 음절·길이,
+  /rare-surname·/parent-based 두 글자 성씨는 복성 목록). 다듬은 값을 request 에 다시 넣는다. /evaluate 는 한자를 정하지 않은 요청도 컨트롤러가 검사한다(code 없는 `{error}` 400 —
+  한자를 정한 요청은 위 한자 입력 계약의 `name_not_hangul` 그대로). /smart 의 부모 칸은 /search 가 성 포함 한 칸이라 성 쪽 문제도 '아버지 이름은 …' 문장.
+  생년월일·출생 시각은 `BirthInput`(엄격 yyyy-MM-dd·HH:mm[:ss] 00:00~23:59, 범위 1900-01-01 ~ 오늘(KST) + 1년 — /saju/elements 만 오늘까지). 형식이 틀리면 400(옛 '25:00' 무시·'5' = 5일 없음).
+  서버 코드에 `DateTime/TimeSpan.TryParse·Parse` 가 다시 들어오면 `BirthInputTests.ServerCode_HasNoLooseDateOrTimeParse` 가 실패한다
+- **오류 규칙**: `InputValidationException`(ArgumentException 파생 — 서비스가 직접 막는 입력 오류)만 400 + 문구, 그 밖의 예외는 500 고정 문구 + LogError(응답에 예외 문구 없음).
+  사용량(`TrackAsync`)은 결과를 만든 요청만(Ok 바로 앞). /smart 엔진 한 갈래 실패는 부분 결과 + '스마트 추천 카테고리 실패' LogError(카테고리 이름)
+- **API 표면**: 피드백 엔드포인트 셋은 내렸다(저장소·DTO 는 남김). Swagger 는 Development 에서만(운영 /swagger 404). 리미터 `expensive` = IP당 미끄럼 창 분 20회 + 동시 4(줄 4 — 넘으면 429),
+  시간 창 없음(더할지는 운영자 결정). Permissions-Policy 에 폐지된 interest-cohort 없음
+- **미학(AestheticEngine)**: 부정 연상 비교는 모두 Ordinal. 한 음절 목록(high·medium·조합·동음·형태소)은 이름 부분에만, 성 + 이름 경계는 실제 낱말(성+이름 낱말 표·부정 용언·구)일 때만
+  (규칙이 지어 낸 형태소 꼴은 이름 안에서만 — 허은·허다·추인 감점 없음). 성 + 첫 글자 접두 표는 이름이 그 낱말을 실제로 이룰 때만(이상한·박하다·최하위 — 박하늘·이상현 감점 없음), 20점.
+  부정 연상은 한 번에 모아 겹친 자리는 가장 큰 값 하나, 합계 상한 50, 센 항목마다 노트('부정 연상 감점 — …'). `scripts/negative_phonetic_patterns.json` v3.0 — 흔한 음절
+  도·병·곤·약·살·탐·탈은 한 음절 목록에서 빼고 낱말(도둑·병자·곤란·살인)로만. 생활어 충돌 감점은 이름이 그 낱말과 같거나 두 글자 이상 낱말을 품을 때만.
+  `SurnameBonus`(복성·희귀 성씨 리듬 보정 — 행 + 노트, 행 합 = 총점), `RhythmMax`(2음절 18·3음절 20·외자 12)·`MeaningMax`(중립 9·톤 10) — 결정 B: 점수는 그대로, 막대 눈금만
+  (/evaluate·/name 카드, /name 데이터 sc 의 rm·mm). 세대 판정 `GenerationNameData.DataEndYear` 2025·`LateTolerance` 5 — 표를 새 통계로 고치면 DataEndYear 도 올린다
+- **조화(HarmonyEngine)**: 수리 15 는 통용 원형이정 네 격 `HarmonyEngine.SuriSagyeok` — 원격 = 이름 글자 합, 형격 = 성 + 첫 글자, 이격 = 성 + 첫 글자 뒤의 글자(외자는 성만), 정격 = 성 + 이름 전체
+  (81수리 길흉 표·배점은 그대로, /method·/evaluate 설명 글도 같은 정의 — `tests/fix1127-harmony.test.mjs`). 원국은 배정 단계의 것을 자원오행 보완에 그대로 쓰고, 없으면 기본값 15 + 노트
+- **설명(ExplanationEngine)**: 발음 줄은 미학 발음 항목 'p/30'(옛 '발음 N점' = 미학 총점), 음령오행 강점·참고는 성 + 이름 사슬의 정방향 상생·상극만(`KoreanUtils.GetEumryeongRelation` — 조화 점수와 공용),
+  리듬 '(최적)'은 그 음절 수의 최고점일 때만, 희소성 '유니크 10점 — 아주 흔한 이름'. /analysis 강점·약점은 '미학 점수가 …'(미학 총점을 '발음과 리듬' 평으로 쓰지 않는다), 대표 오행은 최댓값이 하나일 때만
+- **생성 경로 공용 관문**: `NamingPrinciples.SurnameRejectReason → CommonRejectReason → CompletedNameRejectReason` 를 기본 추천·쌍둥이·필수 글자·순우리말·3글자·창의·희귀 성씨·부모 기반이 함께 쓴다
+  (성과 같은 첫 글자 — 복성은 두 음절, 금칙어 이름 안 + 성·이름 경계 `ForbiddenWordData.ForbiddenAcrossSurname`, 두음 자모 규칙 `NamingPrinciples.ViolatesInitialDueum/ApplyInitialDueum`,
+  생활어 충돌, 부정 동음, 생성 전용 낱말 표 `ForbiddenWordData.GeneratedNegativeOrKinshipWords·GeneratedEverydayNouns`(중립 낱말은 실명 10명 미만만 — 테스트가 고정), 끝 '-자', 어색한 짝 음절,
+  요청 성별과 반대로 뚜렷이 기우는 이름 `GenderLeanLabel`). 생성 쪽 생활어 판정 `IsCollisionWithCommonWord` 는 미학 감점과 같은 규칙이고, 대신 고른 자리 밖 음절이 한 글자 생활어
+  (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
+  낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프로 다시 볼 것
+- **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
+  `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 허 + 바다는 0장)
+- **필수 글자**: any 모드 캡 없음(자리마다 35 뒤 점수순 50). 항렬자 독음은 `ReadingFormsOf`(烈 첫 자리 열·끝 렬/열, 來 내/래, 樂 낙/락 — 글자 칸을 함께 넣으면 그 독음이 기준), 본음이 한 글자 금칙어인
+  두음 꼴(年 + 연)은 끝 자리도 넣은 꼴(`RequiredHanjaForms.TailUsesLead`). 글자 칸이 그 한자의 독음이 아니면 한국어 400(/required-char·/smart — `RequiredReadingProblem`). 고른 음절이 끝 자리이고 실명이 아니면 짝 음절 통계로 성별
+- **희귀 성씨(결정: 출생일을 쓴다)**: 발음 조화(성씨 끝소리 ↔ 이름 첫소리 규칙 표 `JointRule` — 이름 첫소리가 바뀌면 딱딱함, 성씨 받침만 바뀌면 부드러움 · 음령오행 · 성씨 ↔ 이름 첫 글자 모음 소리 ·
+  초성 다양성 · 리듬 · 이름다움 · 받침)로 앞쪽 후보(요청 × 4, 최소 120)를 고른 뒤 `IScoringService`(/evaluate 와 같은 종합)로 다시 줄 세운다. 응답 FinalScore·AestheticScore·BirthHarmonyScore·Hanja·
+  `HanjaOptionsBySyllable`(첫 칸 = 배정 한자). '발음 분석' 문장·카드 근거·점수가 같은 표를 쓴다. /search 는 희귀 성씨일 때만 엔진을 부른다. 같은 소리 부류 성씨(편-범·빈-필·용-옹)는 8~9개 겹침이 남는다(모델 한계 — 테스트 주석)
+- **그 밖의 엔진**: 3글자 = 큐레이션 먼저, 조합 폴백은 뒤(같은 첫 음절 2개까지 선호). 창의 = 성씨와 이어 읽으면 낱말이 되는 검수 표 `VerifiedSurnameWords`(47개)에 3자리 먼저.
+  상호 = 어미 없는 3음절 키워드는 통째로, 4음절 이상은 '길어서 넣지 못했어요', 뗀 키워드 안내는 뗀 까닭대로(꾸미는 말·명사형·조사). 부모 기반 키워드는 쉼표·가운뎃점·빗금으로 나눠 낱말마다 번갈아,
+  뜻으로 담지 못한 낱말은 첫 키워드 카드 설명 끝에 알린다(정식 안내 칸은 없음). 쌍둥이 = 같은 세트 하나·한 이름 두 세트까지. /search 3글자 탭은 점수 순(병렬 완료 순서와 무관)
 
 ### 상호 작명 엔진 (2026-08-28 추가) — 인명과 분리된 벌티컬
 
@@ -385,11 +425,7 @@ D:\MyDev\NameForm\
 | GET | `/api/v1/company-names/options` | 입력 옵션 목록 (업종 18 · 톤 5 · 생성축 4) |
 
 ### 피드백
-| 메서드 | 경로 | 설명 |
-|--------|------|------|
-| POST | `/api/v1/recommendations/feedback` | 사용자 피드백 제출 |
-| GET | `/api/v1/recommendations/{id}/feedback` | 피드백 목록 조회 |
-| GET | `/api/v1/recommendations/{id}/feedback/summary` | 피드백 집계/요약 조회 |
+화면이 쓰지 않는 피드백 쓰기·읽기 엔드포인트 셋은 2026-11-27 내렸다(저장소·DTO 는 남김 — 서버 묶음 BE-1~6).
 
 ### 사용량
 | 메서드 | 경로 | 설명 |
@@ -781,7 +817,8 @@ pk(순우리말) 이름 서사는 음절별 한자 훈 글로스로 지어 한�
 - 모든 엔진/서비스/저장소는 인터페이스 기반 DI
 - 비동기: 모든 서비스/엔진 메서드는 `async Task<T>`
 - 입력 검증: 컨트롤러에서 화이트리스트 기반 검증
-- 에러 처리: `ArgumentException` → 400, 기타 → 500
+- 에러 처리: `InputValidationException`(서비스가 직접 막는 입력 오류) → 400 + 문구, 기타 → 500 고정 문구 + LogError(응답에 예외 문구 없음 — 2026-11-27)
+- 입력: 성·이름은 `NameInput`, 생년월일·시각은 `BirthInput`(엄격 파서 — 느슨한 TryParse 금지, 테스트가 막는다)
 - 금칙어/유행어: HashSet으로 O(1) 조회
 
 ## 이름 추천 철학
@@ -910,7 +947,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   - **깨진 문자열**(홀로 남은 서로게이트)이 든 본문은 프레임워크의 영문 400(ProblemDetails)이 나간다 — 기존 필드(`name`)도 같다. 화면이 보내기 전에 지운다
   - **운영 이미지(Docker aspnet:10.0)에서 NFKC 정규화가 로컬과 같은지 확인하지 못했다** — 배포 뒤 `/hanja/resolve` 에 U+2FA6(강희 부수 金)·U+F9E1(호환 李)·U+FA6E(배정되지 않은 코드 → `not_hanja`)를 넣어 본다
   - `/analysis`(이름 분석)는 한자를 받지 않는다(`NameAnalysisService` 는 picks 없이 채점 — 지금 결과 그대로). 미학 '의미' 10점은 음절 기준이라 고른 한자의 뜻을 반영하지 않는다(화면에 그렇게 적는다)
-  - 평가 요청 로그의 이름 평문과 500 응답의 예외 문구는 기존 문제 그대로다(이번에 고치지 않았다 — 새 엔드포인트 둘은 그렇게 만들지 않았다)
+  - 평가 요청 로그의 이름 평문은 기존 문제 그대로다(500 응답의 예외 문구는 2026-11-27 서버 묶음에서 고정 문구로 — 로그에 성씨 대신 성 길이만 남길지는 운영자 결정)
   - ~~백엔드 성씨 문장의 끝이 늘 '기본 한자'~~ (2026-11-25 해결 — 커밋 '성씨 칸 맺음 문장', 위 계약 요약). 남은 가장자리: 사전에 그 소리로 읽는 한자가 하나도 없는 표 밖 성씨(궉)는
     추정할 글자가 없는데도 '한자 없음'·사전에 없는 글자 문장이 '추정한 성씨 한자로'로 맺는다(프런트는 그 칸에 '-'를 보내지 않아 손으로 만든 주소·API 직접 호출에서만 닿는다 — 독음 불일치 문장은 이미 따로 다룬다)
 - ~~xUnit1026 경고~~ (2026-06-13 1건 + 잔여 1건 2026-07-30 수정 완료)
@@ -1181,7 +1218,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 - **[별도 결정] /search 후보 풀은 출생 시각을 쓰지 않는다**: `NamePoolEngine`(· `RequiredCharEngine` · `TwinNameEngine`)이 `CalculateChart(birthDate)` 를 시각 없이 불러 풀의 '없는 오행 · 2개 이상인 오행'을 정한다.
   그래서 사주 계산 수정의 영향은 **시각을 넣은 요청에도** 미친다 — 시각 있는 요청의 70.0%에서 한자 이름 top10 이 바뀌고(/evaluate 로는 '바뀐 것 없음'인 입력도 65.1%), 사용자에게 '시각을 넣었으면 안 바뀐다'고 말할 수 없다.
   수정 뒤 풀은 '넣은 날짜의 일주', 조화 점수(`HarmonyEngine`)는 '보정한 시각의 일주'를 써서 0시대(서울 시계 00:00~00:32) 출생은 두 원국의 일주가 하루 다르다(수정 전에는 풀이 늘 전날 일주). 풀 엔진에 시각을 넘길지는 따로 정한다.
-- **옛 엔드포인트의 출생 시각 · 날짜 파싱이 느슨하다**(B1~B5 밖, 처음부터): `TimeSpan.TryParse` 가 '5'를 5일 · '1.02:00'을 1일 2시간 · '-01:00'을 전날 23시로 받아 `CalculateChart` 가 다른 날짜의 원국을 내고, '24:00' · '25:00'은 조용히 버려 시각 없음(보정 없음 · 낮 12시 기준)으로 계산한다
+- ~~**옛 엔드포인트의 출생 시각 · 날짜 파싱이 느슨하다**~~ (2026-11-27 해결 — 공용 엄격 파서 `BirthInput`, 형식·범위가 틀리면 400, TwinNameService 의 DateTime.Now 대체값 제거, 위 '서버 묶음 BE-1~6'. 아래는 옛 기록): `TimeSpan.TryParse` 가 '5'를 5일 · '1.02:00'을 1일 2시간 · '-01:00'을 전날 23시로 받아 `CalculateChart` 가 다른 날짜의 원국을 내고, '24:00' · '25:00'은 조용히 버려 시각 없음(보정 없음 · 낮 12시 기준)으로 계산한다
   (`NameAnalysisService` · `RecommendationService` · `SmartRecommendationService` · `TwinNameService` · `RecommendationsController`). /dual-name · /parent-based · /rare-surname 의 `BirthDate` 는 길이 제한 없이 `DateTime.TryParse` 라 '…Z' · '+09:00' 이 붙으면
   서버 지역 시간으로 바뀐 날짜를 쓴다(개발 PC = 한국 시간, 운영 = UTC 에서 날짜가 갈릴 수 있다 — 남아 있는 서버 시간대 의존). 화면(type=date · type=time)에서는 닿지 않고 API 직접 호출이나 손으로 만든 주소에서만 난다.
   고칠 때: 엄격 파서(yyyy-MM-dd InvariantCulture · HH:mm/HH:mm:ss 00:00~23:59)를 공용 헬퍼로 두고 형식이 틀리면 400(옛 엔드포인트의 검증 동작이 바뀐다 — 별도 커밋). 그 헬퍼 파일은 `SajuCalculationP0Tests.P0_B3_NoServerTimeZoneInYearPillar` 의 검사 목록에 넣는다.
