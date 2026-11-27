@@ -202,6 +202,27 @@ public class CreativeNamingEngine : ICreativeNamingEngine
     /// <summary>성씨 고유(특화) 후보 가산 — 범용 풀보다 앞세워 성씨별 동질화를 완화.</summary>
     private const double SurnameTailoredBonus = 12.0;
 
+    /// <summary>
+    /// 결과에서 먼저 자리를 주는 성씨 특화 후보 수(소리 패턴 — 성씨+이름이 낱말·구절이 되는 이름, 2026-11-27). 가산만으로는 실명 풀의 시드 지터(×35)를
+    /// 이기지 못해 특화 후보가 한 번도 나오지 않았다. 후보가 이보다 적으면 있는 만큼, 나머지는 예전처럼 점수순
+    /// </summary>
+    public const int ReservedTailoredSlots = 3;
+
+    /// <summary>
+    /// 성씨와 이어 읽으면 실제 낱말(또는 고유어 합성 '한가람'·'한마루')이 되는 성+이름 — 결과에 자리를 먼저 주는 성씨 특화 후보는 이 표의 이름만(2026-11-27).
+    /// 특화 표(WordPatterns·PhoneticPatterns)에는 낱말이 아닌 조합을 '단어/구절을 이룸'이라 적은 행(김솔·김빛·서율 '서울(수도)'), 뜻이 틀린 풀이
+    /// (황린 '빛나는 보석' — 黃燐 은 노란 인, 금빛 '거문고의 빛'), 부정 연상(추하·노하·심연·전율), 사람 이름(권율·남이·강하늘)이 섞여 있어
+    /// 표 전체를 검수하기 전까지는 손으로 고른 이 낱말만 자리를 받는다. 표 밖 특화 후보는 예전처럼 점수로만 겨룬다(가산 SurnameTailoredBonus).
+    /// 뜻풀이가 틀렸던 행(정온·금빛·어진·옥빛·은결·태양)은 표에서 함께 고쳤다.
+    /// </summary>
+    public static readonly IReadOnlySet<string> VerifiedSurnameWords = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "하늘", "이슬", "강산", "강물", "신비", "한결", "한빛", "한울", "한솔", "백합", "백설", "오름", "오늘", "조율",
+        "박하", "박달", "정결", "정온", "유리", "송이", "송림", "윤슬", "안온", "홍익", "문채", "성찬", "공명", "금빛",
+        "마루", "마음", "목련", "방울", "선율", "어진", "여울", "여명", "옥빛", "노을", "구름", "나래", "매화", "은빛",
+        "은하", "은결", "태양", "한가람", "한마루",
+    };
+
     // 끝음절 톤 분류 — 요청 톤(soft/strong)에 맞는 끝음절을 가산해 톤별 결과를 분화.
     private static readonly HashSet<string> SoftLastSyllables = new()
     { "슬","온","아","하","별","솔","빛","누","리","람","봄","솜","늘","유","린","담","래","나","미","연","화","영","은","희","이","서","유","나" };
@@ -216,15 +237,26 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         var normalizedTone = (tone ?? "neutral").ToLower();
 
         var candidates = new List<CreativeNameCandidate>();
+        // 자리를 먼저 줄 성씨 특화 후보 — 성씨와 이어 읽은 소리가 낱말·구절이 되는 패턴(1·3). 설명이 소리 그 자체라 참이다.
+        // 패턴 2(성씨 한자 뜻 확장)는 표의 성씨 뜻에 검수되지 않은 풀이가 섞여 있어(姜 '강하다, 강물'·申 '새롭다'·劉 '흐르다'·閔 '백성' — 2026-11-26 버그 조사)
+        // 자리를 주지 않고 예전처럼 점수로만 겨룬다(SurnameTailored 가산은 그대로)
+        // 그중에서도 성+이름이 실제 낱말인 것만(VerifiedSurnameWords) — 표에는 낱말이 아닌 조합·틀린 뜻풀이도 섞여 있다
+        var reservable = new HashSet<CreativeNameCandidate>(ReferenceEqualityComparer.Instance);
 
         // 패턴 1: 성씨+이름 = 단어 패턴 (가장 창의적)
-        candidates.AddRange(GenerateWordPatternCandidates(lastName, normalizedGender, normalizedTone));
+        var wordPatternCandidates = GenerateWordPatternCandidates(lastName, normalizedGender, normalizedTone);
+        candidates.AddRange(wordPatternCandidates);
+        reservable.UnionWith(wordPatternCandidates.Where(c => VerifiedSurnameWords.Contains(c.FullName)));
 
         // 패턴 2: 성씨 뜻 확장 패턴
         candidates.AddRange(GenerateMeaningExpansionCandidates(lastName, normalizedGender, normalizedTone));
 
         // 패턴 3: 성씨 음절 활용 패턴
-        candidates.AddRange(GeneratePhoneticPatternCandidates(lastName, normalizedGender, normalizedTone));
+        var phoneticCandidates = GeneratePhoneticPatternCandidates(lastName, normalizedGender, normalizedTone);
+        candidates.AddRange(phoneticCandidates);
+        // 같은 이름이 낱말 패턴에도 있으면 그쪽(뜻풀이를 검수한 행)이 자리를 받는다 — 음절 패턴의 같은 이름(금빛 '금빛 거문고')은 넣지 않는다
+        reservable.UnionWith(phoneticCandidates.Where(c => VerifiedSurnameWords.Contains(c.FullName)
+            && wordPatternCandidates.All(w => w.Name != c.Name)));
 
         // 패턴 4: 실명 희귀꼬리 (검증된 좋은 이름 + 개성 — 고정 범용 풀 대체)
         candidates.AddRange(GenerateRealNameCandidates(lastName, normalizedGender, normalizedTone));
@@ -245,11 +277,12 @@ public class CreativeNamingEngine : ICreativeNamingEngine
                 || (c.Name.Length == 1 && NamingPrinciples.IsGoodSingleSyllableName(c.Name)))
             .ToList();
 
-        // 중복 제거 — 같은 이름이 고유/범용 양쪽에 있으면 고유본을 우선 유지
+        // 중복 제거 — 같은 이름이 고유/범용 양쪽에 있으면 고유본을 우선 유지(자리를 먼저 줄 낱말 패턴본이 있으면 그것 — 뜻풀이가 검수한 것)
         candidates = candidates
             .GroupBy(c => c.Name)
             .Select(g => g
-                .OrderByDescending(c => c.SurnameTailored)
+                .OrderByDescending(c => reservable.Contains(c))
+                .ThenByDescending(c => c.SurnameTailored)
                 .ThenByDescending(c => c.CreativityScore)
                 .First())
             .ToList();
@@ -267,14 +300,29 @@ public class CreativeNamingEngine : ICreativeNamingEngine
 
         // 점수순 + 첫음절 다양성 캡(같은 첫음절 최대 2개)으로 count만큼 선별.
         // 캡이 가경·가린·가민·가비 류 군집을 깨 결과를 다양하게 펼친다.
+        // 성씨 특화 후보(소리 패턴 — reservable)에 먼저 min(ReservedTailoredSlots, count) 자리를 준다. 실명 풀 점수(성씨 시드 지터 ×35, 상한 없음 —
+        // 120~130)가 특화 후보(100 상한 + 고유 가산 12)를 늘 이겨, 성 '김'으로 50개를 받아도 특화 후보가 0개였다(2026-11-27 creative-surname-tailored-missing).
+        // 특화 표가 없는 성씨는 예전과 같다(화면 문구가 그 경우를 따로 적는다 — creative/page.tsx)
         var result = new List<CreativeNameCandidate>();
         var firstSyllableCount = new Dictionary<char, int>();
-        foreach (var c in candidates.OrderByDescending(c => c.CreativityScore))
+        var ordered = candidates.OrderByDescending(c => c.CreativityScore).ToList();
+        var reservedSlots = Math.Min(ReservedTailoredSlots, count);
+        foreach (var c in ordered.Where(reservable.Contains))
+        {
+            if (result.Count >= reservedSlots) break;
+            TryTake(c);
+        }
+        foreach (var c in ordered)
         {
             if (result.Count >= count) break;
+            if (!result.Contains(c)) TryTake(c);
+        }
+
+        void TryTake(CreativeNameCandidate c)
+        {
             char firstSyl = c.Name[0];
             firstSyllableCount.TryGetValue(firstSyl, out int n);
-            if (n >= 2) continue;
+            if (n >= 2) return;
             firstSyllableCount[firstSyl] = n + 1;
             result.Add(c);
         }
@@ -419,7 +467,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             {
                 Name = p.Name,
                 FullName = lastName + p.Name,
-                Concept = $"성씨+이름이 '{p.Word}'이라는 단어/구절을 이룸",
+                Concept = $"성씨+이름이 '{p.Word}'{(KoreanUtils.IGa(p.Word) == "이" ? "이라는" : "라는")} 단어/구절을 이룸", // 송이'이라는' → '라는'(받침 없음)
                 SurnameConnection = $"'{lastName}'{KoreanUtils.EunNeun(lastName)} '{p.Word}'의 첫 음절",
                 Meaning = p.Meaning,
                 CreativityScore = CalculateWordPatternScore(lastName, p),
@@ -862,7 +910,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             {
                 new("한", "정한", "바르고 큰", "male", "strong"),
                 new("인", "정인", "정이 깊은 사람", "neutral", "soft"),
-                new("온", "정온", "바르고 온화한", "neutral", "soft"),
+                new("온", "정온", "고요하고 평온한", "neutral", "soft"), // 정온(靜穩) — 옛 풀이 '바르고 온화한'(2026-11-27)
                 new("결", "정결", "깨끗하고 바른", "neutral", "neutral"),
             },
             ["유"] = new()
@@ -977,7 +1025,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             },
             ["금"] = new()
             {
-                new("빛", "금빛", "거문고의 빛", "neutral", "soft"),
+                new("빛", "금빛", "금처럼 빛나는 빛깔", "neutral", "soft"), // 금빛은 金 의 빛깔 — 옛 풀이 '거문고의 빛'(성씨 琴)(2026-11-27)
                 new("솔", "금솔", "거문고와 소나무", "neutral", "neutral"),
                 new("하", "금하", "거문고 아래 하늘", "neutral", "soft"),
             },
@@ -1068,7 +1116,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             ["어"] = new()
             {
                 new("울", "어울", "어울리다, 조화", "neutral", "soft"),
-                new("진", "어진", "어질고 진실한", "neutral", "neutral"),
+                new("진", "어진", "마음이 너그럽고 착한", "neutral", "neutral"), // '어질다' — 옛 풀이 '어질고 진실한'(2026-11-27)
                 new("빈", "어빈", "맑은물의 빛", "female", "soft"),
             },
             ["여"] = new()
@@ -1085,7 +1133,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             },
             ["옥"] = new()
             {
-                new("빛", "옥빛", "구슬빛", "neutral", "soft"),
+                new("빛", "옥빛", "옥처럼 맑은 빛깔", "neutral", "soft"),
                 new("결", "옥결", "옥같은 결", "neutral", "soft"),
                 new("하", "옥하", "옥같은 하늘", "neutral", "soft"),
             },
@@ -1121,7 +1169,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             },
             ["태"] = new()
             {
-                new("양", "태양", "큰 태양", "neutral", "strong"),
+                new("양", "태양", "하늘의 해", "neutral", "strong"),
                 new("하", "태하", "큰 하늘", "neutral", "strong"),
                 new("빈", "태빈", "크고 빛나는", "female", "soft"),
             },
@@ -1230,7 +1278,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             ["은"] = new()
             {
                 new("빛", "은빛", "은빛", "neutral", "soft"),
-                new("결", "은결", "은은한 결", "neutral", "soft"),
+                new("결", "은결", "은빛으로 반짝이는 물결", "neutral", "soft"), // 은결 — 옛 풀이 '은은한 결'(2026-11-27)
                 new("하", "은하", "은하수", "neutral", "neutral"),
             },
             ["명"] = new()
@@ -1811,7 +1859,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             {
                 new("빛", "은빛", "은빛처럼 밝은", "neutral", "soft"),
                 new("하", "은하", "은하수처럼", "neutral", "neutral"),
-                new("결", "은결", "은은한 결", "neutral", "soft"),
+                new("결", "은결", "은빛으로 반짝이는 물결", "neutral", "soft"), // 은결 — 옛 풀이 '은은한 결'(2026-11-27)
             },
             ["명"] = new()
             {

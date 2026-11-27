@@ -394,6 +394,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
 
         // 후보가 너무 적으면(한쪽 부모 외자 이름·짝 실명이 없는 키워드 등) 예비 경로를 차례로 — 공통 거르기는 모두 지난다
         if (result.Count < MinResults) FillReserves(ctx, result, surnameFirst);
+        AppendUnmatchedKeywordNotice(ctx, result);
 
         return result;
     }
@@ -449,28 +450,31 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         if (ctx.Keyword == null || (relaxGender && ctx.Gender == "none")) return list;
         var kw = ctx.Keyword;
         const int perSide = 6;
-        foreach (var a in ctx.KeywordMatches)
+        var multi = KeywordGroups(kw).Count > 1;
+        foreach (var (label, a) in ctx.KeywordMatches)
         {
-            var lead = $"키워드 '{kw}'의 뜻 '{a.Gloss}'{KoreanUtils.EulReul(KoreanUtils.JosaBase(a.Gloss))} 담은";
+            var lead = $"키워드 '{label}'의 뜻 '{a.Gloss}'{KoreanUtils.EulReul(KoreanUtils.JosaBase(a.Gloss))} 담은";
             var sides = new List<(string Anchor, bool First)> { (a.Syllable, true), (a.Back, false) };
             if (a.Back != a.Syllable) sides.Add((a.Syllable, false));
             foreach (var (anchor, first) in sides)
             foreach (var p in RealNamePartners.Find(anchor, first, ctx.Gender, ctx.Tone, perSide, ctx.Accept, ctx.Visible, relaxGender))
             {
                 if (list.Any(x => x.Name == p.Name)) continue;
-                list.Add(Make(ParentNamingModels.KeywordMeaning, p.Name, first
+                var c = Make(ParentNamingModels.KeywordMeaning, p.Name, first
                     ? $"{lead} '{anchor}'에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름"
-                    : $"{lead} '{anchor}'{KoreanUtils.EulReul(anchor)} 끝 글자로 두고 앞에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 둔 이름"));
+                    : $"{lead} '{anchor}'{KoreanUtils.EulReul(anchor)} 끝 글자로 두고 앞에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 둔 이름");
+                if (multi) ctx.KeywordGroupOf[c] = label;
+                list.Add(c);
             }
         }
         // 뜻 한자 음절 다음에 키워드 어간 음절 소리 — 뜻 한자가 짝 실명을 못 찾는 키워드('산' → 岳 '큰 산 악' 하나뿐)도 키워드에서 채운다
         {
-            foreach (var syl in KeywordStems(KeywordTokens(kw)).SelectMany(t => t.Select(c => c.ToString())).Distinct())
+            foreach (var (syl, label) in KeywordStemSyllables(kw, KeywordGroups(kw)))
             foreach (var first in new[] { true, false })
             foreach (var p in RealNamePartners.Find(syl, first, ctx.Gender, ctx.Tone, perSide, ctx.Accept, ctx.Visible, relaxGender))
             {
                 if (list.Any(x => x.Name == p.Name)) continue;
-                list.Add(Make(ParentNamingModels.KeywordSound, p.Name, $"키워드 '{kw}'의 '{syl}' 소리에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름"));
+                list.Add(Make(ParentNamingModels.KeywordSound, p.Name, $"키워드 '{label}'의 '{syl}' 소리에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름"));
             }
         }
         return list;
@@ -772,31 +776,94 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
     /// 5) 그래도 5개 미만이면 키워드 어간 음절 소리 + 실명 짝 글자(명사형 어미 '음'·'함'·'름'을 뗀 앞 음절 — '밝음'의 '음'으로 '예음',
     /// '따뜻함'의 '함'으로 '다함'을 만들지 않는다).
     /// 1)·2)를 실명으로 한정하는 것은 낱말 목록에 없는 낱말·조각(총기·기총·총낭·오만)이 공통 거르기를 지나서다.
+    ///
+    /// 키워드를 쉼표·가운뎃점·빗금으로 여러 개 넣으면(입력칸 안내 '예: 사랑, 희망, 빛' 그대로) 1)~3)을 낱말마다 따로 만들어 낱말 차례로
+    /// 한 장씩 번갈아 담고(<see cref="KeywordGroups"/>), 설명은 그 카드를 만든 낱말만 인용한다. 옛 코드는 모든 낱말의 뜻 한자를 한 목록으로 합쳐
+    /// 앞에서부터 상한까지 채워 '사랑, 희망, 빛' 15장 중 14장이 '빛' 한자(철호·명철 …)였고, 설명은 "키워드 '사랑, 희망, 빛'의 뜻을 담은"으로
+    /// 입력 전체를 인용했다(2026-11-27 parent-keywords-first-only). 뜻으로 담지 못한 낱말은 결과 첫 키워드 카드의 설명 끝에 알린다
+    /// (<see cref="AppendUnmatchedKeywordNotice"/>). 낱말이 하나면 옛 동작 그대로(설명도 입력 그대로 인용).
     /// </summary>
     private List<ParentBasedNameCandidate> KeywordMeaning(Ctx ctx)
     {
         var list = new List<ParentBasedNameCandidate>();
         var kw = ctx.Keyword!;
+        var groups = KeywordGroups(kw);
+        var multi = groups.Count > 1;
         var tokens = KeywordTokens(kw);
-        var words = ExtractMeaningsFromKeyword(kw);
         var pool = GetFilteredHanja(ctx.Gender, ctx.Tone);
-        var matched = MatchHanjaByWords(pool, words);
-        ctx.KeywordMatches = matched;
+        ctx.KeywordMatches.Clear();
 
         // 4)의 키워드 소리 그대로 — 낱말 안의 이웃한 두 음절(조사 뗀 낱말: '신의 손' → 신·손 — 낱말을 건너 '신의'·'의손'을 만들지 않는다).
         // 뜻 방식이 상한을 다 채워 소리 이름이 빠지지 않게 그만큼 자리를 남긴다(반대 성별로 기우는 이름은 예비 목록으로 가니 세지 않는다)
-        var soundNames = new List<string>();
-        foreach (var token in tokens)
+        var soundNames = new List<(string Name, string Label)>();
+        foreach (var group in groups)
+        foreach (var token in KeywordTokens(group))
         {
             for (int i = 0; i + 1 < token.Length; i++)
             {
                 var name = token.Substring(i, 2);
-                if (RealNamePartners.IsRealName(name) && !soundNames.Contains(name)) soundNames.Add(name);
+                if (RealNamePartners.IsRealName(name) && soundNames.All(s => s.Name != name)) soundNames.Add((name, multi ? group : kw));
             }
         }
-        var reserved = soundNames.Count(n => ctx.Accept(n) && !ctx.LeansOpposite(n));
+        var reserved = soundNames.Count(n => ctx.Accept(n.Name) && !ctx.LeansOpposite(n.Name));
         var meaningCap = Math.Max(CapKeyword - reserved, CapKeyword / 2);
 
+        if (!multi)
+        {
+            var matched = MatchHanjaByWords(pool, ExtractMeaningsFromKeyword(kw));
+            ctx.KeywordMatches.AddRange(matched.Select(m => (kw, m)));
+            AddKeywordMeaningCandidates(ctx, list, meaningCap, kw, tokens, matched, pool, claim: true);
+        }
+        else
+        {
+            // 낱말마다 따로 모은 뒤(선점 표시 없이) 낱말 차례로 한 장씩 — 한 낱말이 상한을 다 쓰지 않게. 모자란 낱말의 몫은 다른 낱말이 채운다
+            var staged = new List<Queue<ParentBasedNameCandidate>>();
+            foreach (var group in groups)
+            {
+                var matched = MatchHanjaByWords(pool, ExtractMeaningsFromKeyword(group));
+                ctx.KeywordMatches.AddRange(matched.Select(m => (group, m)));
+                var own = new List<ParentBasedNameCandidate>();
+                AddKeywordMeaningCandidates(ctx, own, meaningCap, group, KeywordTokens(group), matched, pool, claim: false);
+                foreach (var c in own) ctx.KeywordGroupOf[c] = group;
+                staged.Add(new Queue<ParentBasedNameCandidate>(own));
+            }
+            while (list.Count < meaningCap && staged.Any(q => q.Count > 0))
+            {
+                foreach (var q in staged)
+                {
+                    if (list.Count >= meaningCap) break;
+                    while (q.Count > 0)
+                    {
+                        var before = list.Count;
+                        AddPartner(ctx, list, meaningCap, q.Dequeue());
+                        if (list.Count > before) break; // 이 낱말의 한 장을 담았다(다른 낱말이 먼저 가진 이름이면 다음 후보)
+                    }
+                }
+            }
+        }
+
+        // 4) 키워드 소리 그대로
+        foreach (var (name, label) in soundNames)
+            AddPartner(ctx, list, CapKeyword, Make(ParentNamingModels.KeywordSound, name, $"키워드 '{label}'의 소리 '{name}'{KoreanUtils.EulReul(name)} 그대로 이름으로 삼은 이름"));
+
+        // 5) 키워드 어간 음절 소리 + 실명 짝 글자 — 뜻이 맞는 한자를 찾지 못한 키워드(알수없는키워드)도 5개 이상
+        if (list.Count < MinResults)
+        {
+            foreach (var (s, label) in KeywordStemSyllables(kw, groups))
+                AddAnchorPartners(ctx, list, CapKeyword, s, perSide: 3, ParentNamingModels.KeywordSound,
+                    (p, _, _) => $"키워드 '{label}'의 '{s}' 소리에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름");
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// 1)~3) — 한 키워드(낱말 묶음)의 뜻 한자 두 자·관용구·뜻 한자 한 자 + 짝 글자. <paramref name="label"/> = 설명이 인용하는 말(낱말이 하나면 입력 그대로).
+    /// <paramref name="claim"/> 거짓이면 선점 표시(ctx.Seen)를 하지 않는다 — 여러 낱말을 따로 모은 뒤 번갈아 담을 때(담는 쪽이 표시한다).
+    /// </summary>
+    private static void AddKeywordMeaningCandidates(
+        Ctx ctx, List<ParentBasedNameCandidate> list, int cap, string label, HashSet<string> tokens,
+        List<WordMatch> matched, List<HanjaData.HanjaInfo> pool, bool claim)
+    {
         // 1) 키워드 뜻 한자 두 자 — 둘째 글자는 본음 꼴 먼저(林 → 림), 실명이 아니면 첫 자리 꼴
         foreach (var a in matched)
         foreach (var b in matched)
@@ -806,9 +873,9 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
             if (second == null) continue;
             var name = a.Syllable + second;
             var c = Make(ParentNamingModels.KeywordMeaning, name,
-                $"키워드 '{kw}'의 뜻을 담은 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
+                $"키워드 '{label}'의 뜻을 담은 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
             c.Hanja = a.Hanja.Character + b.Hanja.Character;
-            AddPartner(ctx, list, meaningCap, c);
+            AddPartner(ctx, list, cap, c, claim);
         }
 
         // 2) 관용구 — 낱말 단위로 고른다(로더의 FindByKeyword 는 한 글자 키워드 부분 일치라 '알수없는키워드'의 '수'가 '맑은 물'을 끌어왔다):
@@ -827,36 +894,72 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
                 if (second == null) continue;
                 var name = a.Syllable + second;
                 var c = Make(ParentNamingModels.KeywordMeaning, name,
-                    $"키워드 '{kw}'{KoreanUtils.GwaWa(kw)} 이어지는 관용구 '{entry.Idiom}'에서 뜻을 딴 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
+                    $"키워드 '{label}'{KoreanUtils.GwaWa(label)} 이어지는 관용구 '{entry.Idiom}'에서 뜻을 딴 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
                 c.Hanja = a.Hanja.Character + b.Hanja.Character;
-                AddPartner(ctx, list, meaningCap, c);
+                AddPartner(ctx, list, cap, c, claim);
             }
         }
 
         // 3) 키워드 뜻 한자 한 자 + 실명 짝 글자 — 짝 글자는 소리만 인용하고 후보 Hanja 는 비운다(짝 글자 한자는 풀이하지 않는다)
         foreach (var a in matched.Take(6))
         {
-            var lead = $"키워드 '{kw}'의 뜻 '{a.Gloss}'{KoreanUtils.EulReul(KoreanUtils.JosaBase(a.Gloss))} 담은";
-            AddAnchorPartners(ctx, list, meaningCap, a.Syllable, perSide: 2, ParentNamingModels.KeywordMeaning,
+            var lead = $"키워드 '{label}'의 뜻 '{a.Gloss}'{KoreanUtils.EulReul(KoreanUtils.JosaBase(a.Gloss))} 담은";
+            AddAnchorPartners(ctx, list, cap, a.Syllable, perSide: 2, ParentNamingModels.KeywordMeaning,
                 (p, anchorFirst, used) => anchorFirst
                     ? $"{lead} '{used}'에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름"
                     : $"{lead} '{used}'{KoreanUtils.EulReul(used)} 끝 글자로 두고 앞에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 둔 이름",
-                backAnchor: a.Back);
+                backAnchor: a.Back, claim: claim);
         }
+    }
 
-        // 4) 키워드 소리 그대로
-        foreach (var name in soundNames)
-            AddPartner(ctx, list, CapKeyword, Make(ParentNamingModels.KeywordSound, name, $"키워드 '{kw}'의 소리 '{name}'{KoreanUtils.EulReul(name)} 그대로 이름으로 삼은 이름"));
+    /// <summary>
+    /// 키워드를 낱말 묶음으로 — 쉼표·가운뎃점·빗금('사랑, 희망, 빛' → 사랑·희망·빛)으로만 나눈다. 띄어쓰기는 한 묶음 안에 둔다
+    /// ('신의 손'·'바다처럼 넓게'는 한 키워드). 한글 음절이 없는 조각은 뺀다. 나눌 것이 없으면 입력 하나.
+    /// </summary>
+    private static List<string> KeywordGroups(string keyword)
+    {
+        var groups = keyword
+            .Split(new[] { ',', '，', '、', '·', '/' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(g => g.Any(IsHangulSyllable))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return groups.Count == 0 ? new List<string> { keyword } : groups;
+    }
 
-        // 5) 키워드 어간 음절 소리 + 실명 짝 글자 — 뜻이 맞는 한자를 찾지 못한 키워드(알수없는키워드)도 5개 이상
-        if (list.Count < MinResults)
+    /// <summary>
+    /// 5단계·예비 경로 ⑤의 키워드 어간 음절과 그 음절을 인용할 말 — 낱말이 하나면 입력 그대로, 여럿이면 그 음절이 나온 낱말.
+    /// 같은 음절은 처음 나온 낱말 것만.
+    /// </summary>
+    private static List<(string Syllable, string Label)> KeywordStemSyllables(string keyword, List<string> groups)
+    {
+        var result = new List<(string, string)>();
+        foreach (var group in groups)
+        foreach (var s in KeywordStems(KeywordTokens(group)).SelectMany(t => t.Select(c => c.ToString())))
         {
-            var syl = KeywordStems(tokens).SelectMany(t => t.Select(c => c.ToString())).Distinct().ToList();
-            foreach (var s in syl)
-                AddAnchorPartners(ctx, list, CapKeyword, s, perSide: 3, ParentNamingModels.KeywordSound,
-                    (p, _, _) => $"키워드 '{kw}'의 '{s}' 소리에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름");
+            if (result.All(r => r.Item1 != s)) result.Add((s, groups.Count > 1 ? group : keyword));
         }
-        return list;
+        return result;
+    }
+
+    /// <summary>
+    /// 여러 낱말을 넣었는데 뜻(한자)으로 이름에 담지 못한 낱말이 있으면 결과 첫 키워드 카드(없으면 첫 카드)의 설명 끝에 알린다 —
+    /// 응답은 후보 배열뿐이라 따로 안내 자리가 없다(옛 코드는 '지혜, 건강'에서 '건강'을 말없이 버리고 "키워드 '지혜, 건강'의 뜻"이라 적었다).
+    /// 판정은 최종 목록으로 한다 — 뜻 한자를 찾았어도 실명 짝이 없거나 다른 방식이 이름을 먼저 가져가 카드가 없으면 담지 못한 것이다.
+    /// </summary>
+    private static void AppendUnmatchedKeywordNotice(Ctx ctx, List<ParentBasedNameCandidate> result)
+    {
+        if (ctx.Keyword == null || result.Count == 0) return;
+        var groups = KeywordGroups(ctx.Keyword);
+        if (groups.Count < 2) return;
+        var reflected = result
+            .Select(c => ctx.KeywordGroupOf.TryGetValue(c, out var g) ? g : null)
+            .Where(g => g != null)
+            .ToHashSet(StringComparer.Ordinal);
+        var missing = groups.Where(g => !reflected.Contains(g)).ToList();
+        if (missing.Count == 0) return;
+        var quoted = string.Join("·", missing.Select(g => $"'{g}'"));
+        var target = result.FirstOrDefault(c => IsKeywordModel(c.NamingModel)) ?? result[0];
+        target.Description += $" (키워드 {quoted}{KoreanUtils.EunNeun(missing[^1])} 뜻이 맞는 한자로 이름을 만들지 못했어요)";
     }
 
     /// <summary>뜻 한자 두 자 이름의 둘째 음절 — 본음 꼴(林 → 림)로 실명이면 그 꼴, 아니면 첫 자리 꼴로 실명이면 그 꼴, 둘 다 아니면 null</summary>
@@ -1014,16 +1117,18 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
     /// 실명에서 고른 후보 담기 — 공통 거르기·선점 확인 후 상한까지. 반대 성별로 기우는 이름(키워드 소리·뜻 한자 두 자 — 짝 글자 찾기는
     /// RealNamePartners 가 이미 뺀다)은 마지막 예비 목록으로.
     /// </summary>
-    private static void AddPartner(Ctx ctx, List<ParentBasedNameCandidate> list, int cap, ParentBasedNameCandidate c)
+    /// <param name="claim">거짓이면 선점 표시(ctx.Seen)를 하지 않고 목록 안 중복만 막는다 — 여러 키워드를 따로 모았다가 번갈아 담을 때(KeywordMeaning)</param>
+    private static void AddPartner(Ctx ctx, List<ParentBasedNameCandidate> list, int cap, ParentBasedNameCandidate c, bool claim = true)
     {
         if (list.Count >= cap || !ctx.Accept(c.Name)) return;
+        if (!claim && list.Any(x => x.Name == c.Name)) return;
         if (ctx.LeansOpposite(c.Name))
         {
             ctx.AddOpposite(c);
             return;
         }
         list.Add(c);
-        ctx.Seen.Add(c.Name);
+        if (claim) ctx.Seen.Add(c.Name);
     }
 
     /// <summary>
@@ -1033,7 +1138,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
     /// </summary>
     private static void AddAnchorPartners(
         Ctx ctx, List<ParentBasedNameCandidate> list, int cap, string anchor, int perSide, string code,
-        Func<RealNamePartners.Partner, bool, string, string> describe, string? backAnchor = null)
+        Func<RealNamePartners.Partner, bool, string, string> describe, string? backAnchor = null, bool claim = true)
     {
         // 한쪽 자리에 실명이 모자라면 다른 쪽이 그만큼 더 채운다(林 '림'은 앞자리 실명이 없고 우림·태림·예림이 뒤에 있다) — 기준 음절 하나에 모두 perSide × 2 까지
         var front = RealNamePartners.Find(anchor, anchorFirst: true, ctx.Gender, ctx.Tone, perSide * 2, ctx.Accept, ctx.Visible);
@@ -1048,7 +1153,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
             foreach (var (p, anchorFirst) in new[] { (i < frontTake ? front[i] : null, true), (i < backTake ? back[i] : null, false) })
             {
                 if (p == null) continue;
-                AddPartner(ctx, list, cap, Make(code, p.Name, describe(p, anchorFirst, (anchorFirst ? p.Name[0] : p.Name[1]).ToString())));
+                AddPartner(ctx, list, cap, Make(code, p.Name, describe(p, anchorFirst, (anchorFirst ? p.Name[0] : p.Name[1]).ToString())), claim);
             }
         }
     }
@@ -1318,8 +1423,10 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         public List<ParentBasedNameCandidate> OppositeGender { get; } = new();
         /// <summary>요청 출생일·시각의 용신(1순위·희신·기신) — family-meaning 음절 한자를 /evaluate 배정과 같게 고른다. 서비스가 없으면 모두 null</summary>
         public (string? Primary, string? Hee, string? Gi) Yongshin { get; set; }
-        /// <summary>키워드 뜻이 맞은 한자(KeywordMeaning 이 채운다) — 예비 경로 ⑤의 키워드 짝 찾기가 다시 쓴다</summary>
-        public List<WordMatch> KeywordMatches { get; set; } = new();
+        /// <summary>키워드 뜻이 맞은 한자와 그 한자를 낸 낱말(설명이 인용하는 말 — KeywordMeaning 이 채운다) — 예비 경로 ⑤의 키워드 짝 찾기가 다시 쓴다</summary>
+        public List<(string Label, WordMatch Match)> KeywordMatches { get; } = new();
+        /// <summary>여러 키워드를 넣은 요청에서 뜻 방식 카드 → 그 카드를 만든 낱말 — 뜻으로 담지 못한 낱말 안내(AppendUnmatchedKeywordNotice)가 최종 목록으로 판정한다</summary>
+        public Dictionary<ParentBasedNameCandidate, string> KeywordGroupOf { get; } = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<string, HanjaData.HanjaInfo?> _visible = new();
         private readonly Dictionary<string, bool> _usable = new();

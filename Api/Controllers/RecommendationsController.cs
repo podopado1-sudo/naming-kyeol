@@ -707,12 +707,25 @@ public class RecommendationsController : ControllerBase
             _logger.LogInformation("희귀 성씨 이름 요청: 성={LastName}, 성별={Gender}, 톤={Tone}, 개수={Count}",
                 request.LastName, request.Gender, request.Tone, request.Count);
 
+            // 출생 시각 — 종합 점수(출생 정보 조화)를 '이 이름 평가하기'(/evaluate — 같은 생년월일·시각)와 같은 원국으로 매긴다.
+            // 옛 코드는 이 값을 읽지 않았다(2026-11-27 rare-surname-birthdate-unused). HH:mm·HH:mm:ss(00:00~23:59)만 받고, 다른 꼴은
+            // 시각 없음으로 계산한다(옆 엔드포인트처럼 400 은 내지 않는다 — 화면 type=time 은 이 꼴만 보낸다)
+            TimeSpan? birthTime = null;
+            if (!string.IsNullOrWhiteSpace(request.BirthTime)
+                && TimeSpan.TryParseExact(request.BirthTime.Trim(), new[] { @"hh\:mm", @"hh\:mm\:ss" },
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedBirthTime)
+                && parsedBirthTime >= TimeSpan.Zero && parsedBirthTime < TimeSpan.FromDays(1))
+            {
+                birthTime = parsedBirthTime;
+            }
+
             var analysis = await _rareSurnameEngine.AnalyzeAndRecommendAsync(
                 request.LastName,
                 birthDate,
                 request.Gender?.ToLower() ?? "none",
                 request.Tone?.ToLower() ?? "neutral",
-                request.Count);
+                request.Count,
+                birthTime);
 
             var response = new RareSurnameResponseDto
             {
@@ -727,7 +740,16 @@ public class RecommendationsController : ControllerBase
                     Name = c.Name,
                     HarmonyScore = c.HarmonyScore,
                     HarmonyReason = c.HarmonyReason,
-                    HanjaOptions = c.HanjaOptions
+                    FinalScore = c.FinalScore,
+                    AestheticScore = c.AestheticScore,
+                    BirthHarmonyScore = c.BirthHarmonyScore,
+                    Hanja = c.Hanja,
+                    HanjaOptions = c.HanjaOptions,
+                    HanjaOptionsBySyllable = c.HanjaOptionsBySyllable.Select(s => new RareSurnameSyllableHanjaDto
+                    {
+                        Syllable = s.Syllable,
+                        Options = s.Options.Select(o => new RareSurnameHanjaOptionDto { Char = o.Char, Gloss = o.Gloss }).ToList(),
+                    }).ToList(),
                 }).ToList()
             };
 

@@ -7,19 +7,29 @@ namespace NameForm.Application.Engines;
 public interface IRareSurnameEngine
 {
     /// <summary>
-    /// 성씨 분석 및 최적화된 이름 추천
+    /// 성씨 분석 및 최적화된 이름 추천.
+    /// 후보는 성씨와의 발음 조화(<see cref="RareSurnameCandidate.HarmonyScore"/>)로 먼저 넓게 고른 뒤,
+    /// /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤 반영, <see cref="RareSurnameCandidate.FinalScore"/>)로 다시 정렬한다(2026-11-27).
     /// </summary>
     /// <param name="lastName">성씨</param>
-    /// <param name="birthDate">생년월일</param>
+    /// <param name="birthDate">생년월일 — 종합 점수의 출생 정보 조화(사주·오행)와 음절 한자 배정(용신)에 쓴다</param>
     /// <param name="gender">성별 (male, female, none)</param>
     /// <param name="tone">톤 (soft, strong, neutral)</param>
     /// <param name="count">추천 개수</param>
+    /// <param name="birthTime">출생 시각(선택) — /evaluate 와 같은 원국을 쓰도록 그대로 넘긴다</param>
     Task<RareSurnameAnalysis> AnalyzeAndRecommendAsync(
         string lastName,
         DateTime birthDate,
         string gender,
         string tone,
-        int count);
+        int count,
+        TimeSpan? birthTime = null);
+
+    /// <summary>
+    /// 성씨 희귀도 레벨 — 1=흔함(상위 30), 2=보통(31~50위), 3=희귀, 4=매우 희귀.
+    /// /search 는 이 값으로 특이 성씨 탭을 열지 정하고, 열 때만 <see cref="AnalyzeAndRecommendAsync"/> 를 부른다(종합 채점 비용).
+    /// </summary>
+    int DetermineRarityLevel(string surname);
 }
 
 /// <summary>
@@ -39,7 +49,7 @@ public class RareSurnameAnalysis
     /// <summary>성씨 발음 분석 설명</summary>
     public string PhoneticAnalysis { get; set; } = string.Empty;
 
-    /// <summary>추천 이름 후보 목록</summary>
+    /// <summary>추천 이름 후보 목록 — 종합 점수(<see cref="RareSurnameCandidate.FinalScore"/>) 내림차순</summary>
     public List<RareSurnameCandidate> Candidates { get; set; } = new();
 }
 
@@ -51,12 +61,62 @@ public class RareSurnameCandidate
     /// <summary>이름 (예: "서연")</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>성씨와의 발음 조화 점수 (0~100)</summary>
+    /// <summary>
+    /// 성씨와의 발음 조화 점수 (0~100) — 성 끝소리와 이름 첫소리 연결·음령오행·초성 다양성·리듬·이름다움·받침 수.
+    /// 사주 조화가 아니다(그것은 <see cref="BirthHarmonyScore"/>). 후보를 넓게 고르는 1단계 기준
+    /// </summary>
     public int HarmonyScore { get; set; }
 
-    /// <summary>발음 조화 이유 설명</summary>
+    /// <summary>발음 조화 이유 설명('; '로 이은 근거 문장)</summary>
     public string HarmonyReason { get; set; } = string.Empty;
 
-    /// <summary>한자 옵션 목록</summary>
+    /// <summary>
+    /// 종합 점수 0~100 — /evaluate 와 같은 ScoringService.FinalScore(미학 0.7 + 출생 정보 조화 0.3, 같은 이름·생년월일·시각·성별·톤이면 같은 값).
+    /// 결과 순서의 기준이다. 채점 전(<see cref="RareSurnameEngine.ScoreCandidate"/> 단독 호출)에는 0
+    /// </summary>
+    public int FinalScore { get; set; }
+
+    /// <summary>미학 점수 0~100 (ScoringService.AestheticScore)</summary>
+    public int AestheticScore { get; set; }
+
+    /// <summary>출생 정보 조화 0~100 (ScoringService.HarmonyScore — 사주·오행). 발음 조화(<see cref="HarmonyScore"/>)와 다르다</summary>
+    public int BirthHarmonyScore { get; set; }
+
+    /// <summary>
+    /// 종합 점수가 쓴 음절별 배정 한자(예: "元俊") — /evaluate(같은 생년월일·시각·성별)의 자동 배정과 같은 글자.
+    /// 한 음절이라도 배정할 한자가 없으면 null(카드는 음절별 옵션으로 그린다)
+    /// </summary>
+    public string? Hanja { get; set; }
+
+    /// <summary>
+    /// 한자 옵션 목록(옛 평평한 꼴 — "元(으뜸 원)" 을 음절마다 최대 3개씩 음절 순서대로 이어 붙임). 호환을 위해 남긴다 —
+    /// 음절 구분이 필요하면 <see cref="HanjaOptionsBySyllable"/> 를 쓴다
+    /// </summary>
     public List<string> HanjaOptions { get; set; } = new();
+
+    /// <summary>
+    /// 음절별 한자 옵션(2026-11-27) — 이름 음절 순서, 음절마다 최대 3자. 첫 옵션은 <see cref="Hanja"/> 의 그 음절 글자(배정 한자)이고,
+    /// 나머지는 표시 순서(HanjaSelector.TopForDisplay). 쓸 한자가 없는 음절은 빈 목록
+    /// </summary>
+    public List<RareSyllableHanja> HanjaOptionsBySyllable { get; set; } = new();
+}
+
+/// <summary>희귀 성씨 후보 한 음절의 한자 옵션</summary>
+public class RareSyllableHanja
+{
+    /// <summary>이름 음절(한글 한 글자)</summary>
+    public string Syllable { get; set; } = string.Empty;
+
+    /// <summary>그 음절의 한자 옵션 — 첫 칸이 배정 한자(카드에 보이는 글자)</summary>
+    public List<RareHanjaOption> Options { get; set; } = new();
+}
+
+/// <summary>한자 옵션 한 칸</summary>
+public class RareHanjaOption
+{
+    /// <summary>한자 한 글자</summary>
+    public string Char { get; set; } = string.Empty;
+
+    /// <summary>그 음절 독음의 훈음(HanjaData.GlossForReading — 예: '준걸 준'). 뜻이 없으면 빈 문자열</summary>
+    public string Gloss { get; set; } = string.Empty;
 }

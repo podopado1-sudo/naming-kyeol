@@ -11,11 +11,11 @@ public class RareSurnameRequestDto
     [Required(ErrorMessage = "성씨는 필수입니다."), StringLength(2, MinimumLength = 1, ErrorMessage = "성씨는 1~2자여야 합니다.")]
     public string LastName { get; set; } = string.Empty;
 
-    /// <summary>생년월일 (YYYY-MM-DD)</summary>
+    /// <summary>생년월일 (YYYY-MM-DD, 필수) — 종합 점수의 출생 정보 조화(사주·오행)와 음절 한자 배정에 쓴다(2026-11-27 — 옛 엔진은 받기만 하고 읽지 않았다)</summary>
     [StringLength(10, ErrorMessage = "생년월일은 YYYY-MM-DD 형식이어야 합니다.")]
     public string BirthDate { get; set; } = string.Empty;
 
-    /// <summary>출생 시각 (HH:mm, 선택)</summary>
+    /// <summary>출생 시각 (HH:mm, 선택) — 넣으면 /evaluate 와 같은 원국으로 종합 점수를 매긴다</summary>
     [StringLength(8, ErrorMessage = "출생 시각은 HH:mm 또는 HH:mm:ss 형식이어야 합니다.")]
     public string? BirthTime { get; set; }
 
@@ -66,12 +66,47 @@ public class RareSurnameCandidateDto
     /// <summary>이름 부분</summary>
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>성씨와의 발음 조화 점수 (0~100)</summary>
+    /// <summary>성씨와의 발음 조화 점수 (0~100) — 사주 조화가 아니다(<see cref="BirthHarmonyScore"/>)</summary>
     public int HarmonyScore { get; set; }
 
     /// <summary>발음 조화 이유</summary>
     public string HarmonyReason { get; set; } = string.Empty;
 
-    /// <summary>한자 옵션 목록</summary>
+    /// <summary>종합 점수 0~100 — /evaluate 와 같은 값(미학 0.7 + 출생 정보 조화 0.3). 후보 순서의 기준(2026-11-27)</summary>
+    public int FinalScore { get; set; }
+
+    /// <summary>미학 점수 0~100</summary>
+    public int AestheticScore { get; set; }
+
+    /// <summary>출생 정보 조화 0~100 (사주·오행)</summary>
+    public int BirthHarmonyScore { get; set; }
+
+    /// <summary>종합 점수가 쓴 음절별 배정 한자(예: "元俊" — /evaluate 자동 배정과 같다). 배정할 한자가 없는 음절이 있으면 null</summary>
+    public string? Hanja { get; set; }
+
+    /// <summary>한자 옵션 목록 — 옛 평평한 꼴("元(으뜸 원)" 을 음절마다 최대 3개씩 이어 붙임). 호환을 위해 남긴다</summary>
     public List<string> HanjaOptions { get; set; } = new();
+
+    /// <summary>음절별 한자 옵션(2026-11-27) — 이름 음절 순서, 음절마다 최대 3자, 첫 칸이 배정 한자(<see cref="Hanja"/> 의 그 음절)</summary>
+    public List<RareSurnameSyllableHanjaDto> HanjaOptionsBySyllable { get; set; } = new();
+}
+
+/// <summary>희귀 성씨 후보 한 음절의 한자 옵션</summary>
+public class RareSurnameSyllableHanjaDto
+{
+    /// <summary>이름 음절(한글 한 글자)</summary>
+    public string Syllable { get; set; } = string.Empty;
+
+    /// <summary>그 음절의 한자 옵션 — 첫 칸이 배정 한자</summary>
+    public List<RareSurnameHanjaOptionDto> Options { get; set; } = new();
+}
+
+/// <summary>한자 옵션 한 칸 — 글자와 그 음절 독음의 훈음</summary>
+public class RareSurnameHanjaOptionDto
+{
+    /// <summary>한자 한 글자</summary>
+    public string Char { get; set; } = string.Empty;
+
+    /// <summary>훈음(예: '준걸 준') — 뜻이 없으면 빈 문자열</summary>
+    public string Gloss { get; set; } = string.Empty;
 }

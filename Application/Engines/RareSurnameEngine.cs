@@ -1,5 +1,6 @@
 using NameForm.Application.Engines.Data;
 using NameForm.Application.Engines.Utils;
+using NameForm.Application.Services;
 
 namespace NameForm.Application.Engines;
 
@@ -64,12 +65,36 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// </summary>
     private const int MaxPerSecondSyllable = 3;
 
+    /// <summary>종합 점수를 매길 후보 수 — 발음 조화로 넓게 고른 앞쪽(요청 개수의 3배, 최소 30)만 ScoringService 로 채점한다</summary>
+    public static int ShortlistSize(int count) => Math.Max(count * 3, 30);
+
+    private readonly IScoringService _scoring;
+
+    /// <param name="scoringService">
+    /// /evaluate 와 같은 채점 서비스(DI 가 넘긴다). 없으면(엔진을 직접 만드는 테스트·도구) 같은 구성의 기본 채점기를 만든다 —
+    /// 어느 경로든 출생일이 실제로 순위·점수에 들어간다(2026-11-27 사용자 결정: 출생일을 쓴다).
+    /// </param>
+    public RareSurnameEngine(IScoringService? scoringService = null)
+    {
+        _scoring = scoringService ?? new ScoringService(
+            new AestheticEngine(),
+            new HarmonyEngine(new SajuCalculationService(), new YongshinCalculationService()),
+            new RarityScoringEngine());
+    }
+
+    /// <summary>
+    /// 두 단계 — ① 성씨와의 발음 조화(<see cref="ScoreCandidateCore"/>)로 첫 음절이 고루 퍼지게 <see cref="ShortlistSize"/> 개를 고르고,
+    /// ② 그 후보를 /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤)로 다시 매겨 같은 다양성 규칙으로 <paramref name="count"/> 개를 남긴다.
+    /// 옛 구현은 birthDate 를 받기만 하고 읽지 않아(화면은 '(필수)'로 막았다) 날짜가 달라도 같은 10개였고, 발음 조화가 상한에 몰려
+    /// 성이 달라도 같은 10개가 99~100점으로 나왔다(2026-11-26 버그 목록 rare-surname-birthdate-unused·rare-surname-score-saturated).
+    /// </summary>
     public async Task<RareSurnameAnalysis> AnalyzeAndRecommendAsync(
         string lastName,
         DateTime birthDate,
         string gender,
         string tone,
-        int count)
+        int count,
+        TimeSpan? birthTime = null)
     {
         if (string.IsNullOrWhiteSpace(lastName))
             throw new ArgumentException("성씨는 필수입니다.", nameof(lastName));
@@ -77,67 +102,95 @@ public class RareSurnameEngine : IRareSurnameEngine
         if (count < 1) count = 10;
         if (count > 50) count = 50;
 
+        // 성별·톤은 채점과 같은 규칙으로 — 'Female'·'Neutral' 처럼 대문자로 와도 생성 풀과 채점이 같은 값을 본다
+        var normalizedGender = ScoringService.NormalizeGender(gender);
+        var normalizedTone = ScoringService.NormalizeTone(tone);
+
         var rarityLevel = DetermineRarityLevel(lastName);
         var isRare = rarityLevel >= 3;
         var phoneticAnalysis = AnalyzePhonetics(lastName);
 
         // 한자 기반 이름 후보 생성 (품질순 발음 풀 — 순서가 결정적이라 아래 안정 정렬의 동점 순서도 결정적)
-        var rawCandidates = GenerateNameCandidates(lastName, gender, tone);
+        var rawCandidates = GenerateNameCandidates(lastName, normalizedGender, normalizedTone);
 
-        // 발음 조화 점수 계산 및 정렬 — 한자 옵션은 최종 선발분에만 붙인다 (후보 수천 개 × 사전 조회 회피)
+        // ① 발음 조화 점수 계산 및 정렬 — 한자 옵션은 최종 선발분에만 붙인다 (후보 수천 개 × 사전 조회 회피)
         var scored = rawCandidates
             .Select(name => ScoreCandidateCore(lastName, name))
             .OrderByDescending(c => c.HarmonyScore)
             .ToList();
+        var shortlist = PickDiverse(scored, ShortlistSize(count), c => c.HarmonyScore);
 
-        // 다양성 보정: 같은 첫 글자가 결과를 도배하지 않도록 라운드-로빈으로 추출
-        // 첫 글자별 그룹 → 점수순 정렬 → 라운드-로빈으로 count개 채우기.
-        // 둘째 글자는 <see cref="MaxPerSecondSyllable"/> 캡 — 캡에 걸린 후보는 버리고 그 그룹의
-        // 다음 후보로 넘어가므로 첫음절 다양성(그룹당 1개씩)은 그대로다.
-        var byFirstChar = scored
-            .GroupBy(c => c.Name.Length > 0 ? c.Name[0].ToString() : "")
-            .Select(g => g.OrderByDescending(c => c.HarmonyScore).ToList())
-            .OrderByDescending(g => g[0].HarmonyScore)
-            .ToList();
-
-        var scoredCandidates = new List<RareSurnameCandidate>();
-        var indices = new int[byFirstChar.Count];
-        var secondSyllableCounts = new Dictionary<char, int>();
-        while (scoredCandidates.Count < count)
+        // ② 종합 점수 — /evaluate(같은 이름·생년월일·시각·성별·톤)와 같은 값. 배정 한자도 그 채점이 쓴 것(카드에 보이는 한자)
+        var assigned = new Dictionary<RareSurnameCandidate, IReadOnlyList<HanjaData.HanjaInfo?>>();
+        foreach (var candidate in shortlist)
         {
-            bool added = false;
-            for (int g = 0; g < byFirstChar.Count && scoredCandidates.Count < count; g++)
-            {
-                while (indices[g] < byFirstChar[g].Count)
-                {
-                    var cand = byFirstChar[g][indices[g]++];
-                    var second = cand.Name.Length > 1 ? cand.Name[1] : '\0';
-                    if (secondSyllableCounts.GetValueOrDefault(second) >= MaxPerSecondSyllable) continue;
-                    secondSyllableCounts[second] = secondSyllableCounts.GetValueOrDefault(second) + 1;
-                    scoredCandidates.Add(cand);
-                    added = true;
-                    break;
-                }
-            }
-            if (!added) break;
+            var score = await _scoring.EvaluateAsync(candidate.Name, lastName, birthDate, normalizedGender, normalizedTone, birthTime);
+            candidate.FinalScore = score.FinalScore;
+            candidate.AestheticScore = score.AestheticScore;
+            candidate.BirthHarmonyScore = score.HarmonyScore;
+            assigned[candidate] = score.AssignedHanja;
         }
-        // 라운드-로빈으로 섞인 결과를 다시 점수순으로 정렬해 사용자에게는 "균형" + "점수순"
-        scoredCandidates = scoredCandidates
-            .OrderByDescending(c => c.HarmonyScore)
+
+        // 같은 다양성 규칙(첫 음절 라운드-로빈·둘째 음절 캡)을 종합 점수 순서로 다시 — 동점은 발음 조화, 그다음 ① 의 순서(안정 정렬)
+        var byTotal = shortlist
+            .OrderByDescending(c => c.FinalScore)
+            .ThenByDescending(c => c.HarmonyScore)
+            .ToList();
+        var scoredCandidates = PickDiverse(byTotal, count, c => c.FinalScore)
+            .OrderByDescending(c => c.FinalScore)
+            .ThenByDescending(c => c.HarmonyScore)
             .ToList();
 
-        var optionsBySyllable = new Dictionary<string, List<string>>();
+        var topCache = new Dictionary<string, List<HanjaData.HanjaInfo>>();
         foreach (var candidate in scoredCandidates)
-            candidate.HanjaOptions = FindHanjaOptions(candidate.Name, optionsBySyllable);
+            AttachHanjaOptions(candidate, assigned.GetValueOrDefault(candidate), topCache);
 
-        return await Task.FromResult(new RareSurnameAnalysis
+        return new RareSurnameAnalysis
         {
             LastName = lastName,
             IsRareSurname = isRare,
             RarityLevel = rarityLevel,
             PhoneticAnalysis = phoneticAnalysis,
             Candidates = scoredCandidates
-        });
+        };
+    }
+
+    /// <summary>
+    /// 다양성 보정 추출 — 같은 첫 글자가 결과를 도배하지 않도록 라운드-로빈.
+    /// 첫 글자별 그룹(그룹 안 순서 = <paramref name="ordered"/> 순서) → 그룹 1위의 <paramref name="key"/> 순 → 한 바퀴에 그룹마다 하나씩.
+    /// 둘째 글자는 <see cref="MaxPerSecondSyllable"/> 캡 — 캡에 걸린 후보는 버리고 그 그룹의 다음 후보로 넘어가므로 첫음절 다양성(그룹당 1개씩)은 그대로다.
+    /// </summary>
+    private static List<RareSurnameCandidate> PickDiverse(
+        List<RareSurnameCandidate> ordered, int take, Func<RareSurnameCandidate, int> key)
+    {
+        var groups = ordered
+            .GroupBy(c => c.Name.Length > 0 ? c.Name[0] : default(char))
+            .Select(g => g.ToList())
+            .OrderByDescending(g => key(g[0]))
+            .ToList();
+
+        var picked = new List<RareSurnameCandidate>();
+        var indices = new int[groups.Count];
+        var secondSyllableCounts = new Dictionary<char, int>();
+        while (picked.Count < take)
+        {
+            bool added = false;
+            for (int g = 0; g < groups.Count && picked.Count < take; g++)
+            {
+                while (indices[g] < groups[g].Count)
+                {
+                    var cand = groups[g][indices[g]++];
+                    var second = cand.Name.Length > 1 ? cand.Name[1] : default(char);
+                    if (secondSyllableCounts.GetValueOrDefault(second) >= MaxPerSecondSyllable) continue;
+                    secondSyllableCounts[second] = secondSyllableCounts.GetValueOrDefault(second) + 1;
+                    picked.Add(cand);
+                    added = true;
+                    break;
+                }
+            }
+            if (!added) break;
+        }
+        return picked;
     }
 
     /// <summary>
@@ -239,12 +292,13 @@ public class RareSurnameEngine : IRareSurnameEngine
                 var name = first.Reading + second.Reading;
 
                 if (KoreanUtils.HasSameConsonantRepetition(lastName + name)) continue;
-                // 이름 유효성 공통 필터 (NamePoolEngine과 동일) — 유행 이름·금칙어·일반명사 충돌·부정 동음·이름다움
+                // 이름 유효성 공통 필터 (NamePoolEngine과 동일) — 유행 이름·이름다움
                 if (NamingPrinciples.IsTrendyName(name)) continue;
-                if (ForbiddenWordData.ContainsForbiddenWord(name)) continue;
-                if (ForbiddenWordData.IsCollisionWithCommonWord(name)) continue;
-                if (ForbiddenWordData.IsNegativeHomophoneName(name)) continue;
                 if (NamingPrinciples.EvalNameLikeness(first.Reading, second.Reading) < 0.5) continue;
+                // 생성 경로 공용 관문(NamingPrinciples.CompletedNameRejectReason — 2026-11-27 gen-pool 이 만든 것을 그대로): 성과 같은 첫 글자(봉 + 봉X)·
+                // 금칙어(이름 안·성과 이름 경계)·두음(자모 규칙)·생활어 충돌·부정 동음·생성 전용 낱말(우천·용서)·끝 '-자'·어색한 짝 음절·
+                // 요청 성별과 반대로 뚜렷이 기우는 이름. 옛 코드는 금칙어(이름 안)·생활어·부정 동음만 따로 봤다
+                if (NamingPrinciples.CompletedNameRejectReason(lastName, name, gender) != null) continue;
 
                 candidates.Add(name);
             }
@@ -291,128 +345,147 @@ public class RareSurnameEngine : IRareSurnameEngine
         => HanjaData.CalculateRelevanceScore(h) - (HanjaData.IsWeakGivenNameHanja(h.Character) ? 3000 : 0);
 
     /// <summary>
-    /// 이름 후보에 대한 발음 조화 점수 계산 (+ 표시용 한자 옵션)
+    /// 이름 후보에 대한 발음 조화 점수 계산 (+ 표시용 한자 옵션). 종합 점수는 매기지 않는다(FinalScore 0) —
+    /// 종합 점수·배정 한자는 <see cref="AnalyzeAndRecommendAsync"/> 가 ScoringService 로 매긴다
     /// </summary>
     public RareSurnameCandidate ScoreCandidate(string lastName, string name)
     {
         var candidate = ScoreCandidateCore(lastName, name);
-        candidate.HanjaOptions = FindHanjaOptions(name);
+        AttachHanjaOptions(candidate, null, new Dictionary<string, List<HanjaData.HanjaInfo>>());
         return candidate;
     }
 
-    /// <summary>발음 조화 점수만 계산 — 한자 옵션은 비워 둔다 (전체 후보 채점용)</summary>
+    /// <summary>
+    /// 발음 조화 점수만 계산 — 한자 옵션은 비워 둔다 (전체 후보 채점용). 0~100, 항목마다 연속값이라 상한에 몰리지 않는다:
+    ///   기본 40 + 성씨 끝소리 ↔ 이름 첫소리 연결 0~20 + 이름 두 글자 음령오행 0~8 + 성+이름 초성 다양성 0~10
+    ///   + 리듬 0~10(성+이름 전체 6 · 이름 안 받침 리듬 4) + 이름다움(이름 자리 음절의 흔함) 0~8 + 받침 수 0~4.
+    /// 옛 산식은 항목마다 구간 점수(+15/+8/−5 등)라 조건을 다 채운 조합 수백 개가 100(받침 없는 성 99·복성 98)에 몰려,
+    /// 성이 달라도 같은 이름 10개가 같은 점수·같은 순서였다(rare-surname-score-saturated, 2026-11-27 — 김·봉 2025-03-02 10개 모두 100).
+    /// 음절 길이 가산(3음절 +5·4음절 +3)은 한 요청 안 후보가 모두 같은 길이라 가르지 못해 뺐다.
+    /// </summary>
     private static RareSurnameCandidate ScoreCandidateCore(string lastName, string name)
     {
         var fullName = lastName + name;
-        int score = 50; // 기준점
+        double score = 40; // 기준점
         var reasons = new List<string>();
 
-        // 1. 성씨 연음 — 보편 작명 원리 (NamingPrinciples) 활용
+        // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~20) — 받침 유무 × 이름 첫 초성(연음·비음·유음·경음화)
         double flowRatio = NamingPrinciples.EvalSurnameFlow(lastName, name);
-        int flowScore = (int)Math.Round(flowRatio * 25);
-        score += flowScore - 10; // 0.5 기준 ±15 범위
+        score += flowRatio * 20;
         if (flowRatio >= 0.85) reasons.Add("성씨와 이름 첫소리 연결이 매우 자연스러움");
         else if (flowRatio >= 0.65) reasons.Add("성씨와 이름 첫소리 연결 무난");
         else reasons.Add("성씨와 이름 첫소리 연결이 다소 딱딱함");
 
-        // 1b. 이름 두 글자 음령오행 상생 (2글자 이상일 때)
-        if (name.Length >= 2)
+        string? first = name.Length >= 1 ? name[0].ToString() : null;
+        string? second = name.Length >= 2 ? name[1].ToString() : null;
+
+        // 2. 이름 두 글자 음령오행 (0~8)
+        if (first != null && second != null)
         {
-            double ohaengRatio = NamingPrinciples.EvalOhaengSynergy(name[0].ToString(), name[1].ToString());
-            int ohaengScore = (int)Math.Round(ohaengRatio * 10);
-            score += ohaengScore - 5;
+            double ohaengRatio = NamingPrinciples.EvalOhaengSynergy(first, second);
+            score += ohaengRatio * 8;
             if (ohaengRatio >= 0.85) reasons.Add("이름 두 글자 음령오행 상생");
             else if (ohaengRatio <= 0.2) reasons.Add("이름 두 글자 음령오행 상극");
         }
 
-        // 2. 초성 다양성 (최대 +15)
+        // 3. 성+이름 초성 다양성 (0~10)
         var allInitials = fullName.Select(c =>
         {
             var (init, _, _) = KoreanUtils.Decompose(c);
             return init;
         }).Where(i => !string.IsNullOrEmpty(i)).ToList();
+        var uniqueRatio = allInitials.Count == 0 ? 0.5 : allInitials.Distinct().Count() / (double)allInitials.Count;
+        score += uniqueRatio * 10;
+        if (uniqueRatio >= 0.8) reasons.Add("초성이 다양하여 리듬감 좋음");
+        else if (uniqueRatio >= 0.5) reasons.Add("초성 다양성 보통");
+        else reasons.Add("초성 반복이 많아 단조로움");
 
-        var uniqueRatio = allInitials.Distinct().Count() / (double)allInitials.Count;
-        if (uniqueRatio >= 0.8)
-        {
-            score += 15;
-            reasons.Add("초성이 다양하여 리듬감 좋음");
-        }
-        else if (uniqueRatio >= 0.5)
-        {
-            score += 8;
-            reasons.Add("초성 다양성 보통");
-        }
-        else
-        {
-            score -= 5;
-            reasons.Add("초성 반복이 많아 단조로움");
-        }
-
-        // 3. 전체 발음 리듬 (KoreanUtils 활용, 최대 +10)
+        // 4. 리듬 (0~10) — 성+이름 전체(파열음 연속·같은 자음 반복 감점, KoreanUtils.EvaluateRhythm) 6 + 이름 안 받침 리듬(서현 > 민서 > 서아 > 민준) 4
         var rhythmScore = KoreanUtils.EvaluateRhythm(fullName);
-        if (rhythmScore >= 70)
+        double innerRhythm = first != null && second != null ? NamingPrinciples.EvalRhythm(first, second) : 0.7;
+        score += rhythmScore / 100.0 * 6 + innerRhythm * 4;
+        if (rhythmScore >= 70) reasons.Add("전체 발음 리듬 우수");
+        else if (rhythmScore >= 50) reasons.Add("전체 발음 리듬 보통");
+        else reasons.Add("전체 발음 리듬 개선 필요");
+
+        // 5. 이름다움 (0~8) — 이름 자리에 흔히 쓰는 음절인지(NamingPrinciples.EvalNameLikeness, 생성 단계 하한 0.5)
+        if (first != null && second != null)
         {
-            score += 10;
-            reasons.Add("전체 발음 리듬 우수");
+            double likeness = NamingPrinciples.EvalNameLikeness(first, second);
+            score += Math.Clamp((likeness - 0.5) / 0.5, 0, 1) * 8;
+            if (likeness >= 0.9) reasons.Add("이름 자리에 흔히 쓰는 소리");
         }
-        else if (rhythmScore >= 50)
+
+        // 6. 받침 수 (0~4) — 성+이름 받침이 적을수록 또렷하게 읽힌다(3글자 엔진과 같은 기준: 1개 이하·2개·3개 이상)
+        var finals = KoreanUtils.CountFinalConsonants(fullName);
+        if (finals <= 1)
         {
-            score += 5;
-            reasons.Add("전체 발음 리듬 보통");
+            score += 4;
+            reasons.Add("받침이 적어 또렷하게 읽힘");
+        }
+        else if (finals == 2)
+        {
+            score += 2;
         }
         else
         {
-            score -= 5;
-            reasons.Add("전체 발음 리듬 개선 필요");
+            reasons.Add("받침이 많아 소리가 무거움");
         }
-
-        // 4. 음절 길이 조화 (최대 +5)
-        if (fullName.Length == 3)
-        {
-            score += 5;
-            reasons.Add("3음절로 자연스러운 길이");
-        }
-        else if (fullName.Length == 4)
-        {
-            score += 3;
-            reasons.Add("4음절로 안정적인 길이");
-        }
-
-        // 점수 범위 보정
-        score = Math.Max(0, Math.Min(100, score));
 
         return new RareSurnameCandidate
         {
             Name = name,
-            HarmonyScore = score,
+            HarmonyScore = (int)Math.Clamp(Math.Round(score, MidpointRounding.AwayFromZero), 0, 100),
             HarmonyReason = string.Join("; ", reasons)
         };
     }
 
     /// <summary>
-    /// 이름 각 음절의 표시용 한자 상위 3개 — <see cref="HanjaSelector.TopForDisplay"/>
-    /// (불용 배제 · 빈출 우선 · CJK 기본 영역 우선 · 약자 감점 · Ordinal 동점 처리).
-    /// 사전을 삽입 순서대로 Take(3)하던 옛 구현은 美 뒤에 확장 A 글자(㵟·䋛)를 내보냈다.
+    /// 이름 각 음절의 한자 옵션 — 음절마다 최대 3자(<see cref="HanjaOptionsPerSyllable"/>). 첫 칸은 종합 점수가 쓴 배정 한자(<paramref name="assigned"/> —
+    /// 카드에 보이는 글자, /evaluate 자동 배정과 같다), 나머지는 <see cref="HanjaSelector.TopForDisplay"/> 순서
+    /// (불용 배제 · 빈출 우선 · CJK 기본 영역 우선 · 약자 감점 · Ordinal 동점 처리). 배정이 없으면(<see cref="ScoreCandidate"/>) 표시 순서 그대로.
+    /// 음절별 묶음(<see cref="RareSurnameCandidate.HanjaOptionsBySyllable"/>)과 옛 평평한 목록(HanjaOptions — 같은 글자를 같은 순서로 이어 붙임)을 함께 채운다.
+    /// 옛 구현은 평평한 목록만 줘서 화면이 첫 칸(첫 음절 대표 한자) 하나만 보였고 두 음절의 글자가 한 줄에 섞였다(rare-hanja-per-syllable).
     /// </summary>
-    /// <param name="cache">음절 → 옵션 문자열 메모 (한 요청 안에서 같은 음절을 여러 후보가 공유)</param>
-    private static List<string> FindHanjaOptions(string name, Dictionary<string, List<string>>? cache = null)
+    /// <param name="topCache">음절 → 표시 순서 상위 글자 (한 요청 안에서 같은 음절을 여러 후보가 공유)</param>
+    private static void AttachHanjaOptions(
+        RareSurnameCandidate candidate,
+        IReadOnlyList<HanjaData.HanjaInfo?>? assigned,
+        Dictionary<string, List<HanjaData.HanjaInfo>> topCache)
     {
-        var options = new List<string>();
+        var name = candidate.Name;
+        var bySyllable = new List<RareSyllableHanja>(name.Length);
+        var flat = new List<string>();
+        var assignedChars = new System.Text.StringBuilder();
+        bool allAssigned = assigned != null && name.Length > 0;
 
-        foreach (var ch in name)
+        for (int i = 0; i < name.Length; i++)
         {
-            var syllable = ch.ToString();
-            if (cache == null || !cache.TryGetValue(syllable, out var forSyllable))
+            var syllable = name[i].ToString();
+            if (!topCache.TryGetValue(syllable, out var top))
+                topCache[syllable] = top = HanjaSelector.TopForDisplay(syllable, HanjaOptionsPerSyllable);
+
+            var chosen = assigned != null && i < assigned.Count ? assigned[i] : null;
+            if (chosen == null) allAssigned = false;
+            else assignedChars.Append(chosen.Character);
+
+            var options = new List<HanjaData.HanjaInfo>(HanjaOptionsPerSyllable);
+            if (chosen != null) options.Add(chosen);
+            options.AddRange(top.Where(h => chosen == null || h.Character != chosen.Character));
+            if (options.Count > HanjaOptionsPerSyllable) options.RemoveRange(HanjaOptionsPerSyllable, options.Count - HanjaOptionsPerSyllable);
+
+            bySyllable.Add(new RareSyllableHanja
             {
-                forSyllable = HanjaSelector.TopForDisplay(syllable, HanjaOptionsPerSyllable)
-                    .Select(h => $"{h.Character}({h.Meaning})")
-                    .ToList();
-                if (cache != null) cache[syllable] = forSyllable;
-            }
-            options.AddRange(forSyllable);
+                Syllable = syllable,
+                Options = options
+                    .Select(h => new RareHanjaOption { Char = h.Character, Gloss = HanjaData.GlossForReading(h.Meaning, syllable) })
+                    .ToList(),
+            });
+            flat.AddRange(options.Select(h => $"{h.Character}({h.Meaning})"));
         }
 
-        return options;
+        candidate.HanjaOptionsBySyllable = bySyllable;
+        candidate.HanjaOptions = flat;
+        candidate.Hanja = allAssigned ? assignedChars.ToString() : null;
     }
 }

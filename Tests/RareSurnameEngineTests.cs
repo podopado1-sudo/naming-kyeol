@@ -91,14 +91,17 @@ public class RareSurnameEngineTests
     }
 
     [Fact]
-    public async Task AnalyzeAndRecommend_CandidatesAreSortedByHarmonyScore()
+    public async Task AnalyzeAndRecommend_CandidatesAreSortedByFinalScore()
     {
+        // 2026-11-27: 순서 기준이 발음 조화(HarmonyScore)에서 종합 점수(FinalScore — /evaluate 와 같은 ScoringService, 출생일 반영)로 바뀌었다
+        // (사용자 결정: 희귀 성씨 추천에 출생일을 실제로 쓴다 — rare-surname-birthdate-unused). 발음 조화는 후보를 넓게 고르는 1단계·동점 기준
         var result = await _engine.AnalyzeAndRecommendAsync("탁", DateTime.Now, "none", "neutral", 20);
 
         for (int i = 1; i < result.Candidates.Count; i++)
         {
-            Assert.True(result.Candidates[i - 1].HarmonyScore >= result.Candidates[i].HarmonyScore,
-                "후보들이 조화 점수 내림차순으로 정렬되어야 합니다.");
+            var (a, b) = (result.Candidates[i - 1], result.Candidates[i]);
+            Assert.True(a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore),
+                "후보들이 종합 점수(동점은 발음 조화) 내림차순으로 정렬되어야 합니다.");
         }
     }
 

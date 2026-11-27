@@ -63,11 +63,16 @@ public class SmartRecommendationService : ISmartRecommendationService
         var gender = (request.Gender ?? "none").ToLowerInvariant();
         var tone = (request.Tone ?? "neutral").ToLowerInvariant();
 
-        // 2. 성씨 희귀도 감지 (AnalyzeAndRecommendAsync로 분석 결과 가져오기)
-        var rareSurnameAnalysis = await _rareSurnameEngine.AnalyzeAndRecommendAsync(
-            lastName, birthDate, gender, tone, 5);
-        var rarityLevel = rareSurnameAnalysis.RarityLevel;
+        // 2. 성씨 희귀도 감지 — 특이 성씨 탭 후보는 그 탭을 열 때만 만든다. 엔진이 후보를 /evaluate 와 같은 종합 점수(출생일·시각 반영)로
+        // 다시 매기므로(2026-11-27 rare-surname-birthdate-unused) 흔한 성씨 요청마다 버릴 채점을 하지 않는다. 출생 시각은 다른 탭과 같은 규칙으로 읽는다
+        var rarityLevel = _rareSurnameEngine.DetermineRarityLevel(lastName);
         var isRareSurname = rarityLevel >= 3;
+        TimeSpan? rareBirthTime = null;
+        if (!string.IsNullOrEmpty(request.BirthTime) && TimeSpan.TryParse(request.BirthTime, out var parsedRareBirthTime))
+            rareBirthTime = parsedRareBirthTime;
+        var rareSurnameAnalysis = isRareSurname
+            ? await _rareSurnameEngine.AnalyzeAndRecommendAsync(lastName, birthDate, gender, tone, 5, rareBirthTime)
+            : null;
 
         // 3. 병렬 실행할 Task 목록 구성
         var categoryResults = new List<NameCategoryDto>();
@@ -329,16 +334,26 @@ public class SmartRecommendationService : ISmartRecommendationService
         }
 
         // [조건부] IsRareSurname → RareSurname (이미 분석 결과가 있으므로 변환만)
-        if (isRareSurname)
+        // Score = 종합(/evaluate 와 같은 FinalScore — 출생일 반영, 2026-11-27), 미학·조화는 그 채점의 값, Hanja = 그 채점이 쓴 배정 한자
+        // (standard 탭처럼 카드의 한자 자리·'상세 보기'의 자동 배정과 같은 글자). 발음 조화는 칩·근거 줄로. 옛 탭은 발음 조화를 Score 로,
+        // 두 음절의 한자 옵션을 구분 없이 칩으로 실었다(rare-hanja-per-syllable)
+        if (isRareSurname && rareSurnameAnalysis != null)
         {
             var rareSurnameNames = rareSurnameAnalysis.Candidates.Select(c => new SmartNameCandidateDto
             {
                 Name = c.Name,
                 FullName = lastName + c.Name,
-                Meaning = c.HarmonyReason,
-                Score = c.HarmonyScore,
-                Tags = new List<string> { "희귀성씨", $"조화:{c.HarmonyScore}" }
-                    .Concat(c.HanjaOptions).ToList()
+                Meaning = c.Hanja != null
+                    ? string.Join(" · ", c.HanjaOptionsBySyllable.Select(s => s.Options.FirstOrDefault()?.Gloss).Where(g => !string.IsNullOrEmpty(g)))
+                    : c.HarmonyReason,
+                Hanja = c.Hanja,
+                Score = c.FinalScore,
+                AestheticScore = c.AestheticScore,
+                HarmonyScore = c.BirthHarmonyScore,
+                Reasons = new[] { $"성씨와의 발음 조화 {c.HarmonyScore}점" }
+                    .Concat(c.HarmonyReason.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    .ToList(),
+                Tags = new List<string> { "희귀성씨", $"발음 조화:{c.HarmonyScore}" }
             }).ToList();
 
             AddCategory(categoryResults, lockObj, "rare-surname", "특이 성씨 최적화", "RareSurnameEngine", rareSurnameNames);

@@ -202,6 +202,8 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
 
         var candidates = new List<ThreeSyllableCandidate>();
         var seen = new HashSet<string>();
+        // 큐레이션 이름 — 결과 순서에서 조합 폴백보다 늘 앞선다(아래 정렬). 후보 DTO(IThreeSyllableEngine.cs)는 그대로 두고 엔진 안에서만 가른다
+        var curatedNames = new HashSet<string>(StringComparer.Ordinal);
 
         // 1단계: 큐레이션 DB에서 조건 맞는 이름 우선 선택
         var curatedCandidates = GetCuratedCandidates(lastName, gender, tone, nameType);
@@ -211,6 +213,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             {
                 seen.Add(c.Name);
                 candidates.Add(c);
+                curatedNames.Add(c.Name);
             }
         }
 
@@ -278,11 +281,27 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             c.PronunciationScore = Math.Min(c.PronunciationScore, 100);
         }
 
-        // 발음 점수 내림차순 정렬 후 상위 count개 선택
-        var top = candidates
-            .OrderByDescending(c => c.PronunciationScore)
-            .Take(count)
-            .ToList();
+        // 큐레이션 먼저(발음 점수 내림차순), 조합 폴백은 그 뒤에서만(발음 점수 내림차순) 상위 count개.
+        // 옛 정렬은 발음 점수 하나라 한자 조합(감점 없음 + 성별·톤 일치 +12)이 큐레이션을 이겨, '한자' 유형을 10개 → 20개로 늘리면
+        // 앞에 보이던 큐레이션 이름(윤서하·민지혜)이 빠지고 '김요태빈·김요태국·김요하빈 …'(20개 중 15개가 '요')이 자리를 채웠다
+        // (2026-11-27 three-syllable-hanja-combos-outrank). 감점만으로는 그 가산이 상쇄해 순서를 지킬 수 없어 갈래로 나눈다 —
+        // 그래서 개수를 늘려도 앞의 이름은 그대로다(10개 요청 = 20개 요청의 앞 10개). 폴백은 같은 첫 음절을 MaxFallbackPerFirstSyllable 개까지만
+        // (순우리말 '여울X'·혼합·한자 '요X' 같은 조각 조립 군집). 화면 점수는 발음 점수 그대로라 큐레이션 끝 이름보다 높은 폴백 점수가 뒤에 올 수 있다
+        var firstSyllableCounts = new Dictionary<char, int>();
+        var top = new List<ThreeSyllableCandidate>(count);
+        foreach (var c in candidates
+            .OrderByDescending(c => curatedNames.Contains(c.Name))
+            .ThenByDescending(c => c.PronunciationScore))
+        {
+            if (top.Count >= count) break;
+            if (!curatedNames.Contains(c.Name))
+            {
+                var first = c.Name[0];
+                if (firstSyllableCounts.GetValueOrDefault(first) >= MaxFallbackPerFirstSyllable) continue;
+                firstSyllableCounts[first] = firstSyllableCounts.GetValueOrDefault(first) + 1;
+            }
+            top.Add(c);
+        }
 
         // 음운 특성 노트 부착 (감점 없음, Explanation 용도):
         // 상위 후보에만 생성해서 불필요한 연산 절감.
@@ -393,6 +412,15 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     /// 혼합형 폴백 감점 — 순수 조합이라 신뢰도가 낮아 pure-korean과 유사하게 감점.
     /// </summary>
     private const double MixedFallbackPenalty = 12.0;
+
+    /// <summary>
+    /// 한자 3글자 조합 폴백 감점 (2026-11-27) — 혼합형과 같은 강도. 옛 한자 조합만 감점이 없어 발음 점수 그대로(83~88) 큐레이션과 겨뤘다.
+    /// 순서는 감점이 아니라 '큐레이션 먼저' 정렬이 지킨다(GenerateCandidatesAsync) — 감점은 화면 점수를 다른 유형의 조합과 같은 기준으로 맞춘다.
+    /// </summary>
+    private const double HanjaFallbackPenalty = 12.0;
+
+    /// <summary>조합 폴백에서 같은 첫 음절의 최대 개수 — 창의 엔진의 첫음절 캡(2)과 같다. 큐레이션 이름은 세지 않고 빼지도 않는다</summary>
+    private const int MaxFallbackPerFirstSyllable = 2;
 
     /// <summary>
     /// 순우리말 3글자 생성: prefix(2음절) + suffix(1음절)
@@ -529,18 +557,26 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
 
         foreach (var h1 in list1.Take(maxPerList))
         {
+            // 이름 첫 음절 두음(룡·림·녀 — 자모 규칙, NamingPrinciples.ViolatesInitialDueum). 옛 조합은 '김룡요호'를 냈다
+            if (h1.Reading.Length != 1 || NamingPrinciples.ViolatesInitialDueum(h1.Reading[0])) continue;
+
             foreach (var h2 in list2.Take(maxPerList))
             {
-                if (h1 == h2) continue;
+                // 같은 독음 — 옛 검사는 글자 객체 비교라 元·園 처럼 다른 글자의 같은 소리('원원X')를 거르지 못했다
+                if (h1.Reading == h2.Reading) continue;
 
                 foreach (var h3 in list3.Take(maxPerList))
                 {
-                    if (h3 == h1 || h3 == h2) continue;
+                    if (h3.Reading == h1.Reading || h3.Reading == h2.Reading) continue;
 
                     var name = h1.Reading + h2.Reading + h3.Reading;
                     if (name.Length != 3) continue;
                     if (seen.Contains(name)) continue;
                     seen.Add(name);
+
+                    // 생성 경로 공용 관문(NamingPrinciples.CommonRejectReason — 성과 같은 첫 글자·금칙어(이름 안·성 경계)·생활어·부정 동음·생성 전용 낱말).
+                    // 옛 조합은 엔진 안 금칙어 14단어만 봤다
+                    if (NamingPrinciples.CommonRejectReason(lastName, name) != null) continue;
 
                     var pronScore = EvaluateFourSyllablePronunciation(lastName, name);
                     if (pronScore < 30) continue;
@@ -557,7 +593,8 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                             $"{h2.Character}({h2.Reading})",
                             $"{h3.Character}({h3.Reading})"
                         },
-                        PronunciationScore = pronScore,
+                        // 폴백 감점(혼합형과 같은 강도) — 하한 28 도 혼합형과 같다
+                        PronunciationScore = Math.Max(pronScore - HanjaFallbackPenalty, 28.0),
                         GenderTag = ResolveHanjaGender(h1, h2, h3),
                         ToneTag = ResolveHanjaTone(h1, h2, h3)
                     });

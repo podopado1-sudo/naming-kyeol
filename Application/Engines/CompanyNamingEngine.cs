@@ -93,9 +93,9 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         // 활용형에서 잘라낸 어근. 안내에 "'정성'만 따서 썼어요"라고 말하면서 결과에
         // 정성이 든 이름이 하나도 없으면 아무 말 안 한 것보다 나쁘다 — 약속을 지킨다.
         var clippedRoots = materialKeywords
-            .Select(k => new { Original = k, Root = ClipKeywordRoot(k) })
-            .Where(x => x.Root != null && x.Root != x.Original)
-            .Select(x => x.Root!)
+            .Select(ClipKeywordRoot)
+            .Where(r => r is { Clipped: true })
+            .Select(r => r!.Value.Text)
             .ToHashSet(StringComparer.Ordinal);
         // ThenBy(Ordinal) 필수 — 서명 축 주입값(0.55)과 키워드 감쇠 후 값들이 근접해
         // 비교가 Dictionary 열거 순서에 노출된다. 축 귀속이 흔들리면 설명 문장까지 달라진다.
@@ -371,7 +371,9 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// </summary>
     private static string? ForbiddenPartOf(string keyword)
     {
-        var root = ClipKeywordRoot(keyword);
+        // 이름에 들어갈 말 — 어미를 뗀 어근, 아니면 원형(3음절 '무지개'는 통째로 — 옛 절단 '무지'는 '개'를 감췄다). 너무 길어 넣지 못하는 원형도
+        // 원형 그대로 본다(안내가 금칙어를 먼저 말한다 — '피어나는' → '피')
+        var root = ClipKeywordRoot(keyword)?.Text;
         if (root == null) return null;
 
         // 여러 개가 걸리면 가장 긴 것을 말한다 — HashSet 열거 순서에 안내 문구가 흔들리지 않게
@@ -473,31 +475,42 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         { "스러운", "스런", "로운", "러운", "하는", "다운", "한", "함", "움", "임", "기", "의" };
 
     /// <summary>
-    /// 키워드를 이름에 넣을 수 있는 어근으로 다듬는다.
+    /// 키워드에서 이름 재료로 쓸 말 — <see cref="Text"/> 는 어미를 뗀 어근(<see cref="Clipped"/>) 또는 원형,
+    /// <see cref="TooLong"/> 이면 원형이 상호 길이(4음절)에 들어가지 않아 재료로 쓰지 않는다(Text 는 원형 그대로 — 금칙어 판정용).
+    /// </summary>
+    private readonly record struct KeywordRoot(string Text, bool Clipped, bool TooLong);
+
+    /// <summary>원형을 재료로 쓰는 가장 긴 키워드 — 3음절 + 한 음절 어미(담·솔·뜰 …) = 4음절이 상호 최대 길이다</summary>
+    private const int MaxLiteralKeywordLength = 3;
+
+    /// <summary>
+    /// 키워드를 이름에 넣을 수 있는 어근으로 다듬는다. 한글이 아니면 null.
     ///
     /// 예전에는 1~2음절 한글만 재료가 됐다. "정성스러운"을 넣으면 이름에 흔적도 안 남아
-    /// 입력이 무시된 것처럼 보였다. 활용 어미를 벗겨 1~2음절 어근을 뽑아낸다.
+    /// 입력이 무시된 것처럼 보였다. 활용 어미를 벗겨 1~2음절 어근을 뽑아낸다(Clipped).
     /// 정성스러운→정성 / 따뜻함→따뜻 / 새로움→새로 / 다정한→다정
+    ///
+    /// 어미가 없는 3음절 이상 낱말은 자르지 않는다(2026-11-27 company-keyword-truncated) — 옛 마지막 줄 root[..2] 가 명사까지 앞 두 글자로 잘라
+    /// '무지개' → '무지'(+ 어미 '무지담')·'강아지' → '강아'·'고양이' → '고양'·'해바라기' → '해바'를 키워드 예약 자리에 앉히고 "'무지'만 따서 썼어요"라 했다.
+    /// 3음절은 원형 그대로(한 음절 어미와 4음절), 4음절 이상은 넣지 않고 '길어서 넣지 못했어요'로 안내한다(TooLong).
     ///
     /// 절단한 조각은 원형이 아니므로 리터럴 보너스(ScoreIndustryFit)를 주지 않는다 —
     /// "요청한 말이 그대로 남았다"고 볼 수 없기 때문이다.
     /// </summary>
-    private static string? ClipKeywordRoot(string keyword)
+    private static KeywordRoot? ClipKeywordRoot(string keyword)
     {
         if (string.IsNullOrWhiteSpace(keyword)) return null;
         if (!keyword.All(IsHangulSyllable)) return null;
-        if (keyword.Length is 1 or 2) return keyword;
+        if (keyword.Length is 1 or 2) return new KeywordRoot(keyword, Clipped: false, TooLong: false);
 
-        var root = keyword;
         foreach (var suffix in KeywordSuffixes)
         {
-            if (!root.EndsWith(suffix, StringComparison.Ordinal)) continue;
-            var stem = root[..^suffix.Length];
-            if (stem.Length is 1 or 2) { root = stem; break; }
+            if (!keyword.EndsWith(suffix, StringComparison.Ordinal)) continue;
+            var stem = keyword[..^suffix.Length];
+            if (stem.Length is 1 or 2) return new KeywordRoot(stem, Clipped: true, TooLong: false);
         }
 
-        if (root.Length > 2) root = root[..2];
-        return root;
+        return new KeywordRoot(keyword, Clipped: false, TooLong: keyword.Length > MaxLiteralKeywordLength);
     }
 
     /// <summary>
@@ -617,7 +630,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
 
         // 대안으로 다시 권하지 않을 말 — 사용자가 친 그대로(나눈 조각 포함), 독음, 잘라낸 어근
         var alreadyTyped = keywords.Concat(parts.Select(p => p.Text))
-            .SelectMany(k => new[] { k, NormalizeKeyword(k), ClipKeywordRoot(NormalizeKeyword(k)) })
+            .SelectMany(k => new[] { k, NormalizeKeyword(k), ClipKeywordRoot(NormalizeKeyword(k))?.Text })
             .Where(s => !string.IsNullOrEmpty(s))
             .Select(s => s!)
             .Distinct(StringComparer.Ordinal)
@@ -735,8 +748,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                 continue;
             }
 
-            var root = ClipKeywordRoot(norm);
-            if (root == null)
+            var keywordRoot = ClipKeywordRoot(norm);
+            if (keywordRoot == null)
             {
                 // 한글·한자가 아닌 키워드(영문 등)도 말하기 전에 최종 목록을 본다
                 bool present = top.Any(c => c.Name.Contains(kw, StringComparison.Ordinal));
@@ -747,11 +760,20 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                 continue;
             }
 
+            // 어미 없는 4음절 이상 낱말 — 자르지 않는다(옛 절단 '해바라기' → '해바'는 다른 말이 됐다). 조건과 무관한 이유라 푸는 법을 말하지 않는다
+            if (keywordRoot.Value.TooLong)
+            {
+                notices.Add($"{topic} 상호에 그대로 넣기엔 길어 이름에 넣지 못했어요. " +
+                            "세 글자까지의 우리말이 들어갈 수 있어요.");
+                continue;
+            }
+            var root = keywordRoot.Value.Text;
+
             // 글자가 실제로 목록에 남았는가
             bool literal = top.Any(c => c.Name.Contains(root, StringComparison.Ordinal));
             if (literal)
             {
-                if (root != norm)
+                if (keywordRoot.Value.Clipped)
                     notices.Add($"{topic} 그대로 넣기엔 길어 '{root}'만 따서 썼어요.");
                 continue; // 원형 그대로 들어갔으면 말할 게 없다
             }
@@ -898,8 +920,9 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         var seenKeywordNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kw in keywords)
         {
-            var root = ClipKeywordRoot(kw);
-            if (root == null) continue;
+            // 재료는 어미를 뗀 어근 또는 3음절까지의 원형 — 4음절 이상 원형은 만들지 않는다(옛 절단 조각 '무지'·'강아'를 만들지 않는다)
+            if (ClipKeywordRoot(kw) is not { TooLong: false } keywordRoot) continue;
+            var root = keywordRoot.Text;
 
             foreach (var (b, keyB) in CompanyNamingData.KoreanTailRoots)
             {
