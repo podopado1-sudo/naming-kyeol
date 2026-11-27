@@ -49,6 +49,7 @@ public class EvaluateUserHanjaTests
     private static HanjaPicks Picks(string name, string lastName, string? nameHanja, string? lastNameHanja = null)
         => Resolve(name, lastName, nameHanja, lastNameHanja) ?? throw new InvalidOperationException("지정 없음으로 접혔다");
 
+    /// <summary>수리 노트의 네 격. 통용 원형이정(2026-11-27)이라 성씨 획수 = 정격 − 원격(옛 산식에서는 형격 − 원격이었다).</summary>
     private static (int Won, int Hyeong, int I, int Jeong) Suri(IEnumerable<string> notes)
     {
         var note = Assert.Single(notes, n => n.StartsWith("수리사격(전통 81수리, 참고): "));
@@ -296,11 +297,12 @@ public class EvaluateUserHanjaTests
                 // 획수 조화 = 두 글자 획수 합의 구간
                 Assert.Equal((int)(FortuneUtils.EvaluateStrokeCount(a.StrokeCount, b.StrokeCount) * 0.2), h.ResourceElementScore);
 
-                // 수리 — 원격 = 첫 글자, 형격 − 원격 = 성씨 획수, 이격 = 두 글자, 정격 = 성씨 + 두 글자
+                // 수리 — 통용 원형이정(2026-11-27 사용자 결정으로 옛 '원격 = 첫 글자 · 이격 = 두 글자'에서 바꿈):
+                // 원격 = 이름 두 글자 합, 형격 = 성씨 + 첫 글자, 이격 = 성씨 + 끝 글자, 정격 = 성씨 + 두 글자
                 var suri = Suri(h.Notes);
-                Assert.Equal(a.StrokeCount, suri.Won);
-                Assert.Equal(surnameStrokes, suri.Hyeong - suri.Won);
-                Assert.Equal(a.StrokeCount + b.StrokeCount, suri.I);
+                Assert.Equal(a.StrokeCount + b.StrokeCount, suri.Won);
+                Assert.Equal(surnameStrokes + a.StrokeCount, suri.Hyeong);
+                Assert.Equal(surnameStrokes + b.StrokeCount, suri.I);
                 Assert.Equal(surnameStrokes + a.StrokeCount + b.StrokeCount, suri.Jeong);
 
                 // 조화의 성별 보정 = 쓸 수 있는 글자마다 일치 +5·불일치 −3
@@ -419,16 +421,17 @@ public class EvaluateUserHanjaTests
 
         var auto = await harmony.CalculateScoreWithBreakdownAsync("서윤", "유", birth, "female");
         var autoSuri = Suri(auto.Notes);
-        Assert.Equal(ryu.StrokeCount, autoSuri.Hyeong - autoSuri.Won);
+        Assert.Equal(ryu.StrokeCount, autoSuri.Jeong - autoSuri.Won);
 
         // 유 + 劉 — 이름은 자동 그대로, 성씨 획수만 바뀐다
         var picks = Picks("서윤", "유", null, yu.Character);
         var picked = await harmony.CalculateScoreWithBreakdownAsync("서윤", "유", birth, "female", null, picks);
         var suri = Suri(picked.Notes);
         Assert.Equal(auto.SelectedHanja, picked.SelectedHanja);
+        // 원격(이름 두 글자 합)은 그대로, 이격(성 + 끝 글자)·형격·정격은 성씨 획수만큼 움직인다(통용 원형이정 — 2026-11-27)
         Assert.Equal(autoSuri.Won, suri.Won);
-        Assert.Equal(autoSuri.I, suri.I);
-        Assert.Equal(yu.StrokeCount, suri.Hyeong - suri.Won);
+        Assert.Equal(autoSuri.I - ryu.StrokeCount + yu.StrokeCount, suri.I);
+        Assert.Equal(yu.StrokeCount, suri.Jeong - suri.Won);
         Assert.Equal(autoSuri.Jeong - ryu.StrokeCount + yu.StrokeCount, suri.Jeong);
         Assert.Contains($"{NameAllAuto} 성씨 획수는 고른 한자({yu.Character})로 셌어요. {StrokeBasisPiece}", picked.Notes);
         Assert.DoesNotContain(picked.Notes, IsOldBasisNote);
@@ -444,7 +447,7 @@ public class EvaluateUserHanjaTests
         Assert.True(HanjaData.IsForbiddenNameHanja(no.Character));
         var noPicked = await harmony.CalculateScoreWithBreakdownAsync("서윤", "노", birth, "female", null, Picks("서윤", "노", null, no.Character));
         var noSuri = Suri(noPicked.Notes);
-        Assert.Equal(no.StrokeCount, noSuri.Hyeong - noSuri.Won);
+        Assert.Equal(no.StrokeCount, noSuri.Jeong - noSuri.Won);
         // 대표 한자가 불용인 성씨(민 閔)는 고르지 않아도 그 글자로 센다 — 지정 없음과 같다
         Assert.True(HanjaData.IsForbiddenNameHanja(SurnameData.RepresentativeHanja["민"]));
         Assert.Null(Resolve("서윤", "민", null, SurnameData.RepresentativeHanja["민"]));
@@ -465,18 +468,18 @@ public class EvaluateUserHanjaTests
         var bow = Hanja(0x5F13);     // 弓
         var auto = await harmony.CalculateScoreWithBreakdownAsync("서윤", "남궁", birth, "none");
         var autoSuri = Suri(auto.Notes);
-        Assert.Equal(nam.StrokeCount + gung.StrokeCount, autoSuri.Hyeong - autoSuri.Won);
+        Assert.Equal(nam.StrokeCount + gung.StrokeCount, autoSuri.Jeong - autoSuri.Won);
 
         // 두 글자 모두 고름 — 합
         var both = await harmony.CalculateScoreWithBreakdownAsync("서윤", "남궁", birth, "none", null, Picks("서윤", "남궁", null, male.Character + bow.Character));
         var bothSuri = Suri(both.Notes);
-        Assert.Equal(male.StrokeCount + bow.StrokeCount, bothSuri.Hyeong - bothSuri.Won);
+        Assert.Equal(male.StrokeCount + bow.StrokeCount, bothSuri.Jeong - bothSuri.Won);
         Assert.Contains($"{NameAllAuto} 성씨 획수는 고른 한자({male.Character}{bow.Character})로 셌어요. {StrokeBasisPiece}", both.Notes);
 
         // 한 글자만 고름 — 나머지 자리는 표의 글자(宮)
         var one = await harmony.CalculateScoreWithBreakdownAsync("서윤", "남궁", birth, "none", null, Picks("서윤", "남궁", null, male.Character + "*"));
         var oneSuri = Suri(one.Notes);
-        Assert.Equal(male.StrokeCount + gung.StrokeCount, oneSuri.Hyeong - oneSuri.Won);
+        Assert.Equal(male.StrokeCount + gung.StrokeCount, oneSuri.Jeong - oneSuri.Won);
         Assert.Contains($"{NameAllAuto} 성씨 획수는 고른 한자({male.Character}{gung.Character})로 셌어요. {StrokeBasisPiece}", one.Notes);
 
         // 표 밖 성씨 — 고르지 않으면 '추정', 고르면 그 글자
@@ -485,13 +488,13 @@ public class EvaluateUserHanjaTests
         Assert.Contains($"{NameAllPicked} {SurnameEstimated} {StrokeBasisPiece}", estimated.Notes);
         var chosen = await harmony.CalculateScoreWithBreakdownAsync("서윤", "탕", birth, "none", null, Picks("서윤", "탕", null, tang.Character));
         var chosenSuri = Suri(chosen.Notes);
-        Assert.Equal(tang.StrokeCount, chosenSuri.Hyeong - chosenSuri.Won);
+        Assert.Equal(tang.StrokeCount, chosenSuri.Jeong - chosenSuri.Won);
         Assert.Contains($"{NameAllAuto} 성씨 획수는 고른 한자({tang.Character})로 셌어요. {StrokeBasisPiece}", chosen.Notes);
 
         // 복성 한 글자만 골랐는데 나머지 자리의 한자를 정하지 못하면 성씨 획수는 0 이고, 그 사실대로 적는다
         var broken = await harmony.CalculateScoreWithBreakdownAsync("서윤", "탕쁨", birth, "none", null, Picks("서윤", "탕쁨", null, tang.Character + "*"));
         var brokenSuri = Suri(broken.Notes);
-        Assert.Equal(0, brokenSuri.Hyeong - brokenSuri.Won);
+        Assert.Equal(0, brokenSuri.Jeong - brokenSuri.Won);
         Assert.Contains($"{NameAllAuto} 성씨는 한자를 정하지 못한 글자가 있어 성씨 획수를 빼고 셌어요. {StrokeBasisPiece}", broken.Notes);
     }
 
@@ -577,7 +580,8 @@ public class EvaluateUserHanjaTests
         // 가정 고정 — 획수 조화는 비운 칸을 5획으로 채우고 ×0.75, 수리는 같은 칸을 0획으로 센다
         Assert.Equal((int)Math.Round((int)(FortuneUtils.EvaluateStrokeCount(seo.StrokeCount, 5) * 0.2) * 0.75), dto.Harmony.ResourceElement);
         int surname = Hanja(0x674E).StrokeCount;
-        Assert.Equal((seo.StrokeCount, surname + seo.StrokeCount, seo.StrokeCount, surname + seo.StrokeCount), Suri(dto.Harmony.Notes));
+        // 통용 원형이정(2026-11-27): 원격 = 서 + 0, 형격 = 성 + 서, 이격 = 성 + 끝 글자(0), 정격 = 성 + 서 (옛 산식은 이격 = 서)
+        Assert.Equal((seo.StrokeCount, surname + seo.StrokeCount, surname, surname + seo.StrokeCount), Suri(dto.Harmony.Notes));
         Assert.Contains($"{NameAllPicked} 성씨는 기본으로 두는 한자({Cp(0x674E)})로 추정했어요. {StrokeBasisPiece}", dto.Harmony.Notes);
         Assert.Equal(ExpectedHarmonyGenderBonus(new[] { seo }, "female"), dto.Harmony.GenderBonus);
 
@@ -645,15 +649,18 @@ public class EvaluateUserHanjaTests
         Assert.Equal(new HanjaInfo?[] { a, b, null }, third.SelectedHanja);
         Assert.Equal((int)Math.Round(twoCharScore * 0.75), third.ResourceElementScore);
         Assert.Contains(BlankStrokeNote, third.Notes);
+        // 비운 칸은 수리에서 0획 — 통용 원형이정(3음절: 원격 = 이름 전체, 형격 = 성 + 첫 글자, 이격 = 성 + 첫 글자를 뺀 나머지, 정격 = 전체)이라
+        // 셋째 칸을 비우면 원격·이격·정격이 셋째 글자 획수만큼 줄고 형격은 그대로다(2026-11-27 — 옛 산식은 이격이 앞 두 글자라 정격만 줄었다)
         var thirdSuri = Suri(third.Notes);
         var autoSuri = Suri(auto.Notes);
-        Assert.Equal((autoSuri.Won, autoSuri.Hyeong, autoSuri.I, autoSuri.Jeong - c.StrokeCount), thirdSuri);
+        Assert.Equal((autoSuri.Won - c.StrokeCount, autoSuri.Hyeong, autoSuri.I - c.StrokeCount, autoSuri.Jeong - c.StrokeCount), thirdSuri);
         Assert.Contains(third.Notes, n => n.StartsWith(NameAllAuto));
 
-        // 첫 칸을 비움 — 수리 노트에 원격 0(보통), 획수 조화는 5획 가정
+        // 첫 칸을 비움 — 수리는 첫 글자 0획(형격 = 성씨 획수만, 원격·이격은 남은 두 글자), 획수 조화는 5획 가정
         var first = await harmony.CalculateScoreWithBreakdownAsync("서아린", "박", birth, "none", null, Picks("서아린", "박", "-**"));
         Assert.Equal(new HanjaInfo?[] { null, b, c }, first.SelectedHanja);
-        Assert.Contains(first.Notes, n => n.StartsWith("수리사격(전통 81수리, 참고): 원격 0(보통) · "));
+        var firstSuri = Suri(first.Notes);
+        Assert.Equal((autoSuri.Won - a.StrokeCount, autoSuri.Hyeong - a.StrokeCount, autoSuri.I, autoSuri.Jeong - a.StrokeCount), firstSuri);
         Assert.Equal((int)Math.Round((int)(FortuneUtils.EvaluateStrokeCount(5, b.StrokeCount) * 0.2) * 0.75), first.ResourceElementScore);
         Assert.Contains(BlankSomeNote, first.Notes);
     }
@@ -677,8 +684,8 @@ public class EvaluateUserHanjaTests
         Assert.Contains("(윤, ", dto.MeaningNote);
         Assert.DoesNotContain(dto.HanjaCandidates[0].Candidates, c => c.Character == bare.Character);
         Assert.DoesNotContain(dto.Strengths, s => s.Contains(bare.Character));
-        // 획수는 계산에 들어간다
-        Assert.Equal(bare.StrokeCount, Suri(dto.Harmony.Notes).Won);
+        // 획수는 계산에 들어간다 — 형격 = 성(金) + 이름 첫 글자(통용 원형이정 — 옛 산식에서는 원격 = 첫 글자로 봤다)
+        Assert.Equal(Hanja(0x91D1).StrokeCount + bare.StrokeCount, Suri(dto.Harmony.Notes).Hyeong);
         Assert.False(dto.Harmony.UsedFallback);
 
         // 뜻 없는 글자 + 한자 없음 — 적을 뜻이 없다

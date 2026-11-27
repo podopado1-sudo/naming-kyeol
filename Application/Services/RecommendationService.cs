@@ -142,7 +142,7 @@ public class RecommendationService : IRecommendationService
             // 점수가 쓴 배정 한자(조화의 용신 배정 = 미학 성별 판정에 넘긴 목록)를 이유·카드 표시와 랭킹 자원오행 보너스에 그대로 사용 — 점수=표시 일관.
             var selectedHanja = score.AssignedHanja;
             var reasons = await _explanationEngine.GenerateReasonsAsync(
-                name, score.AestheticScore, score.HarmonyScore, selectedHanja);
+                name, score.AestheticScore, score.HarmonyScore, selectedHanja, request.LastName);
 
             // 카드 표시용 한자 + 뜻 한 줄 (배정된 그 한자에서 생성 → 상세와 일관)
             var hanjaChars = string.Concat(selectedHanja.Where(h => h != null).Select(h => h!.Character));

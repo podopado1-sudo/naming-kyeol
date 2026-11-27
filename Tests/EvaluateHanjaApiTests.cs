@@ -145,12 +145,14 @@ public class EvaluateHanjaApiTests
     private static bool IsKoreanSentence(string message) =>
         Regex.IsMatch(message, "[가-힣]") && !Regex.IsMatch(message, "[a-z]");
 
-    private static (int Won, int Hyeong) Suri(IEnumerable<string> notes)
+    /// <summary>수리 노트에서 성씨 획수를 되짚는다 — 통용 원형이정(2026-11-27)에서 정격 − 원격 = 성씨 획수(원격 = 이름 글자 합, 정격 = 성 + 이름 전체).
+    /// 옛 산식(원격 = 이름 첫 글자)에서는 형격 − 원격으로 셌다.</summary>
+    private static int SurnameStrokesFromSuri(IEnumerable<string> notes)
     {
         var note = Assert.Single(notes, n => n.StartsWith("수리사격(전통 81수리, 참고): "));
-        var m = Regex.Match(note, @"원격 (\d+)\(.+?\) · 형격 (\d+)\(");
+        var m = Regex.Match(note, @"원격 (\d+)\(.+?\) · 형격 (\d+)\(.+?\) · 이격 (\d+)\(.+?\) · 정격 (\d+)\(");
         Assert.True(m.Success, note);
-        return (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+        return int.Parse(m.Groups[4].Value) - int.Parse(m.Groups[1].Value);
     }
 
     private static readonly (string? Date, string? Time)[] Births = { (null, null), ("2024-03-15", null), ("2021-07-08", "09:30") };
@@ -398,14 +400,12 @@ public class EvaluateHanjaApiTests
             Assert.Equal(Cp(cp), fact.Character);
             Assert.False(fact.Forbidden);
             Assert.False(fact.Common);
-            var (won, hyeong) = Suri(picked.Harmony.Notes);
-            Assert.Equal(surname.Strokes, hyeong - won);   // 수리의 형격 − 원격 = 성씨 획수
+            Assert.Equal(surname.Strokes, SurnameStrokesFromSuri(picked.Harmony.Notes));   // 수리의 정격 − 원격 = 성씨 획수
 
             // 대표 한자와 다르다 — 지정 없는 응답은 default 이고 획수가 표의 글자 것
             var plain = await Run(lastName, null);
             Assert.Equal("default", plain.HanjaSummary!.Surname.Source);
-            var (plainWon, plainHyeong) = Suri(plain.Harmony.Notes);
-            Assert.Equal(plain.HanjaSummary.Surname.Strokes, plainHyeong - plainWon);
+            Assert.Equal(plain.HanjaSummary.Surname.Strokes, SurnameStrokesFromSuri(plain.Harmony.Notes));
             Assert.NotEqual(Cp(cp), plain.HanjaSummary.Surname.Chars[0].Character);
         }
 
@@ -414,8 +414,7 @@ public class EvaluateHanjaApiTests
         Assert.Equal("user", compound.HanjaSummary!.Surname.Source);
         Assert.Equal(new[] { Cp(0x7537), Cp(0x5BAE) }, compound.HanjaSummary.Surname.Chars.Select(c => c.Character));
         Assert.Equal(Hanja(0x7537).StrokeCount + Hanja(0x5BAE).StrokeCount, compound.HanjaSummary.Surname.Strokes);
-        var (cWon, cHyeong) = Suri(compound.Harmony.Notes);
-        Assert.Equal(compound.HanjaSummary.Surname.Strokes, cHyeong - cWon);
+        Assert.Equal(compound.HanjaSummary.Surname.Strokes, SurnameStrokesFromSuri(compound.Harmony.Notes));
 
         // 표에 없는 성씨 — estimated, 글자 = 독음 추정(ResolveStrokes)
         var estimated = await Run("탕", null);
@@ -444,8 +443,7 @@ public class EvaluateHanjaApiTests
                 Assert.Equal(lastName, broken.HanjaSummary.Surname.Hangul);
                 if (date != null)
                 {
-                    var (bWon, bHyeong) = Suri(broken.Harmony.Notes);
-                    Assert.Equal(0, bHyeong - bWon);
+                    Assert.Equal(0, SurnameStrokesFromSuri(broken.Harmony.Notes));
                 }
             }
     }

@@ -17,6 +17,7 @@ namespace NameForm.Tests;
 ///
 /// ⚠️ <see cref="Reference"/> 는 2026-11-19(커밋 4e26e0e)의 산식 사본이다. 엔진을 손보다 이 테스트가 깨지면 사본을 고치지 말고 엔진을 다시 볼 것.
 /// 조화 산식을 일부러 바꾸는 날에만(사용자 결정) 같은 커밋에서 사본을 함께 고친다.
+/// 고친 날: 2026-11-27 수리사격을 통용 원형이정으로(사용자 결정 — <c>Reference.Suri</c> 의 네 격 식만, 노트 문장·배점·나머지 축은 그대로).
 /// </summary>
 public class HarmonyAutoPathPinTests
 {
@@ -477,13 +478,15 @@ public class HarmonyAutoPathPinTests
                 return 7;
             }
 
+            // 2026-11-27 사용자 결정(수리사격 = 통용 원형이정)으로 이 사본도 함께 고쳤다 — 옛 사본: 원격 = 이름 첫 글자, 이격 = 이름 앞 두 글자.
+            // 지금: 원격 = 이름 글자 합(외자는 그 글자), 형격 = 성 + 첫 글자, 이격 = 성 + 첫 글자를 뺀 나머지(2음절은 끝 글자, 외자는 성만), 정격 = 성 + 이름 전체.
             int ch1 = nameStrokes.Count > 0 ? nameStrokes[0] : 0;
-            int ch2 = nameStrokes.Count > 1 ? nameStrokes[1] : 0;
+            int rest = nameStrokes.Skip(1).Sum();
 
-            int won = ch1;
+            int won = ch1 + rest;
             int hyeong = s + ch1;
-            int i = nameStrokes.Count > 1 ? ch1 + ch2 : ch1;
-            int jeong = s + nameStrokes.Sum();
+            int i = s + rest;
+            int jeong = s + ch1 + rest;
 
             var wonGrade = GradeOf(won);
             var hyeongGrade = GradeOf(hyeong);

@@ -176,10 +176,11 @@ public class NameAnalysisService : INameAnalysisService
                 elementCount[element]++;
         }
 
-        var dominantElement = elementCount
-            .Where(kv => kv.Value > 0)
-            .OrderByDescending(kv => kv.Value)
-            .FirstOrDefault().Key;
+        // 대표 오행 — 가장 많은 오행이 하나일 때만. 동률(서 金·윤 土 = 1:1)이면 null 이고 화면(DetailMid)은 그 줄을 그리지 않는다(2026-11-27).
+        // 옛 코드는 개수 내림차순 안정 정렬의 첫 항목이라 동률이면 木火土金水 선언 순서의 앞이 '대표'로 찍혔다(서윤 → 土, 하늘 → 火).
+        int maxCount = elementCount.Values.Max();
+        var topElements = elementCount.Where(kv => maxCount > 0 && kv.Value == maxCount).Select(kv => kv.Key).ToList();
+        string? dominantElement = topElements.Count == 1 ? topElements[0] : null;
 
         return new EumryeongAnalysisDto
         {

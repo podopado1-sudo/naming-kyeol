@@ -215,7 +215,9 @@ public class ExplanationEngineTests
         var result = await _engine.GenerateDetailedReasonsAsync(
             "서연", "김", 50, 80, 60, "female", "neutral");
 
-        Assert.Contains(result.Cautions, c => c.Contains("어색") || c.Contains("발음"));
+        // 2026-11-27: 낮은 숫자는 미학 총점이라 '미학 N점'으로 적는다(옛 '발음 50점 — 조합 어색 가능'은 발음 27/30 인 서연에도 붙었다)
+        Assert.Contains("미학 50점 — 낮은 구간, 항목별 점수와 감점은 미학 표 참고", result.Cautions);
+        Assert.DoesNotContain(result.Cautions, c => c.StartsWith("발음 ") || c.Contains("어색"));
     }
 
     [Fact]
@@ -224,7 +226,9 @@ public class ExplanationEngineTests
         var result = await _engine.GenerateDetailedReasonsAsync(
             "서연", "김", 85, 80, 75, "female", "neutral");
 
-        Assert.Contains(result.Strengths, s => s.Contains("독창") || s.Contains("개성"));
+        // 2026-11-27: 화면 타일과 같은 낱말 '유니크'(옛 '독창성')
+        Assert.Contains("유니크 75점 — 흔치 않은 조합", result.Strengths);
+        Assert.DoesNotContain(result.Strengths, s => s.Contains("독창성"));
     }
 
     [Fact]

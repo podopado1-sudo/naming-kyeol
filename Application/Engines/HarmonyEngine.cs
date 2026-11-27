@@ -449,25 +449,16 @@ public class HarmonyEngine : IHarmonyEngine
 
     // ===== 발음오행 (음령오행) — 25점 만점 =====
 
-    // 오행 상생: 木→火→土→金→水→木
-    private static readonly Dictionary<string, string> ShengNext = new()
+    // 오행 상생(木→火→土→金→水→木)·상극(木克土, 土克水, 水克火, 火克金, 金克木)의 앞 → 뒤 판정은 KoreanUtils.GetEumryeongRelation 하나 —
+    // 설명 문장(ExplanationEngine 강점·참고의 음령오행 줄)이 같은 판정을 쓴다(2026-11-27). 배점은 그대로다.
+    private static int EvalElementRelation(string? a, string? b) => KoreanUtils.GetEumryeongRelation(a, b) switch
     {
-        ["木"] = "火", ["火"] = "土", ["土"] = "金", ["金"] = "水", ["水"] = "木"
+        KoreanUtils.EumryeongRelation.Unknown => 60,
+        KoreanUtils.EumryeongRelation.Same => 65,          // 비화 (같음)
+        KoreanUtils.EumryeongRelation.Generating => 100,   // 상생 (정방향)
+        KoreanUtils.EumryeongRelation.Overcoming => 20,    // 상극 (정방향)
+        _ => 55,                                           // 기타 무관 (역방향 포함)
     };
-    // 오행 상극: 木克土, 土克水, 水克火, 火克金, 金克木
-    private static readonly Dictionary<string, string> KeTarget = new()
-    {
-        ["木"] = "土", ["土"] = "水", ["水"] = "火", ["火"] = "金", ["金"] = "木"
-    };
-
-    private static int EvalElementRelation(string? a, string? b)
-    {
-        if (a == null || b == null) return 60;
-        if (a == b) return 65;                          // 비화 (같음)
-        if (ShengNext.TryGetValue(a, out var next) && next == b) return 100; // 상생
-        if (KeTarget.TryGetValue(a, out var target) && target == b) return 20; // 상극
-        return 55;                                      // 기타 무관
-    }
 
     private int CalculatePronunciationElementScore(string lastName, string name, List<string> notes)
     {
@@ -564,6 +555,39 @@ public class HarmonyEngine : IHarmonyEngine
         _ => 2
     };
 
+    /// <summary>
+    /// 수리사격(원형이정) 네 격 — 통용 정의(2026-11-27 사용자 결정 '수리사격 = 통용 원형이정으로 바꾼다', 점수가 바뀐다).
+    /// <paramref name="surnameStrokes"/> 는 성씨 획수(복성은 두 글자 합), <paramref name="nameStrokes"/> 는 이름 음절마다의 획수(한자를 두지 않은 칸은 0).
+    /// <list type="bullet">
+    /// <item>2음절(성 + 이름 두 글자 — 기본형): 원격 = 이름 두 글자 합 · 형격 = 성 + 이름 첫 글자 · 이격 = 성 + 이름 끝 글자 · 정격 = 성 + 이름 전체.
+    ///   사주코드 '81수리와 사격'(sajucode.blog/81-suri-sagyeok-guide) 표, TAROT cafe '성명학(1)-수리론'(m.cafe.daum.net/TAROTcafe/94r3/1)의
+    ///   '원격 이름첫자와 둘째자 합·형격 성과 이름 첫자의 합·이격 성과 이름 끝자의 합·정격 총 획수'와 박영수 예, 대전일보 칼럼 '[이름과 운명] 원형이정 법칙'
+    ///   (2016-04-29 — 상·하명자), 인터넷 한국작명연구원 성명학(irum.com/Resource/Theory/10131)이 모두 이 셈이다.</item>
+    /// <item>외자(이름 한 글자): 원격 = 이름 글자 · 형격 = 정격 = 성 + 이름 · 이격 = 성씨 획수만. TAROT cafe 수리론의 鄭雄 예(이격 = 鄭 19)와
+    ///   인터넷 한국작명연구원의 외자 예(원격 5 · 형격 13 · 이격 8 · 정격 13 — 형격 − 원격으로 보면 성 8획, 이격이 그 8)가 이 셈이고, 미소 한국작명원 상담 답변
+    ///   (miso.co.kr/Support/QaView/1016 — '성씨 姜의 획수가 9획인 관계로' 외자 사격 중 둘이 좋지 않다)도 성씨 획수가 그대로 한 격이 된다는 전제다.
+    ///   옛 코드는 이격 = 이름 글자(원격과 같은 수)였다.</item>
+    /// <item>복성: 성 두 글자 획수를 합해 성씨 획수 하나로 쓴다(<see cref="SurnameData.ResolveStrokes"/> — 그대로). TAROT cafe 수리론의 南宮錫(성 19)·乙支文德,
+    ///   인터넷 한국작명연구원의 복성 외자 예(이격 19 = 南宮), 신비사주 카페 오격 예(황보 = 9 + 7)가 모두 합으로 센다.</item>
+    /// <item>이름 세 글자 이상: 첫 글자를 상명자, 나머지를 묶어 하명자로 본다 — 원격 = 이름 전체 합 · 형격 = 성 + 첫 글자 · 이격 = 성 + 첫 글자를 뺀 나머지 합 ·
+    ///   정격 = 전체 합. 이 경우를 숫자로 보인 자료는 신비사주 카페 오격 글(m.cafe.daum.net/sinbisaju/ZuRA/81 — 김마리아: 성 + 마 12 · 마리아 11 · 성 + 리아 15 · 19)
+    ///   하나뿐이었다(다른 자료는 성 1 + 이름 2 만 다룬다). 이격 = 정격 − 첫 글자라 2음절 셈(성 + 끝 글자)을 그대로 넓힌 꼴이다.
+    ///   옛 코드는 이격 = 이름 앞 두 글자라 셋째 글자가 정격에만 들어갔다.</item>
+    /// </list>
+    /// 81수리 길흉 표(<see cref="GetSuriGrade"/>)와 배점은 그대로다. 테스트(HarmonyAutoPathPinTests 사본·EvaluateUserHanjaTests)가 이 정의를 따로 센다.
+    /// </summary>
+    public static (int Won, int Hyeong, int I, int Jeong) SuriSagyeok(int surnameStrokes, IReadOnlyList<int> nameStrokes)
+    {
+        int first = nameStrokes.Count > 0 ? nameStrokes[0] : 0;
+        int nameSum = nameStrokes.Sum();
+        int s = surnameStrokes;
+
+        if (nameStrokes.Count <= 1)
+            return (first, s + first, s, s + first);   // 외자 — 이격은 성씨 획수만
+
+        return (nameSum, s + first, s + (nameSum - first), s + nameSum);
+    }
+
     private int CalculateSuriSagyeokScore(string lastName, List<HanjaInfo?> selectedHanja, List<string> notes, HanjaPicks? picks = null)
     {
         // 성씨 획수 — 성씨 대표 한자 표(이 → 李 7획, 복성은 두 글자 합). 2026-10-22 S5a 전에는 성씨 첫 글자 독음의
@@ -571,7 +595,7 @@ public class HarmonyEngine : IHarmonyEngine
         var surname = SurnameData.ResolveStrokes(lastName);
         int s = surname.Strokes;
         // 사용자가 성씨 한자를 골랐으면(2026-11 한자 입력) 그 글자들의 획수 합 — 한 글자라도 못 정했으면 0(ResolveStrokes 와 같은 규칙).
-        // 사용자가 비운 이름 칸은 아래에서 0획으로 센다(첫 칸을 비우면 '원격 0(보통)') — 획수 조화의 5획 가정과 다르지만 산식은 그대로 둔다.
+        // 사용자가 비운 이름 칸은 아래에서 0획으로 센다(2음절 첫 칸을 비우면 원격 = 끝 글자, 형격 = 성씨 획수) — 획수 조화의 5획 가정과 다르지만 그대로 둔다.
         if (picks?.Surname is { } pickedSurname)
             s = pickedSurname.Any(h => h == null || h.StrokeCount <= 0) ? 0 : pickedSurname.Sum(h => h!.StrokeCount);
         var nameStrokes = selectedHanja.Select(h => h?.StrokeCount ?? 0).ToList();
@@ -584,13 +608,7 @@ public class HarmonyEngine : IHarmonyEngine
             return 7; // 중간값
         }
 
-        int ch1 = nameStrokes.Count > 0 ? nameStrokes[0] : 0;
-        int ch2 = nameStrokes.Count > 1 ? nameStrokes[1] : 0;
-
-        int won = ch1;                                  // 원격: 이름 첫 글자
-        int hyeong = s + ch1;                           // 형격: 성 + 이름 첫 글자
-        int i = nameStrokes.Count > 1 ? ch1 + ch2 : ch1; // 이격: 이름 전체
-        int jeong = s + nameStrokes.Sum();              // 정격: 성 + 이름 전체
+        var (won, hyeong, i, jeong) = SuriSagyeok(s, nameStrokes);
 
         // 81수리 5단계 분류 — 각 격당 0~4점 가산, 최대 16점 → 15점 만점 환산
         var wonGrade = GetSuriGrade(won);

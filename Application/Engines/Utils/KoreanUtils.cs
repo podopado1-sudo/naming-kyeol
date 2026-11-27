@@ -272,6 +272,45 @@ public static class KoreanUtils
     public static bool HasEumryeongMatch(string name, string fiveElement)
         => name.Any(c => GetEumryeongFiveElement(c) == fiveElement);
 
+    /// <summary>음령오행 두 소리(앞 → 뒤)의 관계. <see cref="GetEumryeongRelation"/> 참고.</summary>
+    public enum EumryeongRelation
+    {
+        /// <summary>한쪽 오행을 모름(한글 음절이 아님) — 조화 점수 60</summary>
+        Unknown,
+        /// <summary>같은 오행(비화) — 조화 점수 65</summary>
+        Same,
+        /// <summary>앞이 뒤를 낳는 정방향 상생(木→火) — 조화 점수 100</summary>
+        Generating,
+        /// <summary>앞이 뒤를 이기는 정방향 상극(木→土) — 조화 점수 20</summary>
+        Overcoming,
+        /// <summary>그 밖(뒤가 앞을 낳거나 이기는 역방향 포함) — 조화 점수 55</summary>
+        Unrelated,
+    }
+
+    private static readonly Dictionary<string, string> EumryeongGenerates = new()
+    {
+        ["木"] = "火", ["火"] = "土", ["土"] = "金", ["金"] = "水", ["水"] = "木"
+    };
+    private static readonly Dictionary<string, string> EumryeongOvercomes = new()
+    {
+        ["木"] = "土", ["土"] = "水", ["水"] = "火", ["火"] = "金", ["金"] = "木"
+    };
+
+    /// <summary>
+    /// 음령오행 앞 → 뒤 관계 — 조화 발음오행 점수(HarmonyEngine)와 설명 문장(ExplanationEngine 강점·참고)이 함께 쓰는 판정(2026-11-27).
+    /// 정방향만 상생·상극으로 본다. 뒤가 앞을 낳는 역방향(서윤 金 → 土 — 土가 金을 낳는다)은 점수에서 '그 밖'(55 — 같은 오행 65 보다 낮다)이라
+    /// 문장도 상생으로 쓰지 않는다. 옛 설명 문장은 역방향도 '상생 … 역방향'(강점)·'상극'(참고)으로 써서 낮은 발음오행 점수와 함께 떴다.
+    /// 역상생을 길하게 볼지(점수까지 바꿀지)는 정하지 않았다 — 바꾸면 이 함수와 HarmonyEngine 배점을 함께 고친다.
+    /// </summary>
+    public static EumryeongRelation GetEumryeongRelation(string? from, string? to)
+    {
+        if (from == null || to == null) return EumryeongRelation.Unknown;
+        if (from == to) return EumryeongRelation.Same;
+        if (EumryeongGenerates.TryGetValue(from, out var next) && next == to) return EumryeongRelation.Generating;
+        if (EumryeongOvercomes.TryGetValue(from, out var target) && target == to) return EumryeongRelation.Overcoming;
+        return EumryeongRelation.Unrelated;
+    }
+
     /// <summary>
     /// 음절 길이 평가 (2음절이 이상적)
     /// </summary>

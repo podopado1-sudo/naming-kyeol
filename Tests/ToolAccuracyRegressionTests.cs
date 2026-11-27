@@ -446,14 +446,14 @@ public class ToolAccuracyRegressionTests
         var result = new ExplanationResult
         {
             Summary = "종합 48점 — 미학 68 · 조화 0",
-            Strengths = new List<string> { "독창성 90점 — 흔치 않은 조합", "종합 48점 — 기본기 갖춤" }
+            Strengths = new List<string> { "유니크 90점 — 흔치 않은 조합", "종합 48점 — 기본기 갖춤" }
         };
 
         ExplanationEngine.AlignOverall(result, finalScore: 68, aestheticScore: 68, harmonyScore: 0,
             harmonyProvided: false, tone: "Soft");
 
         Assert.Equal("종합 68점 — 미학 68 (조화 미산정) · 부드러운 톤", result.Summary);
-        Assert.Equal(new[] { "독창성 90점 — 흔치 않은 조합", "종합 68점 — 기본기 갖춤" }, result.Strengths);
+        Assert.Equal(new[] { "유니크 90점 — 흔치 않은 조합", "종합 68점 — 기본기 갖춤" }, result.Strengths);
     }
 
     // ── BT-4·FT-1 — /name-analysis 종합 줄 = FinalScore, 출생일 없으면 '조화 미산정', 폴백 한자는 '한자 예' ──
@@ -532,11 +532,11 @@ public class ToolAccuracyRegressionTests
     [InlineData(75, 77, 69, "종합 75점 — 미학 77 · 조화 69")]
     public void Explanation_AlignOverallReason_RewritesOnlyOverallLine(int final, int aesthetic, int? harmony, string expected)
     {
-        var reasons = new List<string> { "종합 59점 — 미학 63 · 조화 50", "발음 63점 — 받침 2개" };
+        var reasons = new List<string> { "종합 59점 — 미학 63 · 조화 50", "발음 24/30 — 받침 2개" };
 
         ExplanationEngine.AlignOverallReason(reasons, final, aesthetic, harmony);
 
-        Assert.Equal(new[] { expected, "발음 63점 — 받침 2개" }, reasons);
+        Assert.Equal(new[] { expected, "발음 24/30 — 받침 2개" }, reasons);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -665,10 +665,13 @@ public class ToolAccuracyRegressionTests
 
         var suri = b.Notes.FirstOrDefault(n => n.StartsWith("수리사격(전통 81수리"));
         Assert.NotNull(suri); // 이 사례들은 획수가 있어 수리가 계산된다 — 안내 줄이 함께 나와야 함
-        // 형격 = 성 + 이름 첫 글자, 원격 = 이름 첫 글자 → 성씨 획수 = 형격 − 원격
-        var m = Regex.Match(suri!, @"원격 (\d+)\(.*?형격 (\d+)\(");
+        // 통용 원형이정(2026-11-27): 정격 = 성 + 이름 전체, 원격 = 이름 글자 합(외자는 그 글자) → 성씨 획수 = 정격 − 원격.
+        // (옛 산식은 원격 = 이름 첫 글자라 형격 − 원격으로 셌다 — 2음절에서는 이제 성 − 끝 글자가 된다.) 외자는 이격 = 성씨 획수만이다.
+        var m = Regex.Match(suri!, @"원격 (\d+)\(.*?형격 (\d+)\(.*?이격 (\d+)\(.*?정격 (\d+)\(");
         Assert.True(m.Success, suri);
-        Assert.Equal(surnameStrokes, int.Parse(m.Groups[2].Value) - int.Parse(m.Groups[1].Value));
+        Assert.Equal(surnameStrokes, int.Parse(m.Groups[4].Value) - int.Parse(m.Groups[1].Value));
+        if (name.Length == 1)
+            Assert.Equal(surnameStrokes, int.Parse(m.Groups[3].Value));
         Assert.Contains(SuriBasisNoteFor(surnameHanja), b.Notes);
     }
 

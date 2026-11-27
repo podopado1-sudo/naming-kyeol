@@ -18,21 +18,23 @@ public class ExplanationEngine : IExplanationEngine
 
     public async Task<List<string>> GenerateReasonsAsync(
         string name, int aestheticScore, int harmonyScore,
-        IReadOnlyList<HanjaInfo?>? selectedHanja = null)
+        IReadOnlyList<HanjaInfo?>? selectedHanja = null,
+        string? lastName = null)
     {
         var reasons = new List<string>();
 
         // harmonyScore는 이 종합 줄에만 쓰인다 — 조화 미산정 경로는 AlignOverallReason으로 이 줄을 다시 쓴다.
         reasons.Add(OverallReason(BlendOverall(aestheticScore, harmonyScore), aestheticScore, harmonyScore));
 
+        // 발음 줄의 숫자는 미학의 발음 항목(/30) — 옛 줄은 미학 총점을 '발음 N점'으로 적어 미학 표의 '발음 27/30' 옆에 '발음 66점'이 떴다(2026-11-27).
         var pronEvidence = BuildPronunciationEvidence(name, null);
         if (!string.IsNullOrEmpty(pronEvidence))
-            reasons.Add($"발음 {aestheticScore}점 — {pronEvidence}");
+            reasons.Add($"발음 {PronunciationPoints(name)}/30 — {pronEvidence}");
 
-        // 음령오행 (상생/상극/동일)
-        var ohaeng = BuildOhaengEvidence(name);
-        if (!string.IsNullOrEmpty(ohaeng))
-            reasons.Add(ohaeng);
+        // 음령오행 (상생/상극/동일) — 조화 발음오행 점수와 같은 판정·같은 범위(성씨를 받으면 성 + 이름)
+        var ohaeng = AnalyzeOhaeng(name, lastName);
+        if ((ohaeng.Strength ?? ohaeng.Caution) is { } ohaengLine)
+            reasons.Add(ohaengLine);
 
         // 한자 뜻 — 점수(Harmony)가 실제로 배정한 한자로 표시(일관). 없으면 정제 폴백.
         // 폴백 글자는 음절별 1순위 후보일 뿐 이 이름의 한자가 아니다 — 하나라도 섞이면 '한자 예'로 적어
@@ -69,7 +71,7 @@ public class ExplanationEngine : IExplanationEngine
             // 강점의 한자 뜻도 MeaningNote와 같은 배정 한자로 — 한 화면에서 書+蓮 / 瑞+硏처럼 갈리던 것(EV-3).
             Strengths = BuildStrengths(name, lastName, aestheticScore, harmonyScore, rarityScore, generationFit, selectedHanja, overall, hanjaFallback),
             Cautions = BuildCautions(name, lastName, aestheticScore, rarityScore, generationFit),
-            PronunciationNote = BuildPronunciationNote(name, lastName, aestheticScore),
+            PronunciationNote = BuildPronunciationNote(name, lastName),
             // 한자 뜻 — 점수(Harmony)가 실제 배정한 한자로 표시(추천 카드와 일관). 없으면 정제 폴백.
             MeaningNote = BuildMeaningEvidence(name, selectedHanja, hanjaFallback),
             ToneReason = BuildToneReason(name, toneLabel)
@@ -168,19 +170,21 @@ public class ExplanationEngine : IExplanationEngine
     {
         var strengths = new List<string>();
 
-        // 발음 점수
-        if (aestheticScore >= 80)
+        // 발음 — 미학의 발음 항목(/30)이 높을 때(27 이상 = 2음절 받침 1개 이하). 옛 줄은 미학 총점 80 이상을 '발음 N점'으로 적었고,
+        // 근거에 '성씨 연결 딱딱' 같은 약점 조각까지 섞였다(2026-11-27 — 강점 줄에는 긍정 조각만).
+        int pronPoints = PronunciationPoints(name);
+        if (pronPoints >= StrongPronunciationPoints)
         {
-            var pronEvidence = BuildPronunciationEvidence(name, lastName);
+            var pronEvidence = BuildPronunciationEvidence(name, lastName, positiveOnly: true);
             strengths.Add(!string.IsNullOrEmpty(pronEvidence)
-                ? $"발음 {aestheticScore}점 — {pronEvidence}"
-                : $"발음 {aestheticScore}점 — 상위 구간");
+                ? $"발음 {pronPoints}/30 — {pronEvidence}"
+                : $"발음 {pronPoints}/30");
         }
 
-        // 음령오행 상생
-        var ohaeng = BuildOhaengEvidence(name);
-        if (!string.IsNullOrEmpty(ohaeng) && (ohaeng.Contains("상생") || ohaeng.Contains("동일")))
-            strengths.Add(ohaeng);
+        // 음령오행 — 조화 발음오행 점수와 같은 판정(정방향 상생만 강점, 같은 초성 반복이 아닌 '동일'만 안정)
+        var ohaeng = AnalyzeOhaeng(name, lastName);
+        if (ohaeng.Strength != null)
+            strengths.Add(ohaeng.Strength);
 
         // 성씨 연음
         if (!string.IsNullOrEmpty(lastName) && name.Length > 0)
@@ -216,22 +220,16 @@ public class ExplanationEngine : IExplanationEngine
         if (generationFit?.FitLevel == "timeless")
             strengths.Add("세대 중립 — 모든 연대에서 자연스러움");
 
-        // 희귀도
+        // 희귀도 — 화면 타일과 같은 낱말 '유니크'(옛 '독창성')
         if (rarityScore >= 70)
-            strengths.Add($"독창성 {rarityScore}점 — 흔치 않은 조합");
+            strengths.Add($"유니크 {rarityScore}점 — 흔치 않은 조합");
         else if (rarityScore >= 50)
-            strengths.Add($"독창성 {rarityScore}점 — 적정 희소성");
+            strengths.Add($"유니크 {rarityScore}점 — 적정 희소성");
 
-        // 받침 패턴 (2글자 한정)
-        if (name.Length == 2)
-        {
-            bool b1 = KoreanUtils.HasFinalConsonant(name[0]);
-            bool b2 = KoreanUtils.HasFinalConsonant(name[1]);
-            if ((b1, b2) == (false, true))
-                strengths.Add("리듬 — 받침 패턴 무+유 (최적)");
-            else if ((b1, b2) == (true, false))
-                strengths.Add("리듬 — 받침 패턴 유+무 (안정)");
-        }
+        // 리듬 — 미학의 리듬 항목이 그 음절 수의 최고점일 때만. 옛 줄 '리듬 — 받침 패턴 무+유 (최적)'은 받침 유무 쌍(NamingPrinciples.EvalRhythm 기준)만 보고
+        // 붙어, 채점(KoreanUtils.EvaluateRhythm — 같은 초성 반복·파열음 연속 감점, 받침 없는 음절 뒤 ㅇ 아닌 초성 가점)이 13/25 인 이름에도 '(최적)'이 떴다(2026-11-27).
+        if (name.Length >= 2 && KoreanUtils.EvaluateRhythm(name) >= MaxRhythmRaw(name.Length))
+            strengths.Add($"리듬 {RhythmPoints(name)}점 — {name.Length}음절 최고점(받침 없이 다음 자음으로 이어지고 같은 자음 반복·파열음 연속 없음)");
 
         // 최소 2개 보장 (점수만 표시)
         if (strengths.Count < 2)
@@ -276,20 +274,27 @@ public class ExplanationEngine : IExplanationEngine
         else if (generationFit?.FitLevel == "mild_mismatch")
             cautions.Add($"세대 감각 — {generationFit.Description}");
 
-        // 흔한 이름
+        // 흔한 이름 — 연대를 적지 않는다. 유니크 10점(RarityScoringEngine.VeryCommonNames)에는 민수·지훈·준호처럼 1980~2000년대 이름이 섞여 있어
+        // 옛 '2020년대 인기 이름'이 같은 상자의 세대 문장('1980년대에 많이 쓰인 이름…')과 모순됐다(2026-11-27). 낱말은 화면 타일과 같은 '유니크'.
         if (rarityScore < 20)
-            cautions.Add($"독창성 {rarityScore}점 — 2020년대 인기 이름");
+            cautions.Add($"유니크 {rarityScore}점 — 아주 흔한 이름");
         else if (rarityScore < 30)
-            cautions.Add($"독창성 {rarityScore}점 — 사용 빈도 높음");
+            cautions.Add($"유니크 {rarityScore}점 — 사용 빈도 높음");
 
-        // 발음 약함
+        // 미학 낮음 — 숫자는 미학 총점이라 '미학'으로 적는다. 옛 줄 '발음 N점 — 조합 어색 가능'은 감점(부정 연상·유행 등)으로 내려간 총점을
+        // 발음 탓으로 적어 발음 30/30 인 이름에도 떴다(2026-11-27).
         if (aestheticScore < 60)
-            cautions.Add($"발음 {aestheticScore}점 — 조합 어색 가능, 실제 발음 권장");
+            cautions.Add($"미학 {aestheticScore}점 — 낮은 구간, 항목별 점수와 감점은 미학 표 참고");
 
-        // 음령오행 상극
-        var ohaeng = BuildOhaengEvidence(name);
-        if (!string.IsNullOrEmpty(ohaeng) && ohaeng.Contains("상극"))
-            cautions.Add(ohaeng);
+        // 발음 약함 — 미학의 발음 항목(/30)이 낮을 때(받침이 많은 3음절 이상 이름)
+        int pronPoints = PronunciationPoints(name);
+        if (pronPoints < WeakPronunciationPoints)
+            cautions.Add($"발음 {pronPoints}/30 — 받침 {KoreanUtils.CountFinalConsonants(name)}개, 소리 내어 불러 보기 권장");
+
+        // 음령오행 상극 — 조화 발음오행 점수가 상극(20)으로 치는 정방향 쌍만
+        var ohaeng = AnalyzeOhaeng(name, lastName);
+        if (ohaeng.Caution != null)
+            cautions.Add(ohaeng.Caution);
 
         // 된소리
         var doubledInitials = new HashSet<string> { "ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ" };
@@ -320,16 +325,39 @@ public class ExplanationEngine : IExplanationEngine
     // PronunciationNote — 발음 측정 지표
     // ═══════════════════════════════════════════════════════════════
 
-    private static string BuildPronunciationNote(string name, string? lastName, int aestheticScore)
+    /// <summary>발음 메모 — 숫자는 미학 표의 발음 행과 같은 값(/30). 옛 메모는 미학 총점을 '발음 N점'으로 적었다(2026-11-27).</summary>
+    private static string BuildPronunciationNote(string name, string? lastName)
     {
         var evidence = BuildPronunciationEvidence(name, lastName);
+        int points = PronunciationPoints(name);
         return string.IsNullOrEmpty(evidence)
-            ? $"발음 {aestheticScore}점"
-            : $"발음 {aestheticScore}점 / {evidence}";
+            ? $"발음 {points}/30"
+            : $"발음 {points}/30 — {evidence}";
     }
 
-    /// <summary>받침 수·자음 성격·성씨 연결을 측정값으로 반환.</summary>
-    private static string BuildPronunciationEvidence(string name, string? lastName)
+    /// <summary>강점 줄에 올리는 발음 항목 하한 — 2음절 받침 1개 이하(27), 외자는 늘, 3음절은 받침 없음(28)일 때.</summary>
+    private const int StrongPronunciationPoints = 27;
+
+    /// <summary>참고할 점에 올리는 발음 항목 상한(미만) — 받침이 많은 3음절 이상 이름(2음절은 받침 둘이어도 24라 닿지 않는다).</summary>
+    private const int WeakPronunciationPoints = 24;
+
+    /// <summary>
+    /// 미학의 발음 항목(30점 만점) — AestheticEngine 의 PronunciationScore 와 같은 식(받침 하나당 −10, 2음절에서 한 음절 멀어질 때마다 −5, × 0.3 버림).
+    /// 설명 엔진은 미학 breakdown 을 받지 않으므로 같은 공용 함수로 다시 센다 — ExplanationEngineTests 가 두 값이 같은지 격자로 대조한다.
+    /// </summary>
+    public static int PronunciationPoints(string name) => (int)(KoreanUtils.EvaluatePronunciationDifficulty(name) * 0.3);
+
+    /// <summary>미학의 리듬 항목(25점 만점) — AestheticEngine 의 RhythmScore 와 같은 식(KoreanUtils.EvaluateRhythm × 0.25 버림).</summary>
+    public static int RhythmPoints(string name) => (int)(KoreanUtils.EvaluateRhythm(name) * 0.25);
+
+    /// <summary>
+    /// <see cref="KoreanUtils.EvaluateRhythm"/> 이 그 음절 수에서 낼 수 있는 최고값 — 기본 70 에 음절 사이마다 +5(앞 음절 받침 없음 + 뒤 초성 ㅇ 아님), 100 에서 자른다.
+    /// 2음절 75(18점)·3음절 80(20점).
+    /// </summary>
+    private static int MaxRhythmRaw(int syllables) => Math.Min(100, 70 + 5 * (syllables - 1));
+
+    /// <summary>받침 수·자음 성격·성씨 연결을 측정값으로 반환. positiveOnly 면 약점 조각('성씨 연결 딱딱')을 뺀다 — 강점 줄용.</summary>
+    private static string BuildPronunciationEvidence(string name, string? lastName, bool positiveOnly = false)
     {
         if (string.IsNullOrEmpty(name)) return string.Empty;
 
@@ -356,7 +384,7 @@ public class ExplanationEngine : IExplanationEngine
         {
             double flow = NamingPrinciples.EvalSurnameFlow(lastName, name);
             if (flow >= 0.85) parts.Add("성씨 연결 자연");
-            else if (flow < 0.55) parts.Add("성씨 연결 딱딱");
+            else if (flow < 0.55 && !positiveOnly) parts.Add("성씨 연결 딱딱");
         }
 
         return string.Join(" / ", parts);
@@ -441,37 +469,49 @@ public class ExplanationEngine : IExplanationEngine
     // OhaengEvidence — 음령오행 상생/상극
     // ═══════════════════════════════════════════════════════════════
 
-    private static readonly Dictionary<string, string> ShengNext = new()
+    /// <summary>음령오행 판정 결과 — 강점 줄(정방향 상생·같은 초성 반복 아닌 동일) 또는 참고 줄(정방향 상극). 둘 다 없을 수 있다.</summary>
+    private readonly record struct OhaengFinding(string? Strength, string? Caution);
+
+    /// <summary>
+    /// 음령오행 줄 — 조화 발음오행 점수(HarmonyEngine.CalculatePronunciationElementScore)와 같은 판정(<see cref="KoreanUtils.GetEumryeongRelation"/>)·
+    /// 같은 범위(성씨를 받으면 성 + 이름 사슬, 없으면 이름만)로 만든다(2026-11-27).
+    /// 옛 줄은 이름 두 글자만 보고 역방향도 '상생 … 역방향'(강점)·'상극'(참고)으로 써서, 강점 '상생'과 발음오행 13/25(김서윤 — 木→金→土 모두 무관)가 함께 떴다.
+    /// <list type="bullet">
+    /// <item>정방향 상극 쌍이 하나라도 있으면 참고 '음령오행 상극 — 앞 ✕ 뒤'(점수 20), 강점 없음</item>
+    /// <item>모든 쌍이 정방향 상생이면 강점 '음령오행 상생 — 사슬 전체'(점수의 '전체 상생' 가산과 같은 조건)</item>
+    /// <item>상생 쌍이 하나라도 있으면 강점 '음령오행 상생 — 그 쌍'</item>
+    /// <item>모든 쌍이 같은 오행이고 같은 초성(ㅇ 제외 — '동일 자음 반복' 경고와 같은 규칙) 반복이 없으면 강점 '음령오행 동일 — … 안정'</item>
+    /// </list>
+    /// </summary>
+    private static OhaengFinding AnalyzeOhaeng(string name, string? lastName)
     {
-        ["木"] = "火", ["火"] = "土", ["土"] = "金", ["金"] = "水", ["水"] = "木"
-    };
+        if (string.IsNullOrEmpty(name)) return default;
+        var chain = (lastName ?? string.Empty) + name;
+        if (chain.Length < 2) return default;
 
-    private static string BuildOhaengEvidence(string name)
-    {
-        if (string.IsNullOrEmpty(name) || name.Length < 2) return string.Empty;
+        var elements = chain.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
+        var initials = chain.Select(c => KoreanUtils.Decompose(c).initial).ToList();
+        var relations = Enumerable.Range(0, chain.Length - 1)
+            .Select(i => KoreanUtils.GetEumryeongRelation(elements[i], elements[i + 1]))
+            .ToList();
+        string Node(int i) => $"{elements[i]}({initials[i]})";
 
-        var e1 = KoreanUtils.GetEumryeongFiveElement(name[0]);
-        var e2 = KoreanUtils.GetEumryeongFiveElement(name[1]);
-        if (string.IsNullOrEmpty(e1) || string.IsNullOrEmpty(e2)) return string.Empty;
+        int ke = relations.IndexOf(KoreanUtils.EumryeongRelation.Overcoming);
+        if (ke >= 0)
+            return new OhaengFinding(null, $"음령오행 상극 — {Node(ke)} ✕ {Node(ke + 1)}");
 
-        var (i1, _, _) = KoreanUtils.Decompose(name[0]);
-        var (i2, _, _) = KoreanUtils.Decompose(name[1]);
+        if (relations.All(r => r == KoreanUtils.EumryeongRelation.Generating))
+            return new OhaengFinding($"음령오행 상생 — {string.Join(" → ", Enumerable.Range(0, chain.Length).Select(Node))}", null);
 
-        if (ShengNext.TryGetValue(e1, out var next) && next == e2)
-            return $"음령오행 상생 — {e1}({i1}) → {e2}({i2}) 정방향";
-        if (ShengNext.TryGetValue(e2, out var prev) && prev == e1)
-            return $"음령오행 상생 — {e2}({i2}) → {e1}({i1}) 역방향";
-        if (e1 == e2)
-            return $"음령오행 동일 — {e1}({i1}/{i2}) 안정";
+        int sheng = relations.IndexOf(KoreanUtils.EumryeongRelation.Generating);
+        if (sheng >= 0)
+            return new OhaengFinding($"음령오행 상생 — {Node(sheng)} → {Node(sheng + 1)}", null);
 
-        var ke = new Dictionary<string, string>
-            { ["木"] = "土", ["土"] = "水", ["水"] = "火", ["火"] = "金", ["金"] = "木" };
-        if (ke.TryGetValue(e1, out var t1) && t1 == e2)
-            return $"음령오행 상극 — {e1}({i1}) ✕ {e2}({i2})";
-        if (ke.TryGetValue(e2, out var t2) && t2 == e1)
-            return $"음령오행 상극 — {e2}({i2}) ✕ {e1}({i1})";
+        bool sameInitialRepeat = Enumerable.Range(0, chain.Length - 1).Any(i => initials[i] == initials[i + 1] && initials[i] != "ㅇ");
+        if (relations.All(r => r == KoreanUtils.EumryeongRelation.Same) && !sameInitialRepeat)
+            return new OhaengFinding($"음령오행 동일 — {elements[0]}({string.Join("/", initials)}) 안정", null);
 
-        return string.Empty;
+        return default;
     }
 
     // ═══════════════════════════════════════════════════════════════
