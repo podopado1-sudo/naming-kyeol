@@ -1,7 +1,7 @@
 // 한자 입력(/evaluate 음절별 한자 칸)의 순수 로직 테스트 — `npm test`
 //
 // 2026-11 설계 docs/plan-hanja-input-2026-11.md §13-3. lib/hanja-pick.ts 는 서버 규칙(정리·한자 범위·두음)의 미리보기라
-// 같은 규칙을 두 번 적은 자리를 **백엔드 원문**(HanjaData.cs · HanjaInput.cs · RequiredCharEngine.cs)과
+// 같은 규칙을 두 번 적은 자리를 **백엔드 원문**(HanjaData.cs · HanjaInput.cs · NamingPrinciples.cs)과
 // **정적 후보 파일**(public/data/hanja-pick/v1 — 서버 술어의 덤프 489 음절·10,027쌍)에 대조한다.
 // 그 밖의 기대값은 손으로 적은 표다(검사 대상 함수로 기대값을 만들지 않는다).
 //
@@ -328,8 +328,9 @@ test("applyInitialDueum: 손 표", () => {
   for (const [input, expected] of cases) assert.equal(applyInitialDueum(input), expected, input);
 });
 
-test("applyInitialDueum: 한글 음절 11,172자 전수가 RequiredCharEngine.cs 의 상수로 다시 셈한 값과 같다", () => {
-  const src = backend("Application/Engines/RequiredCharEngine.cs");
+// 2026-11-27: 서버의 두음 자모 규칙은 RequiredCharEngine.cs 에서 NamingPrinciples.cs 로 옮겼다(생성 경로 공용 거르기 — RequiredCharEngine.ApplyInitialDueum 은 그쪽을 부른다)
+test("applyInitialDueum: 한글 음절 11,172자 전수가 NamingPrinciples.cs(옛 RequiredCharEngine.cs) 의 상수로 다시 셈한 값과 같다", () => {
+  const src = backend("Application/Engines/NamingPrinciples.cs");
   const consts = /private const int InitialNieun = (\d+), InitialRieul = (\d+), InitialIeung = (\d+);/.exec(src);
   assert.ok(consts, "초성 상수를 찾지 못했다");
   const [nieun, rieul, ieung] = consts.slice(1).map(Number);

@@ -1036,7 +1036,8 @@ function SearchBody({
                   </div>
                 )}
 
-                {/* 의미 선호 키워드 — 한자 의미·카테고리와 매칭되면 가점 */}
+                {/* 의미 선호 키워드 — 서버(MeaningKeywordHanja)가 훈이 맞는 한자를 찾아 한자 이름 탭 카드·채점·'상세 보기' 링크에 그 한자를 쓰고,
+                    그 한자가 든 이름을 상위 10 에 몇 개 올린다(2026-11-27 결정 A). 뜻이 맞는 한자가 없는 낱말은 반영되지 않는다 */}
                 <div className="space-y-1.5 pt-2">
                   <Label htmlFor="preferredMeanings">담고 싶은 의미</Label>
                   <Input
@@ -1046,8 +1047,8 @@ function SearchBody({
                     onChange={(e) => setPreferredMeaningsInput(e.target.value)}
                   />
                   <p className="text-xs text-muted-foreground">
-                    콤마(,) 또는 공백으로 여러 개 입력. 한자의 뜻이나 카테고리와 매칭되면
-                    가산점이 부여돼요.
+                    콤마(,) 또는 공백으로 여러 개 입력. 뜻이 맞는 한자가 있으면 한자 이름 탭에서
+                    그 한자를 넣은 이름을 함께 보여 드려요. 뜻이 맞는 한자를 찾지 못한 낱말은 반영되지 않아요.
                   </p>
                 </div>
               </div>

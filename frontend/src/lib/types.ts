@@ -86,8 +86,9 @@ export interface SmartNameCandidate {
   hanja?: string;
   /**
    * '상세 보기'·저장이 /evaluate 링크에 실을 한자 — 주소 꼴(칸마다 한자 / `-` 한자 없이 / `*` 자동, lib/hanja-pick.ts canonicalHanja).
-   * 화면 전용(서버 응답에 없다 — lib/specialty-candidates.ts 가 채운다). 순우리말 이슬 → "--", 3글자 온누주 → "--主".
-   * 없으면 예전처럼 한자 없이 넘겨 /evaluate 가 자동으로 고른다.
+   * 순우리말·3글자 탭은 화면이 채운다(lib/specialty-candidates.ts — 순우리말 이슬 → "--", 3글자 온누주 → "--主").
+   * 한자 이름(standard) 탭은 서버가 싣는다(2026-11-27 — SmartNameCandidateDto.EvaluateHanja): '담고 싶은 의미' 키워드 한자로 채점한 후보만(바다 → 해선 "海*"),
+   * 그래야 /evaluate 가 카드와 같은 한자·같은 점수로 연다. 없으면 예전처럼 한자 없이 넘겨 /evaluate 가 자동으로 고른다.
    */
   evaluateHanja?: string;
   score?: number;
