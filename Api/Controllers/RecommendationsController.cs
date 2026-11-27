@@ -431,6 +431,10 @@ public class RecommendationsController : ControllerBase
             if (!string.IsNullOrWhiteSpace(request.RequiredHanja) && request.RequiredHanja.Length != 1)
                 return BadRequest(new { error = "항렬자는 한자 한 글자여야 합니다." });
 
+            // 글자와 항렬자를 함께 넣었으면 글자가 그 한자의 독음이어야 한다(2026-11-27 — '준' + 民 이 '있을 유 + 백성 민' 풀이를 냈다)
+            if (RequiredCharEngine.RequiredReadingProblem(request.RequiredChar, request.RequiredHanja) is { } readingProblem)
+                return BadRequest(new { error = readingProblem });
+
             var validPositions = new[] { "first", "last", "any" };
             if (!validPositions.Contains(request.Position?.ToLower()))
                 return BadRequest(new { error = "위치는 'first', 'last', 'any' 중 하나여야 합니다." });
@@ -890,6 +894,10 @@ public class RecommendationsController : ControllerBase
             var validTones = new HashSet<string> { "neutral", "soft", "strong" };
             if (!validTones.Contains(request.Tone?.ToLower() ?? "neutral"))
                 return BadRequest(new { error = "톤은 'neutral', 'soft', 'strong' 중 하나입니다." });
+
+            // 필수 글자와 항렬자를 함께 넣었으면 글자가 그 한자의 독음이어야 한다 — 아니면 필수 글자 탭이 말없이 빠지지 않게 400(2026-11-27)
+            if (RequiredCharEngine.RequiredReadingProblem(request.RequiredChar, request.RequiredHanja) is { } readingProblem)
+                return BadRequest(new { error = readingProblem });
 
             var result = await _smartRecommendationService.GenerateSmartRecommendationsAsync(request);
             // 사용량은 결과를 만든 요청만 센다(옛 위치는 계산 앞 — 400·500 요청까지 셌다)

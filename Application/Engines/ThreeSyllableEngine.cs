@@ -248,13 +248,16 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         candidates = candidates
             .Where(c => !ContainsForbiddenWord(c.Name))
             .Where(c => !ContainsCollisionWord(c.Name))
+            // 생성 경로 공용 거르기(NamingPrinciples.SurnameRejectReason, 2026-11-27 BE-4): 성과 같은 첫 글자(이 + 이슬윤), 공용 금칙어(이름 안·성과 이름 경계)
+            .Where(c => NamingPrinciples.SurnameRejectReason(lastName, c.Name) == null)
             .ToList();
 
         // 음운 하드필터 (2026-04-21 옵션 C Phase 2):
         // 존재 불가 이름(박가/밥보/맛다류 동일자음 중복)만 배제.
         // 경음화/비음화/격음화 등 자연 변동은 통과.
+        // 성 안의 경계는 보지 않는다 — 성 마지막 음절부터(성과 이름 경계 + 이름 안). 옛 검사는 성 + 이름 전체라 '독고'(ㄱ+ㄱ) 안에서 걸려 독고 씨 결과가 0개였다(2026-11-27)
         candidates = candidates
-            .Where(c => !KoreanUtils.IsPhonologicallyBlocked(c.FullName))
+            .Where(c => !KoreanUtils.IsPhonologicallyBlocked(SurnameBoundaryAndName(lastName, c)))
             .ToList();
 
         // 형태소 부정연상 하드필터 (2026-04-21 옵션 C Phase 3):
@@ -859,6 +862,10 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
 
         return bonus;
     }
+
+    /// <summary>음운 하드필터에 넘길 문자열 — 성 마지막 음절 + 이름(성 글자 사이의 경계는 성 탓이라 보지 않는다). 성이 없으면 이름.</summary>
+    private static string SurnameBoundaryAndName(string? lastName, ThreeSyllableCandidate c)
+        => string.IsNullOrEmpty(lastName) ? c.Name : lastName[^1] + c.Name;
 
     /// <summary>
     /// 금칙어 포함 체크

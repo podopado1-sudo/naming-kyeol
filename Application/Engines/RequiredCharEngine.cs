@@ -15,57 +15,18 @@ public class RequiredCharEngine : IRequiredCharEngine
 {
     private readonly ISajuCalculationService _sajuService;
 
-    /// <summary>
-    /// 생활어와 정확히 겹치는 2음절 이름 — 이 엔진 전용 완전 일치 배제 목록.
-    /// 필수 글자 + 아무 음절 조합은 일상 한자어를 그대로 만들어 낸다(실측: 도 → 도태·도용,
-    /// 민 → 인민·빈민, 서 → 서자, 성 → 성기). 공용 ForbiddenWordData.NegativeHomophoneNames에 넣으면
-    /// AestheticEngine 감점과 /name 점수 데이터까지 바뀌므로, 그 목록 보강(재생성·감사 동반) 전까지는
-    /// 이 엔진 안에서만 거른다.
-    /// 기준은 공용 목록과 같다 — 부정·놀림 연상은 실명이 있어도 거르고, 중립 낱말은 실명으로 흔히 쓰면
-    /// 남긴다(우민 877명·주민 311명·시민 89명은 /name 수록 실명이라 유지 — 愚 같은 불용한자는 위 필터가 막는다).
-    /// </summary>
-    private static readonly HashSet<string> EverydayWordNames = new(StringComparer.Ordinal)
-    {
-        // 부정·비하·범죄·질병 연상
-        "도태", "도용", "남용", "도난", "도피", "도박", "도주", "인민", "빈민", "난민", "천민",
-        "서자", "서녀", "연민", "빈곤", "하인", "하녀", "환자", "범인", "인질", "자해", "강도", "경련",
-        "종양", "기형", "기만", "자만", "방자", "경박", "하자", "주정", "주사", "백수", "학정", "혼수",
-        // 신체·성·배설 연상
-        "정자", "정사", "성기", "자위", "소변", "신장",
-        // 장례 연상
-        "수의", "빈소", "상복", "상주",
-        // 일상 명사·사물 — 이름보다 낱말로 먼저 읽히고 실명으로 드묾
-        "국민", "서민", "이민", "평민", "농민", "어민", "교민",
-        "인도", "용도", "연도", "도덕", "도로", "도구", "지도", "온도", "속도", "포도", "도중",
-        "서류", "서랍", "서명", "서약", "순서", "독서", "엽서", "서적",
-        "우유", "수박", "분자", "이자", "오리", "채소", "수건", "한복", "요리", "숙제", "주소", "남자",
-        "정치", "정보", "정리", "수학", "시장", "학원", "원인", "상황", "수준", "준비", "혜택",
-        "기간", "동안",
-        // BT-2 보강(2026-10-21 BE-F1) — 검토가 상위 50에서 찾은 생활 명사 중 data/name-gender-stats.json 실명 10명 미만만.
-        // 상자 11명·진자 14명·수선 10명·유자 15명은 실명이 있어 넣지 않는다. 낱말을 빼면 다음 순위 낱말이 올라오므로
-        // (아래 둘째 줄 묶음이 같은 조건에서 바로 다음에 올라온 것) 명사 사전 + 실명 수 대조로 바꾸는 구조 수정은 다음 과제.
-        "국자", "한자", "원자", "철자", "빈자", "주자", "학자", "현자", "후자", "역자", "임자", "승자", "인자",
-        "수면", "수요", "수조", "수장", "수세", "수반",
-        "근린", "도기", "도리", "임도",
-        "강자", "교자", "도자", "동자", "수중", "수유", "수태", "수시", "수제"
-    };
-
-    /// <summary>
-    /// 친족 호칭·부정어 — 실명 수와 무관하게 거른다(형수는 실명 44명이지만 '형의 아내'로 먼저 읽힌다).
-    /// 위 생활 명사 보강분은 '실명 10명 미만'이 넣는 기준이라, 수와 상관없이 거르는 이 목록과 섞지 않는다.
-    /// 두음 적용형에도 같은 검사가 걸려 리복(→이복)·리기(→이기)·리명(→이명)도 함께 막힌다.
-    /// </summary>
-    private static readonly HashSet<string> KinshipOrNegativeWordNames = new(StringComparer.Ordinal)
-    {
-        // 친족 호칭
-        "형수", "제수", "계수", "형부", "처형", "처제", "이모", "고모", "숙모", "숙부", "장모", "계모", "서모",
-        "조모", "조부", "시모", "이복",
-        // 부정·질병 연상 (囚番 수번·利己 이기·耳鳴 이명)
-        "수번", "이기", "이명"
-    };
+    // 생활어·친족어 완전 일치 목록(옛 EverydayWordNames·KinshipOrNegativeWordNames)은 2026-11-27 BE-4 에 공용
+    // ForbiddenWordData.GeneratedEverydayNouns·GeneratedNegativeOrKinshipWords 로 옮겼다 — 기본 추천·쌍둥이도 같은 목록을 쓴다.
+    // 넣는 기준(부정·놀림·친족은 실명 수와 무관, 중립 낱말은 실명 10명 미만)은 그대로다. AestheticEngine·/name 점수는 그 목록을 읽지 않는다.
 
     /// <summary>짝 글자 후보 풀 크기 — 발음별 대표 한자를 개인화 점수순으로 이만큼만 조합한다.</summary>
     private const int PartnerPoolSize = 80;
+
+    /// <summary>
+    /// '어디든' 위치에서 한 자리(첫·끝)가 결과 50개 가운데 차지할 수 있는 상한(2026-11-27 required-char-any-cap).
+    /// 옛 다양성 캡(GroupBy(Name[1]).Take(5))은 any 모드에서 끝 자리 후보가 모두 같은 키(필수 글자)라 끝 자리를 5개로 잘라, 50개 중 45개가 '서X'였다.
+    /// </summary>
+    private const int AnyModePerPositionCap = 35;
 
     public RequiredCharEngine(ISajuCalculationService sajuService)
     {
@@ -81,18 +42,24 @@ public class RequiredCharEngine : IRequiredCharEngine
         string tone,
         string? requiredHanja = null)
     {
-        // 항렬자(한자) 우선 — 한자가 있으면 발음(requiredChar)을 한자에서 자동 도출
+        requiredChar = requiredChar?.Trim() ?? string.Empty;
+
+        // 항렬자(한자) 우선 — 한자가 있으면 자리마다 쓸 독음을 한자에서 정한다(ReadingFormsOf — 첫 자리 두음 꼴, 끝 자리 본음).
+        // 옛 코드는 사전 대표 독음 하나(烈 렬·來 내)를 두 자리에 똑같이 써 '렬호'(→ 열호)·'윤내'(→ 윤래)가 나왔고,
+        // 글자 칸이 있으면 독음이 맞는지 보지 않아 /search 의 '준' + 民 이 '김유준 · 있을 유 + 백성 민'이 됐다(2026-11-27 required-char-hanja-reading).
         HanjaData.HanjaInfo? fixedHanja = null;
+        RequiredHanjaForms? forms = null;
         if (!string.IsNullOrWhiteSpace(requiredHanja))
         {
             var hanjaChar = requiredHanja.Trim();
             // FindByCharacter — IME 가 낸 호환 한자(金 U+F90A 등)도 통합 한자 항목으로 찾는다(사전은 통합 쪽에 병합)
             if (hanjaChar.Length == 1 && HanjaData.FindByCharacter(hanjaChar) is { } hi)
             {
+                // 글자 칸이 한자의 독음(두음 꼴 포함 — HanjaInput.ReadsAs, /evaluate 와 같은 판정)이 아니면 계산하지 않는다(컨트롤러가 먼저 400)
+                var problem = RequiredReadingProblem(requiredChar, hi);
+                if (problem != null) throw new ArgumentException(problem);
                 fixedHanja = hi;
-                // 발음 자동 도출 (사용자가 requiredChar 비워도 동작)
-                if (string.IsNullOrWhiteSpace(requiredChar))
-                    requiredChar = hi.Reading;
+                forms = ReadingFormsOf(hi);
             }
             else
             {
@@ -100,8 +67,13 @@ public class RequiredCharEngine : IRequiredCharEngine
             }
         }
 
-        if (string.IsNullOrWhiteSpace(requiredChar))
+        if (forms == null && string.IsNullOrWhiteSpace(requiredChar))
             return new List<RequiredCharCandidate>();
+        // 첫 자리에 쓰는 필수 음절 — 항렬자는 두음 꼴(烈 → 열), 글자 모드는 사용자가 넣은 그대로(리·류도 사용자가 고른 표기)
+        var leadSyllable = forms?.Lead ?? requiredChar;
+        // 짝 글자 풀에서 뺄 독음 — 필수 음절과 같은 소리(렬렬·열열)
+        var requiredSounds = forms?.AllSyllables ?? new HashSet<string>(StringComparer.Ordinal) { requiredChar };
+        if (forms != null) requiredChar = forms.Base;
 
         position = (position ?? "any").ToLower();
         if (position != "first" && position != "last") position = "any";
@@ -139,7 +111,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         //    불용한자(汚 더러울·弱 약할·罔 없을 등)는 짝 글자 후보에서 배제 — 생성 경로 공통 규칙.
         var allHanja = HanjaData.HanjaDictionary.Values
             .Where(h => !string.IsNullOrEmpty(h.Reading) && h.Reading.Length == 1
-                && !string.IsNullOrEmpty(h.Meaning) && h.Reading != requiredChar
+                && !string.IsNullOrEmpty(h.Meaning) && !requiredSounds.Contains(h.Reading)
                 && !HanjaData.IsForbiddenNameHanja(h.Character))
             .ToList();
 
@@ -166,31 +138,100 @@ public class RequiredCharEngine : IRequiredCharEngine
         // 4. 조합 생성 + 작명 스킬 점수
         var scored = new List<(RequiredCharCandidate cand, double score)>();
 
+        // 완성 이름 품질 검사(NamingPrinciples.CompletedNameRejectReason — 쌍둥이와 같은 관문)에 넘길 정규화 성별
+        // 성과 같은 첫 글자는 사용자가 '첫 글자'로 직접 고른 경우만 남긴다(이 + 이 + first). '어디든'이면 끝 자리(X이)만 쓴다
+        bool allowSurnameStart = position == "first";
+
         if (position == "first" || position == "any")
         {
             foreach (var (h, hScore) in trailingPool)
-                TryAddCandidate(scored, lastName, requiredChar + h.Reading, "first",
-                    requiredChar, requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja);
+                TryAddCandidate(scored, lastName, leadSyllable + h.Reading, "first", leadSyllable,
+                    requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja, gender, allowSurnameStart);
         }
 
         if (position == "last" || position == "any")
         {
             foreach (var (h, hScore) in leadingPool)
-                TryAddCandidate(scored, lastName, h.Reading + requiredChar, "last",
-                    requiredChar, requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja);
+            {
+                // 끝 자리 필수 음절 — 항렬자는 본음(烈 렬·來 래), 렬·률은 모음·ㄴ 받침 뒤 열·율(한글 맞춤법 제11항 붙임 1 — 준열·서율)
+                var tail = forms?.TailAfter(h.Reading[^1]) ?? requiredChar;
+                TryAddCandidate(scored, lastName, h.Reading + tail, "last", tail,
+                    requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja, gender, allowSurnameStart);
+            }
         }
 
-        // 5. 정렬 + 다양성 캡 + 상위 50개
+        // 5. 정렬 + 상위 50개. 옛 다양성 캡(GroupBy(Name[last ? 0 : 1]).Take(5))은 first·last 모드에서는 짝 글자가 자리마다 하나라 아무 일도 하지 않고,
+        //    any 모드에서는 끝 자리 후보가 모두 같은 키(필수 글자)라 끝 자리를 5개로 잘랐다 — 점수가 더 높은 'X서'가 빠지고 '서박·서팽'이 그 자리를 채웠다.
+        //    캡을 지우고, any 모드는 한 자리가 50개를 독차지하지 않게 자리마다 35개까지만 받은 뒤 다시 점수순으로(2026-11-27 required-char-any-cap).
+        //    걸러 낸 뒤 50개가 안 되면 적게 낸다 — 하위 이름으로 채우지 않는다.
         var result = scored
-            .OrderByDescending(x => x.score)
-            .GroupBy(x => x.cand.Name[position == "last" ? 0 : 1])
-            .SelectMany(g => g.Take(5))
+            .GroupBy(x => x.cand.Position)
+            .SelectMany(g => g.OrderByDescending(x => x.score).Take(position == "any" ? AnyModePerPositionCap : 50))
             .OrderByDescending(x => x.score)
             .Take(50)
             .Select(x => x.cand)
             .ToList();
 
         return await Task.FromResult(result);
+    }
+
+    /// <summary>
+    /// 항렬자 한자가 자리마다 쓰는 독음 — <see cref="Lead"/> 첫 자리(두음 꼴), <see cref="Base"/> 본음.
+    /// 끝 자리는 <see cref="TailAfter"/>(본음, 다만 렬·률은 모음·ㄴ 받침 뒤에서 열·율 — 한글 맞춤법 제11항 붙임 1, 출생신고 통계도 서율 13,784 · 서률 29, 준열 291 · 준렬 28).
+    /// </summary>
+    public sealed record RequiredHanjaForms(string Lead, string Base, HashSet<string> AllSyllables)
+    {
+        /// <summary>앞 음절 끝 글자 <paramref name="previous"/> 뒤에 올 필수 음절.</summary>
+        public string TailAfter(char previous)
+        {
+            if (Base is not ("렬" or "률")) return Base;
+            bool softEnding = previous >= 0xAC00 && previous <= 0xD7A3
+                && ((previous - 0xAC00) % 28 is 0 or 4); // 받침 없음 또는 ㄴ(종성 4)
+            return softEnding ? (Base == "렬" ? "열" : "율") : Base;
+        }
+    }
+
+    /// <summary>
+    /// 항렬자의 본음·두음 꼴 — 사전 독음 [대표, ...다른 독음] 가운데 두음에 걸리는 독음(초성 ㄹ·ㄴ+ㅣ계)이 있고 그 두음 꼴도 독음 목록에 있으면 그것이 본음이다
+    /// (烈 렬/열 → 본음 렬, 來 내/래 → 본음 래, 樂 낙/락/악/요 → 본음 락 — 대표 독음 '낙'이 락의 두음 꼴이라 첫 자리는 그대로 낙).
+    /// 그런 짝이 없으면 대표 독음이 본음이다(民 민·俊 준). 첫 자리는 본음의 두음 꼴(HanjaInput.ReadsAs 가 받는 꼴).
+    /// </summary>
+    public static RequiredHanjaForms ReadingFormsOf(HanjaData.HanjaInfo hanja)
+    {
+        var readings = new[] { hanja.Reading }.Concat(hanja.AlternateReadings ?? new List<string>())
+            .Where(r => !string.IsNullOrEmpty(r) && r.Length == 1)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var baseReading = readings.FirstOrDefault(r =>
+                ViolatesInitialDueum(r[0]) && readings.Contains(ApplyInitialDueum(r[0]).ToString()))
+            ?? hanja.Reading;
+        var lead = baseReading.Length == 1 ? ApplyInitialDueum(baseReading[0]).ToString() : baseReading;
+        var all = new HashSet<string>(StringComparer.Ordinal) { lead, baseReading };
+        foreach (var r in readings) all.Add(r);
+        if (baseReading == "렬") all.Add("열");
+        if (baseReading == "률") all.Add("율");
+        return new RequiredHanjaForms(lead, baseReading, all);
+    }
+
+    /// <summary>
+    /// 글자 칸과 항렬자를 함께 받았을 때 글자가 그 한자의 독음인지 — 아니면 한국어 안내 문장(컨트롤러가 400 으로 낸다), 맞거나 글자 칸이 비면 null.
+    /// 판정은 /evaluate 한자 칸과 같은 <see cref="HanjaInput.ReadsAs"/>(지정 독음 + 두음 꼴). 사전에 없는 한자·비어 있는 한자는 판정하지 않는다(엔진이 글자 모드로 폴백).
+    /// </summary>
+    public static string? RequiredReadingProblem(string? requiredChar, string? requiredHanja)
+    {
+        if (string.IsNullOrWhiteSpace(requiredChar) || string.IsNullOrWhiteSpace(requiredHanja)) return null;
+        var hanjaChar = requiredHanja.Trim();
+        if (hanjaChar.Length != 1 || HanjaData.FindByCharacter(hanjaChar) is not { } hanja) return null;
+        return RequiredReadingProblem(requiredChar, hanja);
+    }
+
+    private static string? RequiredReadingProblem(string? requiredChar, HanjaData.HanjaInfo hanja)
+    {
+        var ch = requiredChar?.Trim() ?? string.Empty;
+        if (ch.Length == 0) return null;
+        if (ch.Length == 1 && HanjaInput.ReadsAs(hanja, ch[0])) return null;
+        var sounds = string.Join("·", HanjaInput.AcceptedSyllables(hanja));
+        return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {sounds} 가운데 하나를 넣어 주세요.";
     }
 
     /// <summary>
@@ -223,11 +264,18 @@ public class RequiredCharEngine : IRequiredCharEngine
         List<HanjaData.HanjaInfo> requiredHanjaList,
         List<string> requiredHanjaDescriptions,
         HanjaData.HanjaInfo otherHanja, double hScore,
-        HanjaData.HanjaInfo? fixedHanja)
+        HanjaData.HanjaInfo? fixedHanja,
+        string gender, bool allowSurnameStart)
     {
         if (!IsValidName(name)) return;
         if (NamingPrinciples.IsTrendyName(name)) return;
         if (IsExcludedName(lastName, name)) return;
+        // 완성 이름 품질 검사(2026-11-27 — 인계 §3 2번): 필수 글자에 짝 음절을 모두 붙이던 결과의 서팽·서박·준패·준묘(어색한 짝 음절),
+        // 남아·유아·탁아·탕아·야하(낱말), 이 + 이X(성과 같은 첫 글자), 여아 요청의 남자 이름(이름 단위 성별)을 거른다.
+        // 사용자가 고른 음절(fixedIndex)의 두음·'자'·어색함은 보지 않는다 — 그 글자를 넣으라는 것이 요청이다.
+        int fixedIndex = pos == "first" ? 0 : 1;
+        if (NamingPrinciples.CompletedNameRejectReason(lastName, name, gender, fixedIndex,
+                allowSurnameStart: allowSurnameStart && pos == "first") != null) return;
 
         double score =
             hScore * 0.5
@@ -259,40 +307,22 @@ public class RequiredCharEngine : IRequiredCharEngine
         return dueumName != name && IsBlockedSpelling(lastName, dueumName);
     }
 
-    /// <summary>금칙어·생활어 검사 — 원형과 두음 적용형 양쪽에 같은 규칙을 걸기 위해 묶었다.</summary>
+    /// <summary>금칙어·생활어 검사 — 원형과 두음 적용형 양쪽에 같은 규칙을 걸기 위해 묶었다.
+    /// 성과 이름은 경계만 본다(ForbiddenAcrossSurname — 옛 ContainsForbiddenWord(성 + 이름)은 성 '피'·'독고'의 모든 이름을 막았다, 2026-11-27).</summary>
     private static bool IsBlockedSpelling(string lastName, string name)
         => ForbiddenWordData.ContainsForbiddenWord(name)
-           || ForbiddenWordData.ContainsForbiddenWord(lastName + name)
+           || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)
            || ForbiddenWordData.IsCollisionWithCommonWord(name)
            || ForbiddenWordData.IsNegativeHomophoneName(name) // 공용 목록은 읽기만 (수정 시 /name 점수 영향)
-           || EverydayWordNames.Contains(name)
-           || KinshipOrNegativeWordNames.Contains(name);
+           || ForbiddenWordData.IsGeneratedWordName(name);   // 생성 전용 생활어·친족어(옛 이 엔진의 두 목록)
 
-    // 두음법칙 판정 — 자모 규칙(초성 ㄹ, 또는 ㄴ + ㅣ·ㅑ·ㅕ·ㅛ·ㅠ·ㅖ). NamingPrinciples.DueumMap은
-    // 린·려·료·뇨·녀·랑·락·란·람·뢰 등이 빠져 있어 쓰지 않는다. 음절 = 0xAC00 + (초성×21 + 중성)×28 + 종성.
-    private const int InitialNieun = 2, InitialRieul = 5, InitialIeung = 11;
-    private static readonly int[] IotizedVowels = { 2 /*ㅑ*/, 6 /*ㅕ*/, 7 /*ㅖ*/, 12 /*ㅛ*/, 17 /*ㅠ*/, 20 /*ㅣ*/ };
+    // 두음법칙 판정은 NamingPrinciples 로 옮겼다(2026-11-27 — 생성 경로 공용 거르기). 이 둘은 HanjaInput·테스트가 부르는 옛 이름이다.
 
-    /// <summary>이름 첫 음절로 쓰면 두음법칙에 걸리는 음절인가 (룡·린·라·뢰 / 녀·뇨·뉴·니·녜).</summary>
-    public static bool ViolatesInitialDueum(char syllable)
-    {
-        if (syllable < 0xAC00 || syllable > 0xD7A3) return false;
-        int code = syllable - 0xAC00;
-        int initial = code / 588;
-        int vowel = code % 588 / 28;
-        return initial == InitialRieul
-            || (initial == InitialNieun && Array.IndexOf(IotizedVowels, vowel) >= 0);
-    }
+    /// <summary>이름 첫 음절로 쓰면 두음법칙에 걸리는 음절인가 (룡·린·라·뢰 / 녀·뇨·뉴·니·녜) — <see cref="NamingPrinciples.ViolatesInitialDueum"/>.</summary>
+    public static bool ViolatesInitialDueum(char syllable) => NamingPrinciples.ViolatesInitialDueum(syllable);
 
-    /// <summary>두음 적용형 첫 음절 — ㄹ/ㄴ + ㅣ계 모음 → ㅇ(룡→용·녀→여), 그 밖의 ㄹ → ㄴ(라→나·뢰→뇌). 걸리지 않으면 그대로.</summary>
-    public static char ApplyInitialDueum(char syllable)
-    {
-        if (!ViolatesInitialDueum(syllable)) return syllable;
-        int rest = (syllable - 0xAC00) % 588; // 중성·종성은 그대로
-        int vowel = rest / 28;
-        int initial = Array.IndexOf(IotizedVowels, vowel) >= 0 ? InitialIeung : InitialNieun;
-        return (char)(0xAC00 + initial * 588 + rest);
-    }
+    /// <summary>두음 적용형 첫 음절 — <see cref="NamingPrinciples.ApplyInitialDueum"/>.</summary>
+    public static char ApplyInitialDueum(char syllable) => NamingPrinciples.ApplyInitialDueum(syllable);
 
     private static RequiredCharCandidate BuildCandidate(
         string name, string pos, string requiredChar,

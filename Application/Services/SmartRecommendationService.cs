@@ -99,6 +99,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                 FullName = lastName + c.Name,
                 Meaning = c.MeaningText ?? "", // 배정 한자에서 만든 뜻 한 줄 (상세 불릿과 일관)
                 Hanja = c.Hanja,
+                EvaluateHanja = c.EvaluateHanja, // '담고 싶은 의미' 키워드 한자로 채점한 후보의 평가 링크 한자(2026-11-27)
                 Reasons = c.Reasons,
                 Score = c.FinalScore,
                 AestheticScore = c.AestheticScore,

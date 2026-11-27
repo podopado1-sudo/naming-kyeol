@@ -84,17 +84,40 @@ public class TwinNameService : ITwinNameService
             });
         }
 
-        // 세트를 조화도 순으로 정렬, 상위 10개
-        scoredSets = scoredSets
+        // 세트를 조화도 순으로 정렬, 상위 10개 — 한 이름은 두 세트까지만(2026-11-27 twin-duplicate-sets: '우선'이 세 세트에 나와 고를 수 있는 선택지가 줄었다)
+        scoredSets = PickDiverseSets(scoredSets
             .OrderByDescending(s => s.CoherenceScore)
-            .ThenByDescending(s => s.Names.Average(n => n.FinalScore))
-            .Take(10)
-            .ToList();
+            .ThenByDescending(s => s.Names.Average(n => n.FinalScore)), 10);
 
         return new TwinNameResponseDto
         {
             Id = Guid.NewGuid().ToString("N")[..12],
             NameSets = scoredSets
         };
+    }
+
+    /// <summary>한 이름이 결과 세트에 나올 수 있는 최대 횟수.</summary>
+    public const int MaxSetsPerName = 2;
+
+    /// <summary>
+    /// 정렬된 세트에서 앞에서부터 고르되, 이미 <see cref="MaxSetsPerName"/> 번 쓴 이름이 든 세트와 이름 구성이 같은 세트(순서 무관)는 건너뛴다(탐욕 선택).
+    /// 엔진(TwinNameEngine.DistinctSets)이 같은 세트를 이미 하나로 줄이지만, 서비스 단에서도 한 번 더 막는다.
+    /// </summary>
+    public static List<TwinNameSetDto> PickDiverseSets(IEnumerable<TwinNameSetDto> ordered, int count)
+    {
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var picked = new List<TwinNameSetDto>();
+        foreach (var set in ordered)
+        {
+            if (picked.Count >= count) break;
+            var names = set.Names.Select(n => n.Name).ToList();
+            var key = string.Join("|", names.OrderBy(n => n, StringComparer.Ordinal));
+            if (!seenKeys.Add(key)) continue;
+            if (names.Any(n => used.GetValueOrDefault(n) >= MaxSetsPerName)) continue;
+            foreach (var n in names) used[n] = used.GetValueOrDefault(n) + 1;
+            picked.Add(set);
+        }
+        return picked;
     }
 }

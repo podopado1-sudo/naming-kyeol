@@ -233,6 +233,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         // 유행 이름이 섞여 들어와도 출력 단계에서 일관되게 차단)
         candidates = candidates
             .Where(c => !ContainsForbiddenWord(c.FullName))
+            .Where(c => !NamingPrinciples.StartsWithChildSurname(lastName, c.Name)) // 공용 거르기 — 성과 같은 첫 글자(실명 풀의 이 + 이준, 2026-11-27 BE-4)
             .Where(c => !NamingPrinciples.IsTrendyName(c.Name))
             .Where(c => !ForbiddenWordData.IsNegativeHomophoneName(c.Name))
             // 이름다움 게이트:

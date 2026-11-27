@@ -1,0 +1,638 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using NameForm.Api.Controllers;
+using NameForm.Application.DTOs;
+using NameForm.Application.Engines;
+using NameForm.Application.Engines.Data;
+using NameForm.Application.Engines.Utils;
+using NameForm.Application.Services;
+using NameForm.Domain.Models;
+using NameForm.Infrastructure.Repositories;
+
+namespace NameForm.Tests;
+
+/// <summary>
+/// 생성 엔진 1단계 — 풀 거르기(2026-11-27 BE-4 + 필수 글자 품질 + 쌍둥이 성별 + '담고 싶은 의미' 결정 A).
+/// 버그 key: name-starts-with-surname · twin-engine-filters-missing · required-char-any-cap · required-char-hanja-reading · twin-duplicate-sets ·
+/// surname-forbidden-word-blocks-all · required-char-everyday-word-gaps · search-meaning-keyword-ignored.
+/// 기대값은 엔진 판정 함수를 다시 쓰지 않고 손 사례·출생 통계 원자료(NameGenderData)·사전 원문으로 따로 센다. 표본은 지어낸 값(김·이·허·남궁, 2025-03-02).
+/// </summary>
+public class GenerationPoolGateTests
+{
+    private static readonly DateTime Birth = new(2025, 3, 2);
+    private readonly SajuCalculationService _saju = new();
+    private readonly YongshinCalculationService _yongshin = new();
+
+    public GenerationPoolGateTests()
+    {
+        HanjaData.LoadExternalData();
+        NameGenderData.LoadExternalData();
+    }
+
+    /// <summary>출생 통계 원자료로 센 '반대 성별 비율' — 이름 전체 20명 이상이면 그 비율, 아니면 끝 음절 300명 이상 비율, 둘 다 없으면 null.</summary>
+    private static double? OppositeLean(string name, string gender)
+    {
+        double? female = NameGenderData.NameCounts(name) is { } n
+            ? (double)n.f / (n.m + n.f)
+            : NameGenderData.FemaleRatioForLastSyllable(name[1..]);
+        if (female == null) return null;
+        return gender == "female" ? 1 - female.Value : female.Value;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 공용 거르기 (NamingPrinciples)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("이", "이준", true)]
+    [InlineData("윤", "윤호", true)]
+    [InlineData("남궁", "궁서", true)]   // 복성 — 두 음절 모두
+    [InlineData("남궁", "남윤", true)]
+    [InlineData("제갈", "제윤", true)]
+    [InlineData("김", "이준", false)]
+    [InlineData("이", "리윤", false)]   // 두음 꼴 메아리는 거르지 않는다(부모 기반이 뒤로만 보낸다)
+    [InlineData("", "이준", false)]
+    public void StartsWithChildSurname_HandCases(string lastName, string name, bool expected)
+        => Assert.Equal(expected, NamingPrinciples.StartsWithChildSurname(lastName, name));
+
+    [Theory]
+    // 성과 같은 첫 글자(name-starts-with-surname)
+    [InlineData("이", "이준", "child-surname")]
+    [InlineData("윤", "윤지", "child-surname")]
+    [InlineData("남궁", "궁서", "child-surname")]
+    // 두음 위반 첫 음절 — 자모 규칙(옛 DueumMap 에 없던 린·녀 포함)
+    [InlineData("김", "룡효", "dueum")]
+    [InlineData("김", "린아", "dueum")]
+    [InlineData("김", "녀진", "dueum")]
+    // 생성 전용 낱말 — 날씨·아이 지칭·부정·생활어(twin-engine-filters-missing · required-char-everyday-word-gaps)
+    [InlineData("김", "우천", "word-name")]
+    [InlineData("김", "선포", "word-name")]
+    [InlineData("김", "남아", "word-name")]
+    [InlineData("김", "유아", "word-name")]
+    [InlineData("김", "탁아", "word-name")]
+    [InlineData("김", "탕아", "word-name")]
+    [InlineData("김", "야하", "word-name")]
+    [InlineData("김", "용서", "word-name")]
+    [InlineData("김", "내용", "word-name")]
+    [InlineData("김", "내연", "word-name")]
+    [InlineData("김", "윤락", "word-name")]
+    [InlineData("김", "보지", "word-name")]
+    [InlineData("김", "형수", "word-name")]   // 필수 글자 엔진에서 옮긴 친족어
+    // 끝 음절 '자' — 옛 세대 꼴(쌍둥이 '윤자')
+    [InlineData("황보", "윤자", "old-generation")]
+    // 성과 이름 경계의 금칙어는 잡고, 성 글자 안의 한 글자 금칙어(피·화·독)는 잡지 않는다(surname-forbidden-word-blocks-all)
+    [InlineData("천", "민수", "forbidden")]   // 천민
+    [InlineData("피", "눈송", "forbidden")]   // 피눈
+    [InlineData("피", "하늘", null)]
+    [InlineData("화", "준서", null)]
+    [InlineData("독고", "서윤", null)]
+    // 실명 10명 이상인 낱말 꼴 이름은 남긴다(원서 213·서한 692)
+    [InlineData("이", "원서", null)]
+    [InlineData("이", "서한", null)]
+    [InlineData("김", "서윤", null)]
+    public void CommonRejectReason_HandCases(string lastName, string name, string? expected)
+        => Assert.Equal(expected, NamingPrinciples.CommonRejectReason(lastName, name));
+
+    [Fact]
+    public void CommonRejectReason_FixedSyllable_SkipsItsDueumButStillChecksDueumSpelling()
+    {
+        // 필수 글자 '련'을 첫 자리에 고르면 두음은 건너뛰지만, 두음 적용형 '연민'이 낱말이라 거른다(옛 IsExcludedName 과 같은 규칙)
+        Assert.Equal("word-name", NamingPrinciples.CommonRejectReason("김", "련민", fixedIndex: 0));
+        Assert.Null(NamingPrinciples.CommonRejectReason("김", "리아", fixedIndex: 0));
+        // 필수 글자 '자'를 끝 자리에 고르면 '-자' 검사를 건너뛴다
+        Assert.Null(NamingPrinciples.CommonRejectReason("최", "영자", fixedIndex: 1));
+        Assert.Equal("old-generation", NamingPrinciples.CommonRejectReason("최", "영자"));
+    }
+
+    [Theory]
+    // 인계 §3 2번의 필수 글자 결과 + 쌍둥이 표본 — 짝 음절이 그 자리에 출생신고 300건 미만
+    [InlineData("서팽", true)]
+    [InlineData("서박", true)]
+    [InlineData("준패", true)]
+    [InlineData("준묘", true)]
+    [InlineData("현농", true)]
+    [InlineData("현뇌", true)]
+    [InlineData("야하", true)]
+    [InlineData("탕하", true)]
+    [InlineData("탁아", true)]
+    [InlineData("윤치", true)]
+    [InlineData("윤취", true)]
+    [InlineData("농우", true)]
+    // 실명(출생 20명 이상)은 짝 음절과 무관하게 통과 — 손 음절 표에 없는 철·혜도 실명이면 이름이다
+    [InlineData("호철", false)]
+    [InlineData("윤철", false)]
+    [InlineData("서혜", false)]
+    [InlineData("서윤", false)]
+    [InlineData("지호", false)]
+    public void HasAwkwardSyllable_HandCases(string name, bool expected)
+    {
+        Assert.True(NameGenderData.HasData, "data/name-gender-stats.json 이 있어야 한다");
+        Assert.Equal(expected, NamingPrinciples.HasAwkwardSyllable(name));
+    }
+
+    [Fact]
+    public void HasAwkwardSyllable_FixedSyllable_IsNotJudged()
+    {
+        // '내'는 첫 자리 출생 218건(< 300) — 사용자가 고른 글자(항렬자 來 의 두음 꼴)면 보지 않고 짝 음절 '윤'만 본다
+        Assert.Null(NameGenderData.FemaleRatioForFirstSyllable("내", NamingPrinciples.NameLikeSyllableMinBirths));
+        Assert.True(NamingPrinciples.HasAwkwardSyllable("내윤"));
+        Assert.False(NamingPrinciples.HasAwkwardSyllable("내윤", fixedIndex: 0));
+    }
+
+    [Fact]
+    public void CompletedNameRejectReason_OppositeGender_UsesNameStats()
+    {
+        // 윤철 남 219·여 0 — 여아 요청에서 거르고, 남아·무관에서는 남긴다
+        Assert.Equal("opposite-gender", NamingPrinciples.CompletedNameRejectReason("황보", "윤철", "female"));
+        Assert.Null(NamingPrinciples.CompletedNameRejectReason("황보", "윤철", "male"));
+        Assert.Null(NamingPrinciples.CompletedNameRejectReason("황보", "윤철", "none"));
+    }
+
+    [Fact]
+    public void ForbiddenAcrossSurname_OnlyCountsWordsCrossingTheBoundary()
+    {
+        Assert.True(ForbiddenWordData.ForbiddenAcrossSurname("천", "민수"));  // 천민
+        Assert.True(ForbiddenWordData.ForbiddenAcrossSurname("화", "병준"));  // 화병
+        Assert.False(ForbiddenWordData.ForbiddenAcrossSurname("피", "하늘")); // 성 글자 '피'만
+        Assert.False(ForbiddenWordData.ForbiddenAcrossSurname("독고", "윤"));  // '독'은 성 안
+        Assert.False(ForbiddenWordData.ForbiddenAcrossSurname("", "민수"));
+        // 옛 검사(성 + 이름 전체)는 이 셋을 모두 막았다 — 전제 확인
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("피하늘"));
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("독고윤"));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 기본 풀 (NamePoolEngine)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("이")]
+    [InlineData("윤")]
+    [InlineData("김")]
+    [InlineData("남궁")]
+    public async Task NamePool_PassesCommonGate(string lastName)
+    {
+        var names = await new NamePoolEngine(_saju).GenerateCandidatesAsync(lastName, Birth, "none", "neutral");
+        Assert.NotEmpty(names);
+        foreach (var n in names)
+        {
+            Assert.False(lastName.Contains(n[0]), $"{lastName}{n}: 성과 같은 첫 글자");
+            Assert.False(NamingPrinciples.ViolatesInitialDueum(n[0]), $"{n}: 두음 위반");
+            Assert.False(ForbiddenWordData.IsGeneratedWordName(n), $"{n}: 생성 전용 낱말");
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 쌍둥이 (TwinNameEngine · TwinNameService)
+    // ═══════════════════════════════════════════════════════════════
+
+    private TwinNameService TwinService() => new(new TwinNameEngine(_saju),
+        new ScoringService(new AestheticEngine(), new HarmonyEngine(_saju, _yongshin), new RarityScoringEngine()),
+        new ExplanationEngine(), NullLogger<TwinNameService>.Instance);
+
+    [Theory]
+    [InlineData("김", "none", "neutral", 2)]
+    [InlineData("황보", "female", "strong", 3)] // 11/27 런타임 검증 — 여아 세트가 윤철·호철·우철·강태·윤자였다
+    [InlineData("윤", "none", "neutral", 2)]
+    [InlineData("이", "female", "soft", 2)]
+    [InlineData("피", "none", "neutral", 2)]     // 옛 결과 0세트(성 + 이름 전체 금칙어)
+    [InlineData("독고", "male", "neutral", 2)]
+    public async Task Twin_Sets_PassSameGateAsOtherPaths(string lastName, string gender, string tone, int childCount)
+    {
+        var r = await TwinService().GenerateTwinNamesAsync(new TwinNameRequestDto
+        {
+            LastName = lastName, BirthDate = "2025-03-02", Gender = gender, Tone = tone, ChildCount = childCount,
+        });
+        Assert.NotEmpty(r.NameSets);
+        var keys = new HashSet<string>();
+        var uses = new Dictionary<string, int>();
+        foreach (var set in r.NameSets)
+        {
+            var names = set.Names.Select(n => n.Name).ToList();
+            Assert.Equal(childCount, names.Count);
+            Assert.True(keys.Add(string.Join("|", names.OrderBy(n => n, StringComparer.Ordinal))), $"같은 세트 두 번: {string.Join("/", names)}");
+            foreach (var n in names)
+            {
+                uses[n] = uses.GetValueOrDefault(n) + 1;
+                Assert.False(lastName.Contains(n[0]), $"{lastName}{n}: 성과 같은 첫 글자");
+                Assert.False(NamingPrinciples.ViolatesInitialDueum(n[0]), $"{n}: 두음 위반");
+                Assert.DoesNotContain(n, new[] { "우천", "선포", "윤치", "윤취", "윤자", "농우", "근린", "룡효" });
+                Assert.NotEqual('자', n[1]);
+                if (gender != "none" && OppositeLean(n, gender) is { } lean)
+                    Assert.True(lean < 0.70, $"{n}: {gender} 요청에 반대 성별 {lean:P0}");
+            }
+        }
+        Assert.All(uses, kv => Assert.True(kv.Value <= TwinNameService.MaxSetsPerName, $"{kv.Key}: {kv.Value}세트"));
+    }
+
+    [Fact]
+    public void Twin_DistinctSets_KeepsHigherCoherenceThenThemeOrder()
+    {
+        var sets = new List<TwinNameSet>
+        {
+            new() { Theme = "공유톤", Names = new() { "윤지", "윤서" }, CoherenceScore = 79 },
+            new() { Theme = "공유글자", Names = new() { "윤서", "윤지" }, CoherenceScore = 79 }, // 같은 세트 — 같은 점수면 공유글자
+            new() { Theme = "공유의미", Names = new() { "하린", "하윤" }, CoherenceScore = 70 },
+            new() { Theme = "공유글자", Names = new() { "하윤", "하린" }, CoherenceScore = 75 }, // 같은 세트 — 점수 높은 쪽
+        };
+        var distinct = TwinNameEngine.DistinctSets(sets);
+        Assert.Equal(2, distinct.Count);
+        Assert.Equal(("공유글자", 79), (distinct[0].Theme, distinct[0].CoherenceScore));
+        Assert.Equal(("공유글자", 75), (distinct[1].Theme, distinct[1].CoherenceScore));
+    }
+
+    [Fact]
+    public void TwinService_PickDiverseSets_UsesEachNameAtMostTwice()
+    {
+        TwinNameSetDto Set(params string[] names) => new()
+        {
+            Names = names.Select(n => new TwinCandidateDto { Name = n }).ToList(),
+        };
+        var ordered = new[]
+        {
+            Set("우선", "유선"), Set("우선", "우정"), Set("우선", "우주"), // 셋째는 '우선' 세 번째 — 건너뜀
+            Set("유선", "우선"),                                         // 첫째와 같은 세트 — 건너뜀
+            Set("윤호", "원호"), Set("윤하", "원하"),
+        };
+        var picked = TwinNameService.PickDiverseSets(ordered, 10);
+        Assert.Equal(new[] { "우선/유선", "우선/우정", "윤호/원호", "윤하/원하" },
+            picked.Select(s => string.Join("/", s.Names.Select(n => n.Name))).ToArray());
+        Assert.Equal(2, TwinNameService.PickDiverseSets(ordered, 2).Count);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 순우리말·3글자·창의
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("피")]
+    [InlineData("화")]
+    [InlineData("독고")]
+    public async Task PureKorean_SurnameWithOneSyllableForbiddenWord_StillReturnsNames(string lastName)
+    {
+        // 옛 검사(성 + 이름 전체 금칙어)는 '피'·'화'·'독'이 성 안에 있어 0개였다
+        var cands = await new PureKoreanNameEngine().GenerateCandidatesAsync(lastName, "none", "neutral", 10);
+        Assert.Equal(10, cands.Count);
+        Assert.All(cands, c => Assert.False(ForbiddenWordData.ContainsForbiddenWord(c.Name), c.Name));
+    }
+
+    [Fact]
+    public async Task PureKorean_NameStartingWithSurname_IsDropped()
+    {
+        var kim = await new PureKoreanNameEngine().GenerateCandidatesAsync("김", "none", "neutral", 50);
+        var lee = await new PureKoreanNameEngine().GenerateCandidatesAsync("이", "none", "neutral", 50);
+        Assert.Contains(kim, c => c.Name == "이슬");       // 전제: 김 씨에는 나오는 이름
+        Assert.DoesNotContain(lee, c => c.Name[0] == '이'); // 이 + 이슬 = '이이슬'
+    }
+
+    [Fact]
+    public async Task ThreeSyllable_Dokgo_NotBlockedByJointInsideSurname()
+    {
+        // 옛 음운 하드필터는 성 + 이름 전체라 '독고' 안의 ㄱ+ㄱ 에서 걸려 0개였다
+        var cands = await new ThreeSyllableEngine().GenerateCandidatesAsync("독고", "none", "neutral", "hanja", 10);
+        Assert.NotEmpty(cands);
+    }
+
+    [Fact]
+    public async Task ThreeSyllable_NameStartingWithSurname_IsDropped()
+    {
+        var kim = await new ThreeSyllableEngine().GenerateCandidatesAsync("김", "none", "neutral", "hanja", 50);
+        var lee = await new ThreeSyllableEngine().GenerateCandidatesAsync("이", "none", "neutral", "hanja", 50);
+        Assert.Contains(kim, c => c.Name[0] == '이');      // 전제: 이서연 같은 큐레이션이 있다
+        Assert.DoesNotContain(lee, c => c.Name[0] == '이');
+    }
+
+    [Fact]
+    public async Task Creative_NameStartingWithSurname_IsDropped()
+    {
+        foreach (var ln in new[] { "이", "윤", "서" })
+        {
+            var cands = await new CreativeNamingEngine().GenerateCandidatesAsync(ln, "none", "neutral", 50);
+            Assert.DoesNotContain(cands, c => ln.Contains(c.Name[0]));
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 필수 글자 (RequiredCharEngine)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task RequiredChar_AnyMode_KeepsBothPositions_NoFiveCap()
+    {
+        // 옛 캡은 any 모드에서 끝 자리를 5개로 잘랐다(50개 중 45개가 '서X')
+        var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync("김", "서", "any", Birth, "none", "neutral");
+        int first = cands.Count(c => c.Position == "first"), last = cands.Count(c => c.Position == "last");
+        Assert.True(last >= 6, $"끝 자리 {last}개");
+        Assert.True(first >= 6, $"첫 자리 {first}개");
+        Assert.True(first <= 35 && last <= 35, $"한 자리 상한 35: {first}/{last}");
+        Assert.True(cands.Count <= 50);
+    }
+
+    [Theory]
+    [InlineData("김", "서")]
+    [InlineData("김", "준")]
+    [InlineData("허", "봄")]
+    public async Task RequiredChar_ReportedLowQualityNames_AreGone(string lastName, string ch)
+    {
+        var reported = new[] { "서팽", "서박", "서패", "서묘", "준패", "준묘", "준박", "준팽", "봄패", "봄묘", "봄취" };
+        var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync(lastName, ch, "any", Birth, "none", "neutral");
+        Assert.NotEmpty(cands);
+        Assert.DoesNotContain(cands, c => reported.Contains(c.Name));
+        Assert.All(cands, c => Assert.Null(NamingPrinciples.CompletedNameRejectReason(
+            lastName, c.Name, "none", fixedIndex: c.Position == "first" ? 0 : 1)));
+    }
+
+    [Fact]
+    public async Task RequiredChar_SameAsSurname_AnyDropsFirstPosition_FirstModeKeepsUserChoice()
+    {
+        var engine = new RequiredCharEngine(_saju);
+        var any = await engine.GenerateCandidatesAsync("이", "이", "any", Birth, "none", "neutral");
+        Assert.NotEmpty(any);
+        Assert.All(any, c => Assert.Equal("last", c.Position)); // '이이X' 없음
+        var first = await engine.GenerateCandidatesAsync("이", "이", "first", Birth, "none", "neutral");
+        Assert.NotEmpty(first);                                   // 사용자가 첫 자리로 고른 것 — 남긴다
+        Assert.All(first, c => Assert.StartsWith("이", c.Name));
+    }
+
+    [Fact]
+    public async Task RequiredChar_VulgarWord_NeverGenerated()
+    {
+        var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync("남궁", "지", "last", new DateTime(2022, 1, 10), "female", "soft");
+        Assert.DoesNotContain(cands, c => c.Name == "보지");
+    }
+
+    [Theory]
+    [InlineData("烈", "렬", "열")]
+    [InlineData("來", "래", "내")]
+    [InlineData("樂", "락", "낙")]
+    [InlineData("律", "률", "율")]
+    [InlineData("民", "민", "민")]
+    [InlineData("俊", "준", "준")]
+    public void RequiredChar_ReadingFormsOf_BaseAndLead(string hanja, string expectedBase, string expectedLead)
+    {
+        var forms = RequiredCharEngine.ReadingFormsOf(HanjaData.FindByCharacter(hanja)!);
+        Assert.Equal(expectedBase, forms.Base);
+        Assert.Equal(expectedLead, forms.Lead);
+    }
+
+    [Theory]
+    [InlineData("렬", '하', "열")] // 모음 뒤 — 한글 맞춤법 제11항 붙임 1(나열·비율)
+    [InlineData("렬", '준', "열")] // ㄴ 받침 뒤 — 준열 291명 · 준렬 28명
+    [InlineData("렬", '영', "렬")] // 그 밖의 받침 뒤 — 본음
+    [InlineData("렬", '석', "렬")]
+    [InlineData("률", '서', "율")] // 서율 13,784명 · 서률 29명
+    [InlineData("률", '국', "률")]
+    [InlineData("래", '윤', "래")] // 렬·률 밖은 늘 본음 — 윤래(옛 '윤내')
+    [InlineData("락", '희', "락")]
+    public void RequiredChar_TailAfter_HandCases(string baseReading, char previous, string expected)
+        => Assert.Equal(expected, new RequiredCharEngine.RequiredHanjaForms("-", baseReading, new HashSet<string>()).TailAfter(previous));
+
+    [Theory]
+    [InlineData("烈")]
+    [InlineData("來")]
+    [InlineData("樂")]
+    public async Task RequiredChar_HanjaMode_SpellsReadingByPosition(string hanja)
+    {
+        var h = HanjaData.FindByCharacter(hanja)!;
+        var forms = RequiredCharEngine.ReadingFormsOf(h);
+        foreach (var ln in new[] { "김", "이", "허" })
+        {
+            var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync(ln, "", "any", Birth, "none", "neutral", requiredHanja: hanja);
+            Assert.NotEmpty(cands);
+            foreach (var c in cands)
+            {
+                Assert.Equal(hanja, c.FixedHanja);
+                if (c.Position == "first")
+                {
+                    Assert.Equal(forms.Lead[0], c.Name[0]);
+                    Assert.False(NamingPrinciples.ViolatesInitialDueum(c.Name[0]), $"{c.Name}: 첫 자리 두음");
+                }
+                else
+                {
+                    Assert.Equal(forms.TailAfter(c.Name[0])[0], c.Name[1]);
+                }
+                // 고른 음절은 그 한자의 독음(/evaluate 한자 칸과 같은 판정)
+                Assert.True(HanjaInput.ReadsAs(h, c.Name[c.Position == "first" ? 0 : 1]), c.Name);
+                Assert.Equal(c.Name[c.Position == "first" ? 0 : 1].ToString(), c.RequiredChar);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RequiredChar_ReadingMismatch_IsKoreanError()
+    {
+        // /search 의 글자 '준' + 한자 民 — 옛 결과는 '김유준 · 있을 유 + 백성 민'
+        var problem = RequiredCharEngine.RequiredReadingProblem("준", "民");
+        Assert.NotNull(problem);
+        Assert.Contains("民", problem);
+        Assert.Contains("민", problem);
+        Assert.Null(RequiredCharEngine.RequiredReadingProblem("민", "民"));
+        Assert.Null(RequiredCharEngine.RequiredReadingProblem("열", "烈"));
+        Assert.Null(RequiredCharEngine.RequiredReadingProblem("렬", "烈"));
+        Assert.Null(RequiredCharEngine.RequiredReadingProblem("", "民"));
+        Assert.Null(RequiredCharEngine.RequiredReadingProblem("준", null));
+        await Assert.ThrowsAsync<ArgumentException>(() => new RequiredCharEngine(_saju)
+            .GenerateCandidatesAsync("김", "준", "any", Birth, "none", "neutral", requiredHanja: "民"));
+    }
+
+    private static string ErrorOf<T>(ActionResult<T> result)
+    {
+        var bad = Assert.IsType<BadRequestObjectResult>(result.Result);
+        var value = bad.Value!;
+        return (string)value.GetType().GetProperty("error")!.GetValue(value)!;
+    }
+
+    [Fact]
+    public async Task Controllers_RequiredCharReadingMismatch_Return400()
+    {
+        // 검증에서 바로 돌려주는 경로라 엔진·서비스·사용 통계는 쓰이지 않는다(null)
+        var controller = new RecommendationsController(null!, null!, NullLogger<RecommendationsController>.Instance,
+            null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+        var expected = RequiredCharEngine.RequiredReadingProblem("준", "民");
+        Assert.Equal(expected, ErrorOf(await controller.GenerateRequiredCharNames(new RequiredCharRequest
+        {
+            LastName = "김", RequiredChar = "준", RequiredHanja = "民", Position = "any", BirthDate = "2025-03-02",
+        })));
+        Assert.Equal(expected, ErrorOf(await controller.GenerateSmartRecommendations(new SmartRecommendationRequestDto
+        {
+            LastName = "김", BirthDate = "2025-03-02", RequiredChar = "준", RequiredHanja = "民",
+        })));
+    }
+
+    [Theory]
+    [InlineData("ko-KR")]
+    [InlineData("")] // Invariant
+    public async Task RequiredChar_And_KeywordTable_SameUnderCultures(string culture)
+    {
+        var saved = CultureInfo.CurrentCulture;
+        var savedUi = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+            var baseline = (await new RequiredCharEngine(_saju).GenerateCandidatesAsync("김", "", "any", Birth, "Female", "Neutral", requiredHanja: "烈"))
+                .Select(c => c.Name).ToList();
+            var baseTable = MeaningKeywordHanja.Match(new[] { "바다", "지혜" }, "Female", "Neutral").Select(kv => $"{kv.Key}={kv.Value.Hanja.Character}").OrderBy(s => s, StringComparer.Ordinal).ToList();
+
+            var ci = new CultureInfo(culture);
+            CultureInfo.CurrentCulture = ci;
+            CultureInfo.CurrentUICulture = ci;
+            var names = (await new RequiredCharEngine(_saju).GenerateCandidatesAsync("김", "", "any", Birth, "Female", "Neutral", requiredHanja: "烈"))
+                .Select(c => c.Name).ToList();
+            var table = MeaningKeywordHanja.Match(new[] { "바다", "지혜" }, "Female", "Neutral").Select(kv => $"{kv.Key}={kv.Value.Hanja.Character}").OrderBy(s => s, StringComparer.Ordinal).ToList();
+            Assert.Equal(baseline, names);
+            Assert.Equal(baseTable, table);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = saved;
+            CultureInfo.CurrentUICulture = savedUi;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // '담고 싶은 의미' 키워드 (결정 A — search-meaning-keyword-ignored)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("바다", "해", "海", "바다")]
+    [InlineData("지혜", "지", "智", "슬기")]
+    [InlineData("지혜", "혜", "慧", "슬기")]
+    [InlineData("하늘", "천", "天", "하늘")]
+    [InlineData("맑음", "청", "淸", "맑을")]
+    [InlineData("용기", "용", "勇", "날랠")]
+    public void KeywordTable_HandCases(string keyword, string syllable, string hanja, string glossWord)
+    {
+        var table = MeaningKeywordHanja.Match(new[] { keyword }, "none", "neutral");
+        Assert.True(table.TryGetValue(syllable, out var m), $"{keyword}: '{syllable}' 없음");
+        Assert.Equal(hanja, m!.Hanja.Character);
+        Assert.Contains(glossWord, m.Gloss);
+    }
+
+    [Theory]
+    [InlineData("바다", "바다")]
+    [InlineData("지혜", "슬기")]
+    [InlineData("하늘", "하늘")]
+    [InlineData("사랑", "사랑")]
+    public void KeywordTable_GlossShownOnCard_CarriesTheMeaning(string keyword, string word)
+    {
+        // 카드 뜻 줄(그 음절로 읽는 훈 — GlossForReading)에 키워드 뜻 낱말이 있어야 한다. 다른 독음의 훈으로 맞추면
+        // 番 '차례 번'·瑩 '의혹할 형'·旼 '화할 민' 처럼 카드에 엉뚱한 훈이 보였다
+        var table = MeaningKeywordHanja.Match(new[] { keyword }, "none", "neutral");
+        Assert.NotEmpty(table);
+        Assert.All(table.Values, m =>
+        {
+            Assert.Contains(word, m.Gloss);
+            Assert.Equal(m.Gloss, HanjaData.GlossForReading(m.Hanja.Meaning, m.Syllable));
+            Assert.True(HanjaSelector.IsUsableNameHanja(m.Hanja) && !HanjaData.IsWeakGivenNameHanja(m.Hanja.Character), m.Hanja.Character);
+        });
+    }
+
+    [Fact]
+    public void KeywordTable_RespectsGenderFilter()
+    {
+        // 남아 요청에는 Female 글자를 쓰지 않는다(풀과 같은 거르기)
+        var table = MeaningKeywordHanja.Match(new[] { "지혜", "바다", "사랑", "하늘", "맑음" }, "male", "neutral");
+        Assert.DoesNotContain(table.Values, m => m.Hanja.GenderPref == HanjaData.GenderPreference.Female);
+    }
+
+    private RecommendationService NewRecommendationService()
+    {
+        var pool = new NamePoolEngine(_saju);
+        var scoring = new ScoringService(new AestheticEngine(), new HarmonyEngine(_saju, _yongshin), new RarityScoringEngine());
+        return new RecommendationService(new InMemoryRecommendationRepository(), pool, scoring, new RankerEngine(),
+            new ExplanationEngine(), new ParentBasedNamingEngine(pool, new NameReversalEngine(), _saju, _yongshin),
+            new DualNameEngine(_saju, _yongshin), NullLogger<RecommendationService>.Instance);
+    }
+
+    [Theory]
+    [InlineData("이", "바다", "none")]
+    [InlineData("김", "지혜", "none")]
+    [InlineData("이", "지혜", "female")]
+    [InlineData("김", "바다", "female")]
+    public async Task Keyword_ReachesTopTen_CardHanja_And_EvaluateLink(string lastName, string keyword, string gender)
+    {
+        var table = MeaningKeywordHanja.Match(new[] { keyword }, gender, "neutral");
+        var keywordChars = table.Values.Select(m => m.Hanja.Character).ToHashSet();
+
+        var res = await NewRecommendationService().CreateRecommendationAsync(new CreateRecommendationRequestDto
+        {
+            LastName = lastName, BirthDate = "2025-03-02", Gender = gender, Tone = "neutral",
+            PreferredMeanings = new List<string> { keyword },
+        });
+        var top = res.TopCandidates;
+        var keywordCards = top.Where(c => c.Hanja != null && c.Hanja.Any(ch => keywordChars.Contains(ch.ToString()))).ToList();
+        Assert.True(keywordCards.Count >= RankerEngine.KeywordMinInTop,
+            $"{lastName}·{keyword}: 키워드 한자 카드 {keywordCards.Count}개 — {string.Join(" ", top.Select(c => c.Name + c.Hanja))}");
+
+        var evaluate = new RecommendationsController(null!, null!, NullLogger<RecommendationsController>.Instance,
+            null!, null!, null!, null!, null!, null!, null!, null!,
+            new NameEvaluationService(new ScoringService(new AestheticEngine(), new HarmonyEngine(_saju, _yongshin), new RarityScoringEngine()),
+                new ExplanationEngine()),
+            new NullUsageTracker());
+        foreach (var c in keywordCards)
+        {
+            // 카드 한자의 키워드 칸 = 키워드 한자, 근거 줄이 종합 줄 바로 다음, '상세 보기' 링크 한자가 실린다
+            for (int i = 0; i < c.Name.Length; i++)
+                if (table.TryGetValue(c.Name[i].ToString(), out var m)) Assert.Equal(m.Hanja.Character[0], c.Hanja![i]);
+            Assert.StartsWith("종합 ", c.Reasons[0]);
+            Assert.StartsWith($"담고 싶은 의미 ‘{keyword}’", c.Reasons[1]);
+            Assert.NotNull(c.EvaluateHanja);
+
+            // 그 링크로 /evaluate 를 열면 같은 한자·같은 점수(카드 점수 = 상세 점수)
+            var ok = Assert.IsType<OkObjectResult>((await evaluate.EvaluateName(new NameEvaluateRequestDto
+            {
+                Name = c.Name, LastName = lastName, BirthDate = "2025-03-02", Gender = gender, Tone = "neutral", NameHanja = c.EvaluateHanja,
+            })).Result);
+            var body = Assert.IsType<NameEvaluationResultDto>(ok.Value);
+            Assert.Equal(c.FinalScore, body.FinalScore);
+            Assert.Equal(c.AestheticScore, body.AestheticScore);
+            Assert.Equal(c.HarmonyScore, body.HarmonyScore);
+        }
+    }
+
+    [Fact]
+    public async Task Keyword_Absent_NoLinkHanja_NoKeywordReason()
+    {
+        var res = await NewRecommendationService().CreateRecommendationAsync(new CreateRecommendationRequestDto
+        {
+            LastName = "이", BirthDate = "2025-03-02", Gender = "none", Tone = "neutral",
+        });
+        Assert.All(res.TopCandidates, c =>
+        {
+            Assert.Null(c.EvaluateHanja);
+            Assert.DoesNotContain(c.Reasons, r => r.StartsWith("담고 싶은 의미", StringComparison.Ordinal));
+        });
+    }
+
+    private sealed class NullUsageTracker : IUsageTracker
+    {
+        public Task TrackAsync(string eventType, string key) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public void Ranker_ReserveKeywordSlots_PromotesWithinFloor_KeepsScores()
+    {
+        Candidate C(string name, int score, string? hanja = null) => new()
+        {
+            Name = name, FinalScore = score, AestheticScore = score,
+            SyllableHanja = hanja == null ? new List<string?> { null, null } : new List<string?> { hanja, null },
+        };
+        var ranked = Enumerable.Range(0, 10).Select(i => C($"이{i}", 90 - i)).ToList(); // 10위 81
+        ranked.Add(C("해선", 80, "海"));
+        ranked.Add(C("해준", 72, "海"));
+        ranked.Add(C("해진", 70, "海")); // 81 − 10 = 71 아래 — 올리지 않는다
+        var result = RankerEngine.ReserveKeywordSlots(ranked, new HashSet<string> { "海" });
+
+        var top = result.Take(10).ToList();
+        Assert.Contains(top, c => c.Name == "해선");
+        Assert.Contains(top, c => c.Name == "해준");
+        Assert.DoesNotContain(top, c => c.Name == "해진");
+        Assert.Equal(top.OrderByDescending(c => c.FinalScore).Select(c => c.Name), top.Select(c => c.Name)); // 상위 10 안은 점수순
+        Assert.Equal(new[] { 90, 89, 88, 87, 86, 85, 84, 83, 80, 72 }, top.Select(c => c.FinalScore).ToArray()); // 점수는 그대로
+        Assert.Equal(13, result.Count);
+        // 키워드 한자가 든 후보가 없으면 순서 그대로
+        Assert.Equal(ranked.Select(c => c.Name), RankerEngine.ReserveKeywordSlots(ranked, new HashSet<string> { "洋" }).Select(c => c.Name));
+    }
+}

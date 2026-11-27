@@ -59,9 +59,11 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
                 filtered = toneFiltered;
         }
 
-        // 3. 금칙어/부정 발음 체크
+        // 3. 금칙어/부정 발음 체크 — 생성 경로 공용 거르기(NamingPrinciples.SurnameRejectReason, 2026-11-27 BE-4): 이름 안의 금칙어,
+        //    성과 이름 경계에 걸친 금칙어, 성과 같은 첫 글자(이 + 이슬). 옛 검사는 성 + 이름 전체를 한 글자 금칙어로 봐 성 '피'·'화'·'독고'의 결과가 0개였다.
+        //    두음·생활어 검사는 걸지 않는다 — 사전 이름은 사람이 고른 고유어(라온·여름)다.
         filtered = filtered
-            .Where(e => !ContainsForbiddenWord(lastName + e.Name))
+            .Where(e => NamingPrinciples.SurnameRejectReason(lastName, e.Name) == null)
             .ToList();
 
         // 4. 성씨와의 발음 조화 점수 계산 및 정렬
@@ -92,14 +94,6 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         if (requestedGender == "none") return true;
         if (entryGender == "neutral") return true;
         return entryGender == requestedGender;
-    }
-
-    /// <summary>
-    /// 금칙어/부정 발음 포함 여부 검사 (공통 데이터 활용)
-    /// </summary>
-    private static bool ContainsForbiddenWord(string fullName)
-    {
-        return ForbiddenWordData.ContainsForbiddenWord(fullName);
     }
 
     /// <summary>

@@ -19,8 +19,25 @@ public class RankerEngine : IRankerEngine
     private const int HanjaElementBonus  = 8; // 자원오행 일치 보너스
     private const int EumryeongBonus     = 5; // 음령오행 일치 보너스
 
+    /// <summary>'담고 싶은 의미' 키워드 한자가 든 후보가 상위 <see cref="KeywordTopWindow"/> 안에 최소 이만큼(후보가 그만큼 있으면) 오른다.</summary>
+    public const int KeywordMinInTop = 3;
+
+    /// <summary>키워드 자리를 보장하는 상위 창 — 추천 응답이 싣는 상위 10.</summary>
+    public const int KeywordTopWindow = 10;
+
+    /// <summary>
+    /// 올릴 수 있는 키워드 후보의 점수 하한 — 상위 10 의 10위 점수보다 이만큼 넘게 낮으면 올리지 않는다.
+    /// 성과 어울리지 않는 키워드 음절(허 + 해X = '허해' — 미학 29~34)까지 올리면 키워드 때문에 질 낮은 이름이 끼어든다(2026-11-27 덤프: 허 + 바다 해선 48·해진 38, 10위 65).
+    /// </summary>
+    public const int KeywordScoreFloorGap = 10;
+
+    /// <param name="keywordHanja">'담고 싶은 의미' 키워드 한자(MeaningKeywordHanja — 2026-11-27 사용자 결정 A). 카드 배정 한자(SyllableHanja)에 이 글자가 든 후보가
+    /// 상위 10 에 <see cref="KeywordMinInTop"/> 개 미만이면, 11위 아래의 키워드 후보 가운데 점수가 높은 것(10위 − <see cref="KeywordScoreFloorGap"/> 이상만)을
+    /// 상위 10 의 키워드 없는 가장 낮은 후보와 맞바꾼다.
+    /// 점수(FinalScore)는 바꾸지 않는다 — 카드 점수 = 같은 한자로 연 /evaluate 점수(가점 +5/건 안은 그 일치를 깨서 쓰지 않았다).
+    /// 그래서 상위 10 안은 점수순이지만 11위 점수가 10위보다 높을 수 있다(키워드를 반영한 자리 — 카드 이유 둘째 줄이 '담고 싶은 의미 …'로 근거를 적는다).</param>
     public async Task<List<Candidate>> RankCandidatesAsync(
-        List<Candidate> candidates, string? preferredFiveElement = null)
+        List<Candidate> candidates, string? preferredFiveElement = null, IReadOnlyCollection<string>? keywordHanja = null)
     {
         foreach (var candidate in candidates)
         {
@@ -51,7 +68,38 @@ public class RankerEngine : IRankerEngine
             .ThenByDescending(c => c.AestheticScore)
             .ToList();
 
+        if (keywordHanja is { Count: > 0 })
+            ranked = ReserveKeywordSlots(ranked, keywordHanja);
+
         return await Task.FromResult(ranked);
+    }
+
+    /// <summary>카드 배정 한자(SyllableHanja)에 키워드 한자가 있는 후보인가.</summary>
+    public static bool HasKeywordHanja(Candidate c, IReadOnlyCollection<string> keywordHanja)
+        => c.SyllableHanja != null && c.SyllableHanja.Any(ch => ch != null && keywordHanja.Contains(ch));
+
+    /// <summary>점수순 목록에서 상위 10 의 키워드 후보 자리를 <see cref="KeywordMinInTop"/> 개까지 채운다(점수는 그대로, 상위 10 과 나머지는 각각 점수순).
+    /// 10위 점수 − <see cref="KeywordScoreFloorGap"/> 보다 낮은 키워드 후보는 올리지 않는다(적으면 적게).</summary>
+    public static List<Candidate> ReserveKeywordSlots(List<Candidate> ranked, IReadOnlyCollection<string> keywordHanja)
+    {
+        var top = ranked.Take(KeywordTopWindow).ToList();
+        var rest = ranked.Skip(KeywordTopWindow).ToList();
+        int need = KeywordMinInTop - top.Count(c => HasKeywordHanja(c, keywordHanja));
+        if (need <= 0 || top.Count == 0) return ranked;
+
+        int floor = top[^1].FinalScore - KeywordScoreFloorGap;
+        var promote = rest.Where(c => HasKeywordHanja(c, keywordHanja) && c.FinalScore >= floor).Take(need).ToList();
+        if (promote.Count == 0) return ranked;
+        // 상위 10 의 키워드 없는 후보 중 가장 낮은 것부터 내린다(10개가 안 되면 내리지 않고 더한다)
+        int room = Math.Max(0, KeywordTopWindow - top.Count);
+        var demote = top.Where(c => !HasKeywordHanja(c, keywordHanja)).Reverse()
+            .Take(Math.Max(0, promote.Count - room)).ToList();
+
+        var newTop = top.Except(demote).Concat(promote)
+            .OrderByDescending(c => c.FinalScore).ThenByDescending(c => c.AestheticScore).ToList();
+        var newRest = rest.Except(promote).Concat(demote)
+            .OrderByDescending(c => c.FinalScore).ThenByDescending(c => c.AestheticScore).ToList();
+        return newTop.Concat(newRest).ToList();
     }
 
     /// <summary>

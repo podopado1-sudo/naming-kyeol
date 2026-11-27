@@ -130,19 +130,39 @@ public class RecommendationService : IRecommendationService
         _logger.LogDebug("후보 생성 완료: 기본={BaseCount}, 부모기반={ParentCount}, 합계={TotalCount}",
             nameCandidates.Count, parentBasedCandidates.Count, allCandidates.Count);
 
+        // '담고 싶은 의미' 키워드 한자(2026-11-27 사용자 결정 A): 키워드 뜻이 맞은 음절 → 그 한자. 기본 풀 후보에서 그 음절은 이 한자로 채점한다
+        // (ScoringService 의 HanjaPicks — /evaluate 에서 그 한자를 고른 것과 같은 경로라 카드 점수 = '상세 보기'의 점수). 부모 기반·이중 이름 후보는
+        // 엔진이 고른 한자 그대로(이중 이름의 HanjaMeaning 이 카드 한자의 뜻이어야 한다).
+        var keywordTable = MeaningKeywordHanja.Match(request.PreferredMeanings,
+            ScoringService.NormalizeGender(request.Gender), ScoringService.NormalizeTone(request.Tone));
+        var poolNames = new HashSet<string>(nameCandidates, StringComparer.Ordinal);
+        var evaluateHanjaByName = new Dictionary<string, string>(StringComparer.Ordinal);
+
         // 3. 각 후보에 대해 점수 계산
         var scoredCandidates = new List<Candidate>();
-        
+
         foreach (var name in allCandidates)
         {
+            var keywordPicks = poolNames.Contains(name) && !parentBasedCandidateInfo.ContainsKey(name) && !dualNameInfo.ContainsKey(name)
+                ? MeaningKeywordHanja.PicksFor(name, keywordTable)
+                : null;
+
             // 단일 진실의 원천: ScoringService — 어떤 페이지든 동일한 결과 보장
             var score = await _scoringService.EvaluateAsync(
-                name, request.LastName, birthDate, gender, tone, birthTime);
+                name, request.LastName, birthDate, gender, tone, birthTime, keywordPicks);
 
             // 점수가 쓴 배정 한자(조화의 용신 배정 = 미학 성별 판정에 넘긴 목록)를 이유·카드 표시와 랭킹 자원오행 보너스에 그대로 사용 — 점수=표시 일관.
             var selectedHanja = score.AssignedHanja;
             var reasons = await _explanationEngine.GenerateReasonsAsync(
                 name, score.AestheticScore, score.HarmonyScore, selectedHanja, request.LastName);
+            if (keywordPicks != null)
+            {
+                // 근거 줄을 종합 줄 바로 다음에 — 랭커가 키워드 후보를 상위 10 에 올린 이유(점수순 밖 자리일 수 있다)
+                if (MeaningKeywordHanja.ReasonLine(name, keywordTable) is { } keywordReason)
+                    reasons.Insert(Math.Min(1, reasons.Count), keywordReason);
+                // '상세 보기'·저장이 /evaluate 에 실을 한자(칸마다 키워드 한자 / '*' 자동) — 카드와 같은 한자로 채점되게
+                evaluateHanjaByName[name] = keywordPicks.NameText;
+            }
 
             // 카드 표시용 한자 + 뜻 한 줄 (배정된 그 한자에서 생성 → 상세와 일관)
             var hanjaChars = string.Concat(selectedHanja.Where(h => h != null).Select(h => h!.Character));
@@ -179,7 +199,8 @@ public class RecommendationService : IRecommendationService
         // 4. 랭킹 및 최종 점수 계산
         _logger.LogDebug("점수 계산 완료, 랭킹 시작: 후보수={CandidateCount}", scoredCandidates.Count);
         var rankedCandidates = await _rankerEngine.RankCandidatesAsync(
-            scoredCandidates, request.PreferredFiveElement);
+            scoredCandidates, request.PreferredFiveElement,
+            keywordTable.Count > 0 ? keywordTable.Values.Select(m => m.Hanja.Character).ToHashSet(StringComparer.Ordinal) : null);
         var topCandidates = rankedCandidates.Take(10).ToList();
 
         // 5. Recommendation 생성 및 저장
@@ -227,7 +248,8 @@ public class RecommendationService : IRecommendationService
                 EnglishEquivalent = c.EnglishEquivalent,
                 HanjaMeaning = c.HanjaMeaning,
                 Hanja = c.Hanja,
-                MeaningText = c.MeaningText
+                MeaningText = c.MeaningText,
+                EvaluateHanja = evaluateHanjaByName.GetValueOrDefault(c.Name)
             }).ToList()
         };
     }

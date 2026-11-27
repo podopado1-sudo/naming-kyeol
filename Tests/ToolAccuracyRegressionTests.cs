@@ -379,19 +379,48 @@ public class ToolAccuracyRegressionTests
     }
 
     [Theory]
-    [InlineData("김", "2021-05-05", "female", "neutral")] // 하한이 실제로 81위 아래를 자르는 조건(동점 없음)
-    [InlineData("이", "2020-10-10", "Male", "Neutral")]
-    [InlineData("남궁", "2022-01-10", "Female", "Soft")]
+    [InlineData("김", "2021-05-05", "none", "neutral")] // 하한이 실제로 81위 아래를 자르는 조건(동점 없음)
+    [InlineData("이", "2020-10-10", "none", "Neutral")]
+    [InlineData("남궁", "2022-01-10", "none", "Soft")]
     public async Task RequiredChar_LastPosition_StillReturnsEnoughCandidates(
         string lastName, string date, string gender, string tone)
     {
-        // 위치=끝은 이 풀만 쓴다 — 하한·생활어 보강 뒤에도 한 화면(40개 이상)은 남아야 한다 (자는 실측 44)
+        // 위치=끝은 이 풀만 쓴다 — 하한·생활어 보강 뒤에도 한 화면은 남아야 한다.
+        // 2026-11-27 완성 이름 품질 검사(어색한 짝 음절·생성 전용 낱말 — 철도·태도·제도·국수 …)를 더한 뒤 기준을 40 → 30 으로 낮췄다:
+        // '개수를 채우려 하위 이름을 넣지 않는다'(조율 결정). 실측(성별 무관) 최소는 이·도 35, 나머지 43~50.
+        // 성별을 고른 요청은 이름 단위 성별 검사로 더 줄어든다(여아·도 1·준 1, 남아·자 0) — 아래 RequiredChar_LastPosition_GenderedRequest_DropsOppositeGenderNames
         var engine = new RequiredCharEngine(_saju);
         foreach (var ch in new[] { "수", "자", "도", "민", "서", "린", "준", "지" })
         {
             var cands = await engine.GenerateCandidatesAsync(lastName, ch, "last", DateTime.Parse(date), gender, tone);
-            Assert.True(cands.Count >= 40, $"{lastName}·{ch}·끝: {cands.Count}개");
+            Assert.True(cands.Count >= 30, $"{lastName}·{ch}·끝: {cands.Count}개");
             Assert.All(cands, c => Assert.Equal("last", c.Position));
+        }
+    }
+
+    [Theory]
+    [InlineData("김", "2021-05-05", "female", "neutral")]
+    [InlineData("이", "2020-10-10", "Male", "Neutral")]
+    [InlineData("남궁", "2022-01-10", "Female", "Soft")]
+    public async Task RequiredChar_LastPosition_GenderedRequest_DropsOppositeGenderNames(
+        string lastName, string date, string gender, string tone)
+    {
+        // 성별을 고르면 요청 성별과 반대로 뚜렷이 기우는 이름(standard 탭 GenderNote 와 같은 판정 — 출생 통계 70% 이상)을 내지 않는다.
+        // 기대값은 엔진 판정 함수가 아니라 출생 통계 원자료로 따로 센다: 이름 전체 20명 이상이면 그 비율, 아니면 끝 음절 300명 이상 비율.
+        var engine = new RequiredCharEngine(_saju);
+        bool female = gender.Equals("female", StringComparison.OrdinalIgnoreCase);
+        foreach (var ch in new[] { "수", "자", "도", "민", "서", "린", "준", "지" })
+        {
+            var cands = await engine.GenerateCandidatesAsync(lastName, ch, "last", DateTime.Parse(date), gender, tone);
+            foreach (var c in cands)
+            {
+                double? femaleRatio = NameGenderData.NameCounts(c.Name) is { } n
+                    ? (double)n.f / (n.m + n.f)
+                    : NameGenderData.FemaleRatioForLastSyllable(c.Name[1..]);
+                if (femaleRatio == null) continue;
+                double opposite = female ? 1 - femaleRatio.Value : femaleRatio.Value;
+                Assert.True(opposite < 0.70, $"{lastName}·{ch}·{gender}: {c.Name} 반대 성별 {opposite:P0}");
+            }
         }
     }
 

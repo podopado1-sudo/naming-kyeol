@@ -538,4 +538,119 @@ public static class NamingPrinciples
     {
         return !string.IsNullOrEmpty(syllable) && DueumMap.ContainsKey(syllable);
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 두음법칙 — 자모 규칙 (2026-11-27 BE-4: RequiredCharEngine 에서 옮김)
+    // ═══════════════════════════════════════════════════════════════
+    //
+    // 위 DueumMap 은 린·려·료·뇨·녀·랑·락·란·람·뢰 등이 빠져 있다(옛 표 — 상호 엔진·희귀 성씨가 그대로 쓴다).
+    // 생성 경로 공용 거르기는 자모로 판정한다: 초성 ㄹ, 또는 ㄴ + ㅣ·ㅑ·ㅕ·ㅖ·ㅛ·ㅠ. 음절 = 0xAC00 + (초성×21 + 중성)×28 + 종성.
+
+    private const int InitialNieun = 2, InitialRieul = 5, InitialIeung = 11;
+    private static readonly int[] IotizedVowels = { 2 /*ㅑ*/, 6 /*ㅕ*/, 7 /*ㅖ*/, 12 /*ㅛ*/, 17 /*ㅠ*/, 20 /*ㅣ*/ };
+
+    /// <summary>이름 첫 음절로 쓰면 두음법칙에 걸리는 음절인가 (룡·린·라·뢰 / 녀·뇨·뉴·니·녜).</summary>
+    public static bool ViolatesInitialDueum(char syllable)
+    {
+        if (syllable < 0xAC00 || syllable > 0xD7A3) return false;
+        int code = syllable - 0xAC00;
+        int initial = code / 588;
+        int vowel = code % 588 / 28;
+        return initial == InitialRieul
+            || (initial == InitialNieun && Array.IndexOf(IotizedVowels, vowel) >= 0);
+    }
+
+    /// <summary>두음 적용형 첫 음절 — ㄹ/ㄴ + ㅣ계 모음 → ㅇ(룡→용·녀→여), 그 밖의 ㄹ → ㄴ(라→나·뢰→뇌). 걸리지 않으면 그대로.</summary>
+    public static char ApplyInitialDueum(char syllable)
+    {
+        if (!ViolatesInitialDueum(syllable)) return syllable;
+        int rest = (syllable - 0xAC00) % 588; // 중성·종성은 그대로
+        int vowel = rest / 28;
+        int initial = Array.IndexOf(IotizedVowels, vowel) >= 0 ? InitialIeung : InitialNieun;
+        return (char)(0xAC00 + initial * 588 + rest);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 생성 경로 공용 거르기 (2026-11-27 BE-4 — 기본 추천·쌍둥이·필수 글자·순우리말·3글자·창의·부모 기반이 함께 쓴다)
+    // ═══════════════════════════════════════════════════════════════
+    //
+    // 옛 코드는 같은 규칙을 엔진마다 따로 두거나 빠뜨렸다 — 성과 같은 첫 글자(이 + 이X)는 부모 기반에만, 두음·부정 동음은 기본 추천에만 있었고,
+    // 성+이름 전체를 한 글자 금칙어(피·화·독)로 검사해 성 '피'·'독고'의 순우리말·쌍둥이·필수 글자가 0개였다.
+    // 세 단계: ① SurnameRejectReason — 사전에서 고른 이름(순우리말·3글자 큐레이션·창의 실명)도 받는 성 관련 검사,
+    // ② CommonRejectReason — 한자 독음을 이어 붙여 만든 이름(기본 추천·쌍둥이·필수 글자)의 낱말·두음 검사,
+    // ③ CompletedNameRejectReason — 완성 이름 품질(어색한 짝 음절·이름 단위 성별)까지(쌍둥이·필수 글자).
+    // 반환은 이유 코드(통과면 null) — 테스트·덤프가 어느 검사에서 걸렸는지 본다.
+
+    /// <summary>
+    /// 이름 첫 글자가 아이 성의 어느 음절과 같은가 — 이 + 이준, 윤 + 윤호, 복성은 두 음절 모두(남궁 + 궁X·남X, 제갈 + 제X).
+    /// 부모 기반 엔진의 옛 검사(surname.Contains(name[0]))와 같은 규칙이다.
+    /// </summary>
+    public static bool StartsWithChildSurname(string? lastName, string? name)
+        => !string.IsNullOrEmpty(lastName) && !string.IsNullOrEmpty(name) && lastName.Contains(name[0]);
+
+    /// <summary>
+    /// ① 성 관련 공용 검사 — 성과 같은 첫 글자, 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어(천 + 민X = 천민).
+    /// 성 글자 안에만 있는 금칙어(피·화·독)는 성 탓이라 세지 않는다(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>).
+    /// </summary>
+    /// <param name="allowSurnameStart">성과 같은 첫 글자를 허용 — 사용자가 그 글자를 첫 자리에 두라고 직접 고른 경우(필수 글자 '첫 글자' 모드)뿐</param>
+    public static string? SurnameRejectReason(string? lastName, string name, bool allowSurnameStart = false)
+    {
+        if (string.IsNullOrEmpty(name)) return "empty";
+        if (!allowSurnameStart && StartsWithChildSurname(lastName, name)) return "child-surname";
+        if (ForbiddenWordData.ContainsForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
+        return null;
+    }
+
+    /// <summary>
+    /// ② 독음을 이어 붙여 만든 이름의 공용 검사 — ① + 두음 위반 첫 음절(자모 규칙) + 생활어 충돌 + 부정 동음 이름 + 생성 전용 낱말 이름
+    /// (<see cref="ForbiddenWordData.IsGeneratedWordName"/> — 우천·남아·유아·용서·내용, 원형과 두음 적용형 둘 다) + 끝 음절 '자'(옛 세대 '-자(子)' 꼴 — 윤자·영자).
+    /// </summary>
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자' 검사는 건너뛴다. 없으면 -1</param>
+    public static string? CommonRejectReason(string? lastName, string name, int fixedIndex = -1, bool allowSurnameStart = false)
+    {
+        var reason = SurnameRejectReason(lastName, name, allowSurnameStart);
+        if (reason != null) return reason;
+        if (fixedIndex != 0 && ViolatesInitialDueum(name[0])) return "dueum";
+        if (ForbiddenWordData.IsCollisionWithCommonWord(name)) return "common-word";
+        if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
+        if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
+        var dueumName = ApplyInitialDueum(name[0]) + name[1..];
+        if (dueumName != name && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
+            return "word-name";
+        if (name.Length == 2 && name[1] == '자' && fixedIndex != 1) return "old-generation";
+        return null;
+    }
+
+    /// <summary>이름 자리 음절로 '흔히 쓰인다'고 보는 출생신고 수 — 그 자리(첫·끝)에 이 수 이상 쓰인 음절(첫 168개·끝 210개, 2008~2019 합산).</summary>
+    public const long NameLikeSyllableMinBirths = 300;
+
+    /// <summary>
+    /// 짝 음절이 그 자리에 어색한가 — 2음절 이름에서 <paramref name="fixedIndex"/> 밖의 음절이 그 자리(첫·끝)에 출생신고 300건 미만이면 어색하다
+    /// (서팽 팽 끝 0 · 서박 박 끝 97 · 준패 패 5 · 준묘 묘 30 · 현농 농 11 · 현뇌 뇌 0 · 야하 야 첫 114 · 탕하 탕 1 · 탁아 탁 215 · 윤치 치 150).
+    /// 이름 전체가 실명(출생신고 20건 이상 — <see cref="NameGenderData.NameCounts"/>)이면 통과한다(호철·윤철·서혜). 손으로 적은 음절 표(<see cref="EvalNameLikeness(string,string)"/>)는
+    /// 기본 추천의 하한으로 그대로 두고, 완성 이름 검사는 출생 통계로 본다 — 표에 없는 철·혜·태가 실명에서 흔하다.
+    /// 통계가 없으면(파일 없음) 판정하지 않는다.
+    /// </summary>
+    public static bool HasAwkwardSyllable(string name, int fixedIndex = -1)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length != 2 || !NameGenderData.HasData) return false;
+        if (NameGenderData.NameCounts(name) != null) return false;
+        if (fixedIndex != 0 && NameGenderData.FemaleRatioForFirstSyllable(name[..1], NameLikeSyllableMinBirths) == null) return true;
+        if (fixedIndex != 1 && NameGenderData.FemaleRatioForLastSyllable(name[1..], NameLikeSyllableMinBirths) == null) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// ③ 완성 이름 품질 — ② + 어색한 짝 음절(<see cref="HasAwkwardSyllable"/>) + 이름 단위 성별(요청 성별과 반대로 뚜렷이 기우는 이름 —
+    /// <see cref="GenderLeanLabel(string,string)"/>, 기본 추천 standard 탭의 GenderNote·부모 기반과 같은 판정. 여아 요청의 윤철·호철·강태).
+    /// 개수를 채우려 걸린 이름을 되살리지 않는다(적으면 적게 — 2026-11-27 조율 결정).
+    /// </summary>
+    public static string? CompletedNameRejectReason(string? lastName, string name, string? gender, int fixedIndex = -1, bool allowSurnameStart = false)
+    {
+        var reason = CommonRejectReason(lastName, name, fixedIndex, allowSurnameStart);
+        if (reason != null) return reason;
+        if (HasAwkwardSyllable(name, fixedIndex)) return "awkward-syllable";
+        if (gender is "male" or "female" && GenderLeanLabel(name, gender) != null) return "opposite-gender";
+        return null;
+    }
 }

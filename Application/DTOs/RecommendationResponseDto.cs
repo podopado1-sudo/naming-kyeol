@@ -49,4 +49,10 @@ public class CandidateDto
 
     /// <summary>카드용 한자 뜻 한 줄(예: "벗 우 · 맑을 정").</summary>
     public string? MeaningText { get; set; }
+
+    /// <summary>
+    /// '상세 보기'·저장이 /evaluate 에 실을 한자(주소 꼴 — 칸마다 고른 한자 / '*' 자동, 예: "海*"). '담고 싶은 의미' 키워드 한자로 채점한 후보만 —
+    /// 그 밖의 후보는 null(카드 한자 = /evaluate 자동 배정이라 싣지 않는다). 2026-11-27 사용자 결정 A.
+    /// </summary>
+    public string? EvaluateHanja { get; set; }
 }

@@ -52,6 +52,10 @@ public class SmartNameCandidateDto
     /// <summary>배정된 음절별 한자 글자(예: "友晶"). 한자 카테고리 한정, 없으면 null.</summary>
     public string? Hanja { get; set; }
 
+    /// <summary>'상세 보기'·저장이 /evaluate 에 실을 한자(주소 꼴, 예: "海*") — standard 탭에서 '담고 싶은 의미' 키워드 한자로 채점한 후보만(CandidateDto.EvaluateHanja).
+    /// 다른 탭은 프런트(lib/specialty-candidates.ts)가 채운다. 없으면 null.</summary>
+    public string? EvaluateHanja { get; set; }
+
     public double? Score { get; set; }
 
     /// <summary>미학 점수 (한자 카테고리 한정, 0~100). 없으면 null.</summary>

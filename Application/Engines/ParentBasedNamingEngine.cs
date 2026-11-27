@@ -567,10 +567,10 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         if (string.IsNullOrEmpty(name) || name.Length != 2) return "length";
         if (!name.All(IsHangulSyllable)) return "hangul";
         var surname = lastName ?? string.Empty;
-        if (surname.Length > 0 && surname.Contains(name[0])) return "child-surname";
+        if (NamingPrinciples.StartsWithChildSurname(surname, name)) return "child-surname"; // 생성 경로 공용 술어(2026-11-27 BE-4)
         if (name[0] == name[1]) return "repeat";
         if (parentGivenNames.Contains(name) || parentFullNames.Contains(name) || parentFullNames.Contains(surname + name)) return "parent-name";
-        if (ForbiddenWordData.ContainsForbiddenWord(name) || ForbiddenAcrossSurname(surname, name)) return "forbidden";
+        if (ForbiddenWordData.ContainsForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(surname, name)) return "forbidden";
         if (ForbiddenWordData.IsCollisionWithCommonWord(name)) return "common-word";
         if (WordLikeRealNames.Contains(name)) return "word-name";
         if (name[1] == '자') return "old-generation";
@@ -580,22 +580,6 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
             return "negative-full-name";
         if (!hasUsableHanja(name[..1]) || !hasUsableHanja(name[1..])) return "no-hanja";
         return null;
-    }
-
-    /// <summary>성과 이름의 경계에 걸친 금칙어(천 + 민수 = '천민')가 있는지 — 성 글자 안에만 있는 것은 세지 않는다.</summary>
-    private static bool ForbiddenAcrossSurname(string surname, string name)
-    {
-        if (surname.Length == 0) return false;
-        var full = surname + name;
-        foreach (var word in ForbiddenWordData.ForbiddenWords)
-        {
-            if (word.Length < 2) continue; // 한 글자 금칙어는 경계에 걸칠 수 없다(이름 안 검사가 맡는다)
-            for (int i = full.IndexOf(word, StringComparison.Ordinal); i >= 0; i = full.IndexOf(word, i + 1, StringComparison.Ordinal))
-            {
-                if (i < surname.Length && i + word.Length > surname.Length) return true;
-            }
-        }
-        return false;
     }
 
     private static bool IsHangulSyllable(char c) => c >= 0xAC00 && c <= 0xD7A3;

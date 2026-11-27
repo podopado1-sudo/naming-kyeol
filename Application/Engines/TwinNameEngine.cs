@@ -29,6 +29,9 @@ public class TwinNameEngine : ITwinNameEngine
         List<string>? existingSiblingNames)
     {
         childCount = Math.Clamp(childCount, 2, 3);
+        // 아래 비교가 모두 소문자 리터럴이다 — 'Female'·'Strong' 으로 와도 성별·톤이 빠지지 않게(필수 글자 엔진과 같은 정규화)
+        gender = (gender ?? "none").Trim().ToLowerInvariant();
+        tone = (tone ?? "neutral").Trim().ToLowerInvariant();
 
         // 1. 사주 → 부족/강한 오행
         var sajuChart = _sajuService.CalculateChart(birthDate);
@@ -55,13 +58,34 @@ public class TwinNameEngine : ITwinNameEngine
             .ToList();
 
         var sets = new List<TwinNameSet>();
-        sets.AddRange(GenerateSharedCharSets(lastName, uniqueByReading, personalized, childCount, existingSiblingNames));
-        sets.AddRange(GenerateSharedMeaningSets(lastName, uniqueByReading, personalized, childCount, existingSiblingNames));
-        sets.AddRange(GenerateSharedToneSets(lastName, uniqueByReading, personalized, childCount, existingSiblingNames));
+        sets.AddRange(GenerateSharedCharSets(lastName, gender, uniqueByReading, personalized, childCount, existingSiblingNames));
+        sets.AddRange(GenerateSharedMeaningSets(lastName, gender, uniqueByReading, personalized, childCount, existingSiblingNames));
+        sets.AddRange(GenerateSharedToneSets(lastName, gender, uniqueByReading, personalized, childCount, existingSiblingNames));
 
-        // 세트 정렬: CoherenceScore 내림차순
-        return await Task.FromResult(sets.OrderByDescending(s => s.CoherenceScore).ToList());
+        // 세트 정렬: CoherenceScore 내림차순 + 같은 세트 하나만(2026-11-27 twin-duplicate-sets)
+        return await Task.FromResult(DistinctSets(sets));
     }
+
+    /// <summary>세 테마의 우선순위 — 같은 세트가 둘 이상의 테마에서 나오면 앞선 테마를 남긴다(공유글자가 세트의 공통점을 가장 분명히 말한다).</summary>
+    private static int ThemeRank(string theme) => theme switch { "공유글자" => 0, "공유의미" => 1, "공유톤" => 2, _ => 3 };
+
+    /// <summary>
+    /// 이름 구성이 같은 세트(순서 무관 — 윤치/윤지 와 윤지/윤치)를 하나만 남긴다: 조화도(CoherenceScore)가 높은 쪽, 같으면 공유글자 &gt; 공유의미 &gt; 공유톤.
+    /// 세 생성기 결과를 이어 붙여 조화도로만 정렬해, 10세트 가운데 1·2번째가 같은 세트였다(11/26 버그 조사 ENG-08). 결과는 조화도 내림차순(안정 정렬).
+    /// </summary>
+    public static List<TwinNameSet> DistinctSets(IEnumerable<TwinNameSet> sets)
+        => sets
+            .Select((s, i) => (s, i))
+            .OrderByDescending(x => x.s.CoherenceScore)
+            .ThenBy(x => ThemeRank(x.s.Theme))
+            .ThenBy(x => x.i)
+            .GroupBy(x => string.Join("|", x.s.Names.OrderBy(n => n, StringComparer.Ordinal)))
+            .Select(g => g.First())
+            .OrderByDescending(x => x.s.CoherenceScore)
+            .ThenBy(x => ThemeRank(x.s.Theme))
+            .ThenBy(x => x.i)
+            .Select(x => x.s)
+            .ToList();
 
     // ═══════════════════════════════════════════════════════════════
     // 패턴 1 — 공유글자 (첫글자 또는 끝글자 공유)
@@ -69,6 +93,7 @@ public class TwinNameEngine : ITwinNameEngine
 
     private List<TwinNameSet> GenerateSharedCharSets(
         string lastName,
+        string gender,
         List<(HanjaData.HanjaInfo hanja, double score)> uniqueByReading,
         List<(HanjaData.HanjaInfo hanja, double score)> personalized,
         int childCount,
@@ -87,7 +112,7 @@ public class TwinNameEngine : ITwinNameEngine
             {
                 if (h.Reading == sharedReading) continue;
                 var name = sharedReading + h.Reading;
-                double score = ScoreName(lastName, name, hScore);
+                double score = ScoreName(lastName, name, hScore, gender);
                 if (score < 0) continue;
                 candidates.Add((name, score));
             }
@@ -111,7 +136,7 @@ public class TwinNameEngine : ITwinNameEngine
             {
                 if (h.Reading == sharedReading) continue;
                 var name = h.Reading + sharedReading;
-                double score = ScoreName(lastName, name, hScore);
+                double score = ScoreName(lastName, name, hScore, gender);
                 if (score < 0) continue;
                 candidates.Add((name, score));
             }
@@ -134,6 +159,7 @@ public class TwinNameEngine : ITwinNameEngine
 
     private List<TwinNameSet> GenerateSharedMeaningSets(
         string lastName,
+        string gender,
         List<(HanjaData.HanjaInfo hanja, double score)> uniqueByReading,
         List<(HanjaData.HanjaInfo hanja, double score)> personalized,
         int childCount,
@@ -163,7 +189,7 @@ public class TwinNameEngine : ITwinNameEngine
                 {
                     if (h1.Reading == h2.Reading) continue;
                     var name = h1.Reading + h2.Reading;
-                    double score = ScoreName(lastName, name, s1);
+                    double score = ScoreName(lastName, name, s1, gender);
                     if (score < 0) continue;
                     candidates.Add((name, score));
                 }
@@ -187,6 +213,7 @@ public class TwinNameEngine : ITwinNameEngine
 
     private List<TwinNameSet> GenerateSharedToneSets(
         string lastName,
+        string gender,
         List<(HanjaData.HanjaInfo hanja, double score)> uniqueByReading,
         List<(HanjaData.HanjaInfo hanja, double score)> personalized,
         int childCount,
@@ -216,7 +243,7 @@ public class TwinNameEngine : ITwinNameEngine
                 {
                     if (h1.Reading == h2.Reading) continue;
                     var name = h1.Reading + h2.Reading;
-                    double score = ScoreName(lastName, name, s1);
+                    double score = ScoreName(lastName, name, s1, gender);
                     if (score < 0) continue;
                     candidates.Add((name, score));
                 }
@@ -237,14 +264,17 @@ public class TwinNameEngine : ITwinNameEngine
     // 점수 계산 & 세트 빌드
     // ═══════════════════════════════════════════════════════════════
 
-    /// <summary>이름 1개의 페어 작명 스킬 점수 (음수면 부정 패널티 시 제외 의미).</summary>
-    private static double ScoreName(string lastName, string name, double hScore)
+    /// <summary>
+    /// 이름 1개의 페어 작명 스킬 점수 (음수면 부정 패널티 시 제외 의미).
+    /// 거르기는 다른 생성 경로와 같은 관문(NamingPrinciples.CompletedNameRejectReason, 2026-11-27 BE-4): 성과 같은 첫 글자(윤 + 윤X), 두음 위반 첫 음절,
+    /// 부정 동음·생활어(우천·선포), 성과 이름 경계의 금칙어(옛 성 + 이름 전체 검사는 성 '피'의 세트를 0개로 만들었다), 끝 음절 '자'(윤자),
+    /// 어색한 짝 음절(출생 통계 — 윤치·윤취·농우), 요청 성별과 반대로 기우는 이름(여아 요청의 윤철·호철·우철·강태 — 옛 코드는 한자 GenderPref 로만 걸렀다).
+    /// </summary>
+    private static double ScoreName(string lastName, string name, double hScore, string gender)
     {
         if (name.Length < 2) return -1;
         if (NamingPrinciples.IsTrendyName(name)) return -1;
-        if (ForbiddenWordData.ContainsForbiddenWord(name)) return -1;
-        if (ForbiddenWordData.ContainsForbiddenWord(lastName + name)) return -1;
-        if (ForbiddenWordData.IsCollisionWithCommonWord(name)) return -1;
+        if (NamingPrinciples.CompletedNameRejectReason(lastName, name, gender) != null) return -1;
 
         return hScore * 0.5
             + NamingPrinciples.EvalSurnameFlow(lastName, name) * 250
