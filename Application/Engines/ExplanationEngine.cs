@@ -260,7 +260,7 @@ public class ExplanationEngine : IExplanationEngine
             var negPatterns = MorphemeAnalyzer.DetectNegativePatterns(fullName);
             foreach (var pattern in negPatterns)
             {
-                if (pattern.StartsWith("성명조합_부정연상:"))
+                if (pattern.StartsWith("성명조합_부정연상:", StringComparison.Ordinal))
                 {
                     var word = pattern.Replace("성명조합_부정연상:", "");
                     cautions.Add($"부정 연상 — 성씨+이름 → '{word}'");

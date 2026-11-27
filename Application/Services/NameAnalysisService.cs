@@ -100,7 +100,7 @@ public class NameAnalysisService : INameAnalysisService
         //    출생일이 있으면 점수(조화 자원오행·성별, 미학 성별 보너스)가 쓴 배정 한자를 넘겨 '한자 뜻' 줄이 큰 카드와 같은 글자를 든다.
         //    출생일이 없으면 배정 한자가 없어(미학은 성별 없이 채점) '한자 뜻' 대신 '한자 예'(음절별 1순위 후보) 줄이 나온다.
         var reasons = await _explanationEngine.GenerateReasonsAsync(
-            firstName, aestheticScore, harmonyScore ?? aestheticScore, assignedHanja);
+            firstName, aestheticScore, harmonyScore ?? aestheticScore, assignedHanja, lastName);
         ExplanationEngine.AlignOverallReason(reasons, finalScore, aestheticScore, harmonyScore);
 
         // 6. 한자 분석 — 출생일이 있으면 점수가 쓴 배정 한자를 음절별 첫 후보(큰 카드)로
@@ -254,12 +254,14 @@ public class NameAnalysisService : INameAnalysisService
         var weaknesses = new List<string>();
 
         // 미학 점수 분석
+        // 미학 총점은 발음·리듬·음절·세대 중립·의미의 합이라 '발음과 리듬'만의 평으로 쓰지 않는다(2026-11-27 — 발음 30/30 인 이름도
+        // 감점으로 총점이 낮으면 '발음이나 리듬에 개선 여지'라고 적었다). 발음·리듬 자체의 평은 설명 엔진의 발음 줄이 맡는다
         if (aestheticScore >= 80)
-            strengths.Add($"발음과 리듬이 매우 우수합니다 (미학 {aestheticScore}점)");
+            strengths.Add($"미학 점수가 높습니다 (미학 {aestheticScore}점)");
         else if (aestheticScore >= 60)
-            strengths.Add($"발음과 리듬이 양호합니다 (미학 {aestheticScore}점)");
+            strengths.Add($"미학 점수가 양호합니다 (미학 {aestheticScore}점)");
         else
-            weaknesses.Add($"발음이나 리듬에 개선 여지가 있습니다 (미학 {aestheticScore}점)");
+            weaknesses.Add($"미학 점수가 낮은 편입니다 — 아래 미학 표에서 깎인 항목을 보세요 (미학 {aestheticScore}점)");
 
         // 조화 점수 분석
         if (harmonyScore.HasValue)

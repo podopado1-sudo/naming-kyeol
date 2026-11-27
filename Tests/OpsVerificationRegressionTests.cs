@@ -1017,8 +1017,8 @@ public class OpsVerificationRegressionTests
             var b = await engine.CalculateScoreWithBreakdownAsync(prop.Name, null, "neutral", gender, null, shown);
             checkedNames++;
 
-            var expected = new[] { b.PronunciationScore, b.RhythmScore, b.SyllableScore, b.NeutralityScore, b.MeaningScore, b.TotalScore, b.GenderBonus, b.PenaltyTotal };
-            var actual = new[] { "p", "r", "s", "n", "m", "t", "g", "pn" }.Select(k => Int(sc, k)).ToArray();
+            var expected = new[] { b.PronunciationScore, b.RhythmScore, b.SyllableScore, b.NeutralityScore, b.MeaningScore, b.TotalScore, b.GenderBonus, b.PenaltyTotal, b.RhythmMax, b.MeaningMax };
+            var actual = new[] { "p", "r", "s", "n", "m", "t", "g", "pn", "rm", "mm" }.Select(k => Int(sc, k)).ToArray();
             var notes = sc.TryGetProperty("no", out var no) ? no.EnumerateArray().Select(x => x.GetString()).ToList() : new List<string?>();
             if (!expected.SequenceEqual(actual) || !b.Notes.Select(PublicNote).SequenceEqual(notes))
                 mismatches.Add($"{prop.Name}({gender}) 엔진 [{string.Join(",", expected)}] ≠ sc [{string.Join(",", actual)}]");

@@ -440,6 +440,9 @@ if (args.Length >= 1 && args[0] == "dump-name-scores")
         };
         if (b.GenderBonus != 0) rec["g"] = b.GenderBonus;
         if (b.PenaltyTotal != 0) rec["pn"] = b.PenaltyTotal;
+        // 막대 만점(2026-11-27 결정 B — 점수는 그대로, 화면 눈금만): 리듬은 이름 길이별(2음절 18·3음절 20·외자 12), 의미는 중립 톤 9
+        rec["rm"] = b.RhythmMax;
+        rec["mm"] = b.MeaningMax;
         if (b.Notes.Count > 0) rec["no"] = b.Notes.Select(PublicNote).ToList();
         dump[name] = rec;
     }
