@@ -167,11 +167,12 @@ public class HarmonyExplanationFix1127Tests
     [Fact]
     public async Task Pronunciation_FullMarks_ButLowAesthetic_IsNotBlamedOnPronunciation()
     {
-        // 허하하 — 발음 30/30 인데 감점으로 미학이 낮다(옛 '발음 32점 — 조합 어색 가능')
-        var score = await Scoring().EvaluateAsync("하하", "허", Birth, "none", "neutral");
+        // 허하다 — 발음 30/30 인데 '허하다' 낱말 감점으로 미학이 낮다(옛 '발음 32점 — 조합 어색 가능').
+        // 합칠 때 바꿈(2026-11-27): 처음 예시 허하하는 허씨 성 글자만으로 받던 감점에 기댔는데, 미학 갈래(surname-penalized-alone)가 그 감점을 없앴다
+        var score = await Scoring().EvaluateAsync("하다", "허", Birth, "none", "neutral");
         Assert.Equal(30, score.Aesthetic.PronunciationScore);
         Assert.True(score.AestheticScore < 60, $"미학 {score.AestheticScore}");
-        var ex = await _explanation.GenerateDetailedReasonsAsync("하하", "허", score.AestheticScore, score.HarmonyScore, score.RarityScore,
+        var ex = await _explanation.GenerateDetailedReasonsAsync("하다", "허", score.AestheticScore, score.HarmonyScore, score.RarityScore,
             "none", "neutral", score.Aesthetic.GenerationFit, score.AssignedHanja);
         Assert.StartsWith("발음 30/30 — 받침 0개", ex.PronunciationNote);
         Assert.DoesNotContain(ex.Cautions, c => c.StartsWith("발음 "));
