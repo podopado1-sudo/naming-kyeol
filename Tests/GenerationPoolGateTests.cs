@@ -575,6 +575,40 @@ public class GenerationPoolGateTests
         }
     }
 
+    [Theory]
+    [InlineData("年")]
+    [InlineData("撚")]
+    [InlineData("碾")]
+    [InlineData("秊")]
+    public async Task RequiredChar_TypedLeadForm_UsedAtTail_WhenBaseIsForbiddenWord(string hanja)
+    {
+        // 재검토(2026-11-27): 본음 '년'이 한 글자 금칙어라, 짝 꼴 규칙(끝 자리 본음)대로면 X년 이 모두 걸러져 '연' + 年 끝 자리가 0개였다
+        // (글자 '연'만 넣으면 50개, 기점 5d7dfff 도 X연 50개). 넣은 두음 꼴 '연'은 끝 자리에서도 맞는 독음(HanjaInput.ReadsAs — 규칙 별표 1 '주' 1)이라 그 꼴을 쓴다.
+        // 기대 개수는 같은 엔진의 글자 모드('연'만)로 따로 센다 — 같은 품질 관문을 지난 X연
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var ln in new[] { "김", "허" })
+        {
+            var typed = await engine.GenerateCandidatesAsync(ln, "연", "last", Birth, "none", "neutral", requiredHanja: hanja);
+            var glyph = await engine.GenerateCandidatesAsync(ln, "연", "last", Birth, "none", "neutral");
+            Assert.NotEmpty(typed);
+            Assert.All(typed, c => Assert.EndsWith("연", c.Name, StringComparison.Ordinal));
+            Assert.All(typed, c => Assert.Equal(hanja, c.FixedHanja));
+            Assert.Equal(glyph.Count, typed.Count);
+            Assert.All(typed, c => Assert.Null(NamingPrinciples.CompletedNameRejectReason(ln, c.Name, "none", 1)));
+            // 첫 자리는 그대로 두음 꼴(연X)
+            var first = await engine.GenerateCandidatesAsync(ln, "연", "first", Birth, "none", "neutral", requiredHanja: hanja);
+            Assert.NotEmpty(first);
+            Assert.All(first, c => Assert.StartsWith("연", c.Name, StringComparison.Ordinal));
+        }
+
+        // 꼴 규칙만 바뀐다: 한자만 넣으면 끝 자리는 지금처럼 본음, 짝 꼴의 본음이 금칙어가 아니면(烈·李) 넣은 두음 꼴도 끝 자리는 본음
+        var info = HanjaData.FindByCharacter(hanja)!;
+        Assert.Equal("년", RequiredCharEngine.ReadingFormsOf(info, null).TailAfter('서'));
+        Assert.Equal("연", RequiredCharEngine.ReadingFormsOf(info, "연").TailAfter('서'));
+        Assert.Equal("리", RequiredCharEngine.ReadingFormsOf(HanjaData.FindByCharacter("李")!, "이").TailAfter('서'));
+        Assert.Equal("렬", RequiredCharEngine.ReadingFormsOf(HanjaData.FindByCharacter("烈")!, "열").TailAfter('혁'));
+    }
+
     [Fact]
     public async Task RequiredChar_ReadingMismatch_IsKoreanError()
     {

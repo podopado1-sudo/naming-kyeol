@@ -181,7 +181,12 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// 항렬자 한자가 자리마다 쓰는 독음 — <see cref="Lead"/> 첫 자리(두음 꼴), <see cref="Base"/> 본음.
     /// 끝 자리는 <see cref="TailAfter"/>(본음, 다만 렬·률은 모음·ㄴ 받침 뒤에서 열·율 — 한글 맞춤법 제11항 붙임 1, 출생신고 통계도 서율 13,784 · 서률 29, 준열 291 · 준렬 28).
     /// </summary>
-    public sealed record RequiredHanjaForms(string Lead, string Base, HashSet<string> AllSyllables)
+    /// <param name="TailUsesLead">
+    /// 끝 자리에도 두음 꼴(<see cref="Lead"/>)을 쓴다 — 글자 칸에 두음 꼴을 넣었고 본음이 한 글자 금칙어일 때(年 + '연' → X연, 본음 '년').
+    /// <see cref="HanjaInput.ReadsAs"/> 는 두음 꼴을 자리와 무관하게 받으므로(규칙 별표 1 '주' 1) 넣은 '연'은 끝 자리에서도 맞는 독음이다.
+    /// 옛 규칙(끝 자리 본음)은 X년 을 모두 금칙어 '년'으로 걸러 年·撚·碾·秊 + '연' 끝 자리가 0개였다(기점 5d7dfff 는 글자 칸 그대로 50개 — 2026-11-27 재검토)
+    /// </param>
+    public sealed record RequiredHanjaForms(string Lead, string Base, HashSet<string> AllSyllables, bool TailUsesLead = false)
     {
         /// <summary>본음·두음 꼴 짝(烈 렬/열·來 래/내·樂 락/낙·李 리/이)에 드는 음절인가 — 짝이 없는 독음(民 민)은 그 하나.</summary>
         public bool IsPairForm(string syllable) => syllable == Lead || syllable == Base;
@@ -189,6 +194,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         /// <summary>앞 음절 끝 글자 <paramref name="previous"/> 뒤에 올 필수 음절.</summary>
         public string TailAfter(char previous)
         {
+            if (TailUsesLead) return Lead;
             if (Base is not ("렬" or "률")) return Base;
             bool softEnding = previous >= 0xAC00 && previous <= 0xD7A3
                 && ((previous - 0xAC00) % 28 is 0 or 4); // 받침 없음 또는 ㄴ(종성 4)
@@ -221,6 +227,7 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// <summary>
     /// 글자 칸에 넣은 독음 <paramref name="chosen"/>(<see cref="HanjaInput.ReadsAs"/> 를 지난 글자)을 기준으로 한 자리별 꼴.
     /// 넣은 글자가 대표 본음·두음 꼴 짝에 들면(烈 렬/열·來 래/내·樂 락/낙·李 리/이) 짝 없이 한자만 넣은 것과 같다 — 첫 자리 두음 꼴, 끝 자리 본음(렬·률은 <see cref="RequiredHanjaForms.TailAfter"/>).
+    /// 다만 두음 꼴을 넣었고 본음이 한 글자 금칙어면(年 + '연' — 본음 '년') 끝 자리도 넣은 꼴이다(<see cref="RequiredHanjaForms.TailUsesLead"/>).
     /// 짝 밖의 다른 독음(行 행·更 경·樂 악·金 김·說 열)이면 그 독음이 본음이다 — 두음에 걸리지 않으니 두 자리 모두 그 글자다
     /// (2026-11-27 검토 — 1차 수정은 대표 본음으로 덮어써 '행' + 行 50개가 모두 '항', '경' + 更 이 '갱', '악' + 樂 이 '낙·락'이었다).
     /// 그 독음이 두음에 걸리는 본음의 두음 꼴로 들어왔으면(사전에 본음이 있을 때만) 그 본음이 짝이다. 비었으면 <see cref="ReadingFormsOf(HanjaData.HanjaInfo)"/>.
@@ -230,7 +237,15 @@ public class RequiredCharEngine : IRequiredCharEngine
     {
         var forms = ReadingFormsOf(hanja);
         var ch = chosen?.Trim() ?? string.Empty;
-        if (ch.Length != 1 || forms.IsPairForm(ch)) return forms;
+        if (ch.Length != 1) return forms;
+        if (forms.IsPairForm(ch))
+        {
+            // 두음 꼴을 넣었는데 본음이 한 글자 금칙어면(年 — '년') 끝 자리도 넣은 꼴 — 본음으로 쓰면 그 자리 이름이 모두 금칙어로 걸러진다.
+            // 품질 거르기는 그대로다: 넣은 꼴(X연)도 같은 관문(CompletedNameRejectReason)을 지나야 남는다
+            return ch == forms.Lead && ch != forms.Base && ForbiddenWordData.ContainsForbiddenWord(forms.Base)
+                ? forms with { TailUsesLead = true }
+                : forms;
+        }
         var readings = new[] { hanja.Reading }.Concat(hanja.AlternateReadings ?? new List<string>())
             .Where(r => !string.IsNullOrEmpty(r) && r.Length == 1)
             .Distinct(StringComparer.Ordinal)
