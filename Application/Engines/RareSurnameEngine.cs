@@ -459,7 +459,15 @@ public class RareSurnameEngine : IRareSurnameEngine
             JointChange.NameLiquid => (surnameLast, ComposeSyllable("ㄹ", nv, nf)),
             _ => (surnameLast, nameFirst),
         };
-        return $"{surnameLast}{nameFirst} → [{s}{n}]";
+        return $"{surnameLast}{nameFirst} → [{SpokenDiphthong(s)}{SpokenDiphthong(n)}]";
+    }
+
+    /// <summary>자음을 첫소리로 가진 음절의 ㅢ 는 [ㅣ]로 적는다(표준 발음법 제5항 다만 3 — 탁희 → [타키], 옛 예시는 [타킈])</summary>
+    private static char SpokenDiphthong(char syllable)
+    {
+        const int VowelUi = 19, VowelI = 20; // ㅢ·ㅣ 중성 순번
+        var (initial, vowel, final_) = SplitSyllable(syllable);
+        return vowel == VowelUi && initial != "ㅇ" ? ComposeSyllable(initial, VowelI, final_) : syllable;
     }
 
     private static string JamoList(IEnumerable<string> jamo) => string.Join("·", jamo);
@@ -473,9 +481,10 @@ public class RareSurnameEngine : IRareSurnameEngine
         "서 지 민 하 도 수 예 시 주 유 윤 은 연 우 이 아 채 소 태 재 정 성 승 건 다 나 가 희 혜 원 영 경 진 호 보 세 제 율 휘 위 화 환 효 요 교 규 해 한 선 현 준 의 회 외 권 양 향 근 계"
             .Split(' ');
 
+    // 성과 같은 글자로 시작하는 이름(정 + 정X)은 생성 관문이 거르므로 예시에 넣지 않는다(2026-11-27 재검토 — 정 '(서·연·정 …)')
     private static string SameVowelExamples(char surnameLast)
         => string.Join("·", CommonFirstSyllables
-            .Where(s => SameVowelSound(surnameLast, s[0]))
+            .Where(s => s[0] != surnameLast && SameVowelSound(surnameLast, s[0]))
             .Distinct(StringComparer.Ordinal)
             .Take(3));
 

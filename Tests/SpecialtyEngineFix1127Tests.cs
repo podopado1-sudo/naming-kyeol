@@ -155,6 +155,7 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("탁", "라온", "비음화", "[탕나]", true)]    // ㄱ 받침 + ㄹ — 이름 첫소리 ㄹ → ㄴ
     [InlineData("탁", "수아", "경음화", "[탁쑤]", true)]
     [InlineData("탁", "하윤", "격음화", "[타카]", true)]
+    [InlineData("탁", "희정", "격음화", "[타키]", true)]    // 자음 뒤 ㅢ 는 [ㅣ](표준 발음법 제5항 다만 3 — 옛 예시 [타킈])
     [InlineData("편", "라온", "유음화", "[펼라]", false)]   // ㄴ 받침 + ㄹ — 성씨 받침만
     [InlineData("설", "나연", "유음화", "[설라]", true)]    // ㄹ 받침 + ㄴ — 이름 첫소리 ㄴ → ㄹ
     [InlineData("김", "라온", "비음화", "[김나]", true)]    // ㅁ 받침 + ㄹ — 이름 첫소리 ㄹ → ㄴ
@@ -277,6 +278,20 @@ public class SpecialtyEngineFix1127Tests
         if (lastName == "왕") Assert.Contains("'ㅏ·ㅑ·ㅘ' 소리", text, StringComparison.Ordinal);
         if (lastName == "김") Assert.Contains("'ㅣ·ㅟ·ㅢ' 소리", text, StringComparison.Ordinal);
         if (lastName == "금") Assert.Contains("성씨 모음 'ㅡ'와 같은 모음", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("정")]
+    [InlineData("유")]
+    [InlineData("하")]
+    [InlineData("서")]
+    public void Rare_SameVowelExamples_ExcludeSurnameSyllable(string lastName)
+    {
+        // 성과 같은 글자로 시작하는 이름은 생성 관문이 거른다 — '발음 분석' 모음 예시에 성씨 글자를 넣지 않는다(정 '(서·연·정 …)'이었다)
+        var text = new RareSurnameEngine().AnalyzePhonetics(lastName);
+        var m = System.Text.RegularExpressions.Regex.Match(text, @"\(([가-힣](?:·[가-힣])*) …\)");
+        Assert.True(m.Success, text);
+        Assert.DoesNotContain(lastName, m.Groups[1].Value.Split('·'));
     }
 
     [Fact]
