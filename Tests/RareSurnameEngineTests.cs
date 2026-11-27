@@ -158,14 +158,19 @@ public class RareSurnameEngineTests
     [Fact]
     public void ScoreCandidate_SurnameWithFinal_SoftInitialGetsHigherScore()
     {
-        // "봉" (받침 ㅇ) + "아름" (ㅇ 시작 = 부드러운 초성)
-        var softResult = _engine.ScoreCandidate("봉", "아름");
+        // "탁" (장애음 받침 ㄱ) + "아름" (ㅇ 시작 — 연음 [타가름])
+        var softResult = _engine.ScoreCandidate("탁", "아름");
 
-        // "봉" + "강민" (ㄱ 시작 = 강한 파열음)
-        var hardResult = _engine.ScoreCandidate("봉", "강민");
+        // "탁" + "강민" (ㄱ 시작 — 경음화 [탁깡민])
+        var hardResult = _engine.ScoreCandidate("탁", "강민");
 
         Assert.True(softResult.HarmonyScore > hardResult.HarmonyScore,
-            "받침 있는 성씨 뒤에 부드러운 초성이 더 높은 점수를 받아야 합니다.");
+            "장애음 받침 성씨 뒤에 부드러운 초성이 더 높은 점수를 받아야 합니다.");
+        Assert.Contains("경음화", hardResult.HarmonyReason);
+
+        // 옛 표본은 '봉'(ㅇ 받침)이었다 — 2026-11-27 받침 종류 세분(rare-surname-score-saturated 검토) 뒤로는 맞지 않는 전제라 바꿨다:
+        // 울림소리 받침 뒤 'ㄱ'은 소리가 바뀌지 않고([봉강민]), 성씨 → 이름 첫 글자 음령오행(봉 ㅂ 水 → 강 ㄱ 木 상생)이 더해져 봉강민이 봉아름(水 → 土 상극)보다 높을 수 있다
+        Assert.DoesNotContain("경음화", _engine.ScoreCandidate("봉", "강민").HarmonyReason);
     }
 
     [Fact]

@@ -84,18 +84,71 @@ public class SpecialtyEngineFix1127Tests
         Assert.NotEqual(Key(a), Key(b));
     }
 
-    [Fact]
-    public async Task Rare_DifferentSurnames_DifferentLists()
+    [Theory]
+    [InlineData("none", "neutral")]
+    [InlineData("female", "neutral")]
+    [InlineData("male", "strong")]
+    public async Task Rare_DifferentSurnames_DifferentNameSets(string gender, string tone)
     {
-        // 옛 결과: 김·봉·남궁 모두 원준·영수·유수·연수·윤정·예선·우정·아정·용준·은준(같은 순서)
+        // 옛 결과: 김·봉·남궁 모두 원준·영수·유수·연수·윤정·예선·우정·아정·용준·은준(같은 순서).
+        // 순서가 아니라 이름 집합으로 본다 — 1차 수정 뒤에도 김·남궁은 순서만 다른 같은 10개(9~10/10)였고 순서 비교 테스트는 그것을 통과시켰다(2026-11-27 검토).
+        // 받침 있는 성 넷(ㅁ·ㅇ·ㅇ·ㄱ 받침)끼리 짝마다 겹침 6개 이하(지금 none 5·female 6·male 6 — 옛 3배·최소 30 후보에서는 김·남궁 9~10)
         var engine = new RareSurnameEngine();
-        var lists = new List<string>();
-        foreach (var ln in new[] { "김", "남궁", "소", "봉" })
+        var sets = new Dictionary<string, HashSet<string>>();
+        foreach (var ln in new[] { "김", "남궁", "봉", "탁" })
         {
-            var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, "none", "neutral", 10);
-            lists.Add(string.Join(" ", r.Candidates.Select(c => c.Name)));
+            var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, gender, tone, 10);
+            Assert.Equal(10, r.Candidates.Count);
+            sets[ln] = r.Candidates.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         }
-        Assert.Equal(lists.Count, lists.Distinct().Count());
+        var names = sets.Keys.ToList();
+        for (int i = 0; i < names.Count; i++)
+        for (int j = i + 1; j < names.Count; j++)
+        {
+            var overlap = sets[names[i]].Intersect(sets[names[j]]).Count();
+            Assert.True(overlap <= 6, $"{gender}/{tone} {names[i]}-{names[j]}: 겹침 {overlap}/10 ({string.Join(" ", sets[names[i]].Intersect(sets[names[j]]))})");
+        }
+    }
+
+    [Theory]
+    [InlineData("탁", "나연", "비음화")]   // ㄱ 받침 + ㄴ → [탕나]
+    [InlineData("탁", "민서", "비음화")]   // ㄱ 받침 + ㅁ → [탕민]
+    [InlineData("탁", "라온", "비음화")]   // ㄱ 받침 + ㄹ → [탕나]
+    [InlineData("탁", "수아", "경음화")]   // ㄱ 받침 + ㅅ → [탁쑤]
+    [InlineData("탁", "하윤", "격음화")]   // ㄱ 받침 + ㅎ → [타카]
+    [InlineData("편", "라온", "유음화")]   // ㄴ 받침 + ㄹ → [펼라]
+    [InlineData("김", "라온", "비음화")]   // ㅁ 받침 + ㄹ → [김나]
+    [InlineData("봉", "라온", "비음화")]   // ㅇ 받침 + ㄹ → [봉나]
+    [InlineData("김", "수아", null)]       // 울림소리 받침 뒤 평음은 그대로 [김수]
+    [InlineData("봉", "가온", null)]
+    [InlineData("김", "나연", null)]
+    [InlineData("허", "수아", null)]       // 받침 없는 성 — 공용 산식 그대로
+    public void Rare_SurnameJoint_SoundChangeByFinalType(string lastName, string name, string? change)
+    {
+        // 옛 산식(NamingPrinciples.EvalSurnameFlow)은 받침 유무만 봐 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 매겼다 —
+        // 김 + 가X 가 탁 + 가X 와 같은 감점, 탁 + 나X(비음화)는 김 + 나X 와 같은 0.90. 받침 종류(7종성)마다 표준 발음법의 소리 변화를 본다
+        var reason = new RareSurnameEngine().ScoreCandidate(lastName, name).HarmonyReason;
+        string[] changes = { "비음화", "유음화", "경음화", "격음화" };
+        if (change == null)
+            Assert.DoesNotContain(changes, c => reason.Contains(c, StringComparison.Ordinal));
+        else
+        {
+            Assert.Contains(change, reason, StringComparison.Ordinal);
+            Assert.Contains($"{lastName[^1]}{name[0]}", reason, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Rare_SurnameJoint_SonorantFinalNotPenalizedLikeObstruent()
+    {
+        // 같은 이름에서 성씨 받침만 다를 때 — 울림소리 받침(김 ㅁ) 뒤 'ㄱ·ㅅ'은 소리가 바뀌지 않아, 장애음 받침(국 ㄱ — 둘 다 초성 ㄱ·음령 木)보다 낮지 않다
+        var engine = new RareSurnameEngine();
+        foreach (var name in new[] { "가온", "서윤", "지호" })
+        {
+            var sonorant = engine.ScoreCandidate("김", name).HarmonyScore;
+            var obstruent = engine.ScoreCandidate("국", name).HarmonyScore;
+            Assert.True(sonorant > obstruent, $"{name}: 김 {sonorant} · 국 {obstruent}");
+        }
     }
 
     [Theory]
@@ -298,7 +351,16 @@ public class SpecialtyEngineFix1127Tests
     // 3글자 — 큐레이션 먼저, 조합은 뒤에서만
     // ═══════════════════════════════════════════════════════════════
 
-    private static HashSet<string> CuratedNames() => ThreeSyllableCuratedLoader.Entries.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// 이 요청이 받을 수 있는 큐레이션 이름 — 큐레이션 파일에서 유형이 같고 성별·톤이 반대가 아닌 3글자(엔진의 큐레이션 거르기와 같은 조건을 파일에서 따로 고른다).
+    /// 파일 전체로 보면 다른 성별 큐레이션 이름을 조합이 다시 만든 것(남아 요청의 '라온하' — 여아 큐레이션)을 큐레이션으로 잘못 센다
+    /// </summary>
+    private static HashSet<string> CuratedNames(string type, string gender, string tone) => ThreeSyllableCuratedLoader.Entries
+        .Where(e => e.NameType == type && e.Name.Length == 3
+            && !(gender == "male" && e.Gender == "female") && !(gender == "female" && e.Gender == "male")
+            && !(tone == "soft" && e.Tone == "strong") && !(tone == "strong" && e.Tone == "soft"))
+        .Select(e => e.Name)
+        .ToHashSet(StringComparer.Ordinal);
 
     [Theory]
     [InlineData("김", "female", "strong", "hanja")]
@@ -306,6 +368,8 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("김", "male", "soft", "hanja")]
     [InlineData("이", "none", "neutral", "pure-korean")]
     [InlineData("박", "female", "soft", "mixed")]
+    [InlineData("박", "male", "soft", "mixed")]    // 큐레이션이 거르기에서 빠져 10개 요청에 보충이 들어가는 조건
+    [InlineData("김", "male", "soft", "mixed")]    // 캡에 걸려 미룬 조합이 30개 안에 채워지는 조건
     public async Task ThreeSyllable_MoreCount_KeepsSameTop(string lastName, string gender, string tone, string type)
     {
         // 옛 결과(김·여·강함·한자): 10개 = 윤서하·민지혜 … 큐레이션, 20개 = '김요태빈·김요태국 …' 조합 20개(큐레이션 0)
@@ -317,7 +381,7 @@ public class SpecialtyEngineFix1127Tests
         Assert.Equal(ten, twenty.Take(ten.Count));
         Assert.Equal(twenty, thirty.Take(twenty.Count));
         // 큐레이션 이름은 조합보다 늘 앞
-        var curated = CuratedNames();
+        var curated = CuratedNames(type, gender, tone);
         var firstFallback = thirty.FindIndex(n => !curated.Contains(n));
         if (firstFallback >= 0) Assert.All(thirty.Skip(firstFallback), n => Assert.DoesNotContain(n, curated));
     }
@@ -327,11 +391,12 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("김", "male", "strong")]
     [InlineData("김", "male", "soft")]
     [InlineData("남궁", "none", "neutral")]
+    [InlineData("박", "female", "strong")]
     public async Task ThreeSyllable_HanjaFallback_PassesGates_AndFirstSyllableCap(string lastName, string gender, string tone)
     {
         // 조합 폴백: 두음 첫 음절(옛 '김룡요호') 없음, 같은 독음 반복 없음, 공용 관문 통과, 같은 첫 음절 2개까지(옛 20개 중 15개 '요')
         var list = await new ThreeSyllableEngine().GenerateCandidatesAsync(lastName, gender, tone, "hanja", 50);
-        var curated = CuratedNames();
+        var curated = CuratedNames("hanja", gender, tone);
         var fallback = list.Where(c => !curated.Contains(c.Name)).ToList();
         Assert.NotEmpty(fallback);
         foreach (var c in fallback)
@@ -340,7 +405,46 @@ public class SpecialtyEngineFix1127Tests
             Assert.Equal(3, c.Name.Distinct().Count());
             Assert.Null(NamingPrinciples.CommonRejectReason(lastName, c.Name));
         }
-        Assert.All(fallback.GroupBy(c => c.Name[0]), g => Assert.True(g.Count() <= 2, $"첫 음절 '{g.Key}' {g.Count()}개"));
+        // 첫 음절 캡은 순서의 선호 — 같은 첫 음절의 셋째부터는 캡 안의 조합(첫·둘째)이 모두 나온 뒤에만(모자랄 때 채우는 몫)
+        AssertFallbackCapIsPreference(fallback.Select(c => c.Name).ToList(), $"{lastName}/{gender}/{tone}");
+    }
+
+    /// <summary>폴백 목록(순서 그대로)에서 같은 첫 음절의 셋째 이후 이름이 캡 안 이름(첫·둘째)보다 앞에 오지 않는다</summary>
+    private static void AssertFallbackCapIsPreference(List<string> fallbackInOrder, string label)
+    {
+        var seenFirst = new Dictionary<char, int>();
+        int firstOverflow = -1;
+        for (int i = 0; i < fallbackInOrder.Count; i++)
+        {
+            var first = fallbackInOrder[i][0];
+            seenFirst[first] = seenFirst.GetValueOrDefault(first) + 1;
+            bool overflow = seenFirst[first] > 2;
+            if (overflow && firstOverflow < 0) firstOverflow = i;
+            if (!overflow && firstOverflow >= 0)
+                Assert.Fail($"{label}: 캡 안 '{fallbackInOrder[i]}'({i}번)이 캡을 넘은 '{fallbackInOrder[firstOverflow]}'({firstOverflow}번) 뒤");
+        }
+    }
+
+    [Theory]
+    [InlineData("김", "male", "soft", "mixed", 30)]
+    [InlineData("박", "male", "soft", "mixed", 20)]
+    [InlineData("박", "male", "soft", "mixed", 10)]
+    [InlineData("박", "female", "strong", "mixed", 30)]
+    [InlineData("최", "none", "neutral", "mixed", 20)]
+    [InlineData("박", "male", "soft", "pure-korean", 30)]
+    [InlineData("박", "female", "strong", "pure-korean", 20)]
+    [InlineData("박", "female", "strong", "hanja", 50)]
+    [InlineData("최", "female", "strong", "hanja", 10)]
+    public async Task ThreeSyllable_RequestedCount_IsFilled(string lastName, string gender, string tone, string type, int count)
+    {
+        // 1차 수정의 첫 음절 캡은 거르기라 요청보다 적게 냈다(김·혼합·남아·부드러움 30 → 25~26, 박 20 → 17, 박·한자·여아·강함 50 → 45 — 2026-11-27 검토).
+        // 큐레이션이 거르기 전에 count 개 이상이면 보충하지 않던 옛 판단도 모자라게 냈다(박·혼합·남아·부드러움 10 → 7 — 같은 조건 20 은 20).
+        // 캡은 순서의 선호, 보충 판단은 거르기 뒤 수 — 앞의 이름은 그대로(ThreeSyllable_MoreCount_KeepsSameTop)
+        var list = await new ThreeSyllableEngine().GenerateCandidatesAsync(lastName, gender, tone, type, count);
+        Assert.Equal(count, list.Count);
+        Assert.Equal(count, list.Select(c => c.Name).Distinct().Count());
+        var curated = CuratedNames(type, gender, tone);
+        AssertFallbackCapIsPreference(list.Where(c => !curated.Contains(c.Name)).Select(c => c.Name).ToList(), $"{lastName}/{gender}/{tone}/{type}");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -388,6 +492,14 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("강아지")]
     [InlineData("고양이")]
     [InlineData("오렌지")]
+    // 끝 음절이 한 음절 어미와 글자가 같은 명사 — 1차 수정은 '기'·'함'을 떼어 옛 절단과 같았다('물고기' → '물고담·물고뜰' + "'물고'만 따서 썼어요")
+    [InlineData("물고기")]
+    [InlineData("이야기")]
+    [InlineData("꽃향기")]
+    [InlineData("달리기")]
+    [InlineData("보물함")]
+    [InlineData("잠수함")]
+    [InlineData("말싸움")]
     public async Task Company_ThreeSyllableNoun_UsedWhole(string keyword)
     {
         // 옛 결과: '강아지' → '강아솔'·'고양이' → '고양담' + "'강아'만 따서 썼어요"
@@ -396,6 +508,23 @@ public class SpecialtyEngineFix1127Tests
         Assert.All(r.Candidates, c => Assert.True(!c.Name.Contains(keyword[..2], StringComparison.Ordinal) || c.Name.Contains(keyword, StringComparison.Ordinal),
             $"잘린 조각: {c.Name}"));
         Assert.DoesNotContain(r.KeywordNotices, n => n.Contains("따서 썼어요", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("pet", "따뜻한", "따뜻")]   // 하다 어근 + 한
+    [InlineData("pet", "다정함", "다정")]   // 하다 어근 + 함
+    [InlineData("pet", "즐거움", "즐거")]   // ㅂ 불규칙 + 움
+    [InlineData("pet", "새로움", "새로")]
+    [InlineData("pet", "반짝임", "반짝")]   // 받침 있는 어간 + 임(-이다)
+    [InlineData("cafe", "사랑의", "사랑")]  // 명사 + 조사
+    [InlineData("cafe", "정성스러운", "정성")]
+    public async Task Company_InflectedKeyword_StillClipped(string industry, string keyword, string root)
+    {
+        // 꾸미는 말은 그대로 어미를 뗀다 — 명사 보호(물고기·보물함)가 '따뜻한담' 같은 원형 조립으로 번지지 않게
+        var r = await new CompanyNamingEngine().GenerateAsync(industry, new[] { keyword }, "warm", "all", 0, 12);
+        Assert.Contains(r.Candidates, c => c.Name.Contains(root, StringComparison.Ordinal));
+        Assert.DoesNotContain(r.Candidates, c => c.Name.Contains(keyword, StringComparison.Ordinal));
+        Assert.Contains(r.KeywordNotices, n => n.Contains($"'{root}'만 따서 썼어요", StringComparison.Ordinal));
     }
 
     [Theory]

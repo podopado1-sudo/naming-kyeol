@@ -470,9 +470,38 @@ public class CompanyNamingEngine : ICompanyNamingEngine
             .ToList();
     }
 
-    /// <summary>활용 어미 — 사용자는 "정성스러운"처럼 꾸미는 말로 넣는다</summary>
-    private static readonly string[] KeywordSuffixes =
-        { "스러운", "스런", "로운", "러운", "하는", "다운", "한", "함", "움", "임", "기", "의" };
+    /// <summary>
+    /// 여러 음절 활용 어미 — 사용자는 "정성스러운"처럼 꾸미는 말로 넣는다. 꾸미는 말에만 붙는 끝이라 떼어도 명사를 자르지 않는다
+    /// </summary>
+    private static readonly string[] AdjectiveEndings =
+        { "스러운", "스런", "로운", "러운", "하는", "다운" };
+
+    /// <summary>
+    /// 한 음절 어미 — 3음절 명사의 끝 음절과 글자가 같아(보물함·프라임·말싸움) 어간 꼴이 맞을 때만 뗀다(<see cref="StripOneSyllableEnding"/>).
+    /// '기'는 넣지 않는다 — 3음절 '-기'는 명사(물고기·이야기·꽃향기·비행기)나 명사가 된 동사(달리기)라 떼면 다른 말이 된다(2026-11-27 검토 — '물고기' → '물고담')
+    /// </summary>
+    private static readonly string[] OneSyllableEndings = { "한", "함", "움", "임", "의" };
+
+    /// <summary>
+    /// '-함'·'-한'으로 끝나지만 하다 형용사가 아닌 명사 — 상자 函(보물함·우편함)·배 艦(잠수함)과 '최대한'·'무제한'.
+    /// '따뜻한'·'다정함'처럼 하다 어근 + 한/함 은 꾸미는 말로 흔히 넣어 기본은 떼고, 이 목록만 원형으로 쓴다
+    /// </summary>
+    private static readonly HashSet<string> NounsEndingLikeHada = new(StringComparer.Ordinal)
+    {
+        "보물함", "보석함", "우편함", "사물함", "신발함", "편지함", "저금함", "투표함", "수납함", "소품함",
+        "반지함", "약품함", "공구함", "모금함", "분실함", "건의함", "기부함", "선물함", "서류함", "문서함",
+        "잠수함", "구축함", "순양함", "최대한", "무제한",
+    };
+
+    /// <summary>
+    /// '-움' 앞 어간 끝 음절 — ㅂ 불규칙 형용사의 명사형(새롭 → 새로움·즐겁 → 즐거움·그립 → 그리움·고맙 → 고마움·귀엽 → 귀여움·반갑 → 반가움·
+    /// 무섭 → 무서움·가볍 → 가벼움·놀랍 → 놀라움·어렵 → 어려움·정겹 → 정겨움·아쉽 → 아쉬움·아깝 → 아까움). 그 밖의 '-움'은 '-우다' 동사의
+    /// 명사형이 굳은 말(말싸움·꽃피움·꿈채움)이라 원형으로 쓴다
+    /// </summary>
+    private static readonly HashSet<char> BieupIrregularStemEnds = new()
+    {
+        '로', '거', '가', '까', '러', '리', '마', '여', '서', '벼', '라', '려', '겨', '쉬', '더',
+    };
 
     /// <summary>
     /// 키워드에서 이름 재료로 쓸 말 — <see cref="Text"/> 는 어미를 뗀 어근(<see cref="Clipped"/>) 또는 원형,
@@ -488,11 +517,13 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     ///
     /// 예전에는 1~2음절 한글만 재료가 됐다. "정성스러운"을 넣으면 이름에 흔적도 안 남아
     /// 입력이 무시된 것처럼 보였다. 활용 어미를 벗겨 1~2음절 어근을 뽑아낸다(Clipped).
-    /// 정성스러운→정성 / 따뜻함→따뜻 / 새로움→새로 / 다정한→다정
+    /// 정성스러운→정성 / 따뜻함→따뜻 / 새로움→새로 / 다정한→다정 / 반짝임→반짝 / 사랑의→사랑
     ///
     /// 어미가 없는 3음절 이상 낱말은 자르지 않는다(2026-11-27 company-keyword-truncated) — 옛 마지막 줄 root[..2] 가 명사까지 앞 두 글자로 잘라
     /// '무지개' → '무지'(+ 어미 '무지담')·'강아지' → '강아'·'고양이' → '고양'·'해바라기' → '해바'를 키워드 예약 자리에 앉히고 "'무지'만 따서 썼어요"라 했다.
     /// 3음절은 원형 그대로(한 음절 어미와 4음절), 4음절 이상은 넣지 않고 '길어서 넣지 못했어요'로 안내한다(TooLong).
+    /// 한 음절 어미(<see cref="OneSyllableEndings"/>)는 명사의 끝 음절과 글자가 같아, 어간 꼴이 맞을 때만 뗀다(<see cref="StripOneSyllableEnding"/>) —
+    /// 1차 수정은 '기'·'함'을 무조건 떼어 '물고기' → '물고'·'이야기' → '이야'·'꽃향기' → '꽃향'·'보물함' → '보물'이 옛 절단과 같았다(같은 날 검토).
     ///
     /// 절단한 조각은 원형이 아니므로 리터럴 보너스(ScoreIndustryFit)를 주지 않는다 —
     /// "요청한 말이 그대로 남았다"고 볼 수 없기 때문이다.
@@ -503,14 +534,41 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         if (!keyword.All(IsHangulSyllable)) return null;
         if (keyword.Length is 1 or 2) return new KeywordRoot(keyword, Clipped: false, TooLong: false);
 
-        foreach (var suffix in KeywordSuffixes)
+        foreach (var ending in AdjectiveEndings)
         {
-            if (!keyword.EndsWith(suffix, StringComparison.Ordinal)) continue;
-            var stem = keyword[..^suffix.Length];
+            if (!keyword.EndsWith(ending, StringComparison.Ordinal)) continue;
+            var stem = keyword[..^ending.Length];
             if (stem.Length is 1 or 2) return new KeywordRoot(stem, Clipped: true, TooLong: false);
         }
 
+        if (StripOneSyllableEnding(keyword) is { } oneSyllableStem)
+            return new KeywordRoot(oneSyllableStem, Clipped: true, TooLong: false);
+
         return new KeywordRoot(keyword, Clipped: false, TooLong: keyword.Length > MaxLiteralKeywordLength);
+    }
+
+    /// <summary>
+    /// 3음절 키워드의 한 음절 어미를 떼어 2음절 어간을 돌려준다 — 어간 꼴이 그 어미와 맞을 때만, 아니면 null(원형을 쓴다):
+    ///   '-한'·'-함' — 하다 어근(따뜻·다정·행복). 상자·배 명사(<see cref="NounsEndingLikeHada"/> — 보물함·잠수함)는 원형
+    ///   '-움' — ㅂ 불규칙 형용사의 명사형(<see cref="BieupIrregularStemEnds"/> — 새로움·즐거움). 말싸움·꽃피움은 원형
+    ///   '-임' — 어간 끝에 받침이 있는 '-이다' 동사의 명사형(반짝임·움직임·일렁임). 프라임·첫모임은 원형
+    ///   '-의' — 명사 + 조사(사랑의·바다의)
+    /// 4음절 이상 + 한 음절 어미는 어간이 3음절이라 옛 규칙에서도 떼지 않았다(원형이 길어 넣지 못한다는 안내)
+    /// </summary>
+    private static string? StripOneSyllableEnding(string keyword)
+    {
+        if (keyword.Length != 3) return null;
+        var ending = keyword[2..];
+        if (Array.IndexOf(OneSyllableEndings, ending) < 0) return null;
+        var stem = keyword[..2];
+        return ending switch
+        {
+            "한" or "함" => NounsEndingLikeHada.Contains(keyword) ? null : stem,
+            "움" => BieupIrregularStemEnds.Contains(stem[^1]) ? stem : null,
+            "임" => KoreanUtils.HasFinalConsonant(stem[^1]) ? stem : null,
+            "의" => stem,
+            _ => null,
+        };
     }
 
     /// <summary>

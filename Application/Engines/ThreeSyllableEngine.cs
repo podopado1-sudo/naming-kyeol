@@ -217,8 +217,10 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             }
         }
 
-        // 2단계: 부족하면 기존 모프 조합으로 보충
-        if (candidates.Count < count)
+        // 2단계: 부족하면 기존 모프 조합으로 보충 — '부족'은 아래 거르기를 지난 큐레이션 수로 판단한다. 옛 판단은 거르기 전 수라
+        // 큐레이션이 count 개 이상 있다가 거르기(금칙어·생활어·성 경계·음운·부정 연상)에서 빠지면 보충 없이 모자란 채로 냈다
+        // (박·혼합·남아·부드러움 10개 요청 → 7개, 같은 조건 20개 요청은 20개 — 2026-11-27 검토 뒤 실측)
+        if (candidates.Count(PassesNameFilters) < count)
         {
             List<ThreeSyllableCandidate> morphCandidates;
             switch (nameType.ToLower())
@@ -247,29 +249,24 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             }
         }
 
-        // 금칙어/부정적 발음 필터링
-        candidates = candidates
-            .Where(c => !ContainsForbiddenWord(c.Name))
-            .Where(c => !ContainsCollisionWord(c.Name))
+        candidates = candidates.Where(PassesNameFilters).ToList();
+
+        // 금칙어/부정적 발음 거르기 — 큐레이션 보충 판단(2단계)과 최종 목록이 같은 술어를 쓴다
+        bool PassesNameFilters(ThreeSyllableCandidate c) =>
+            !ContainsForbiddenWord(c.Name)
+            && !ContainsCollisionWord(c.Name)
             // 생성 경로 공용 거르기(NamingPrinciples.SurnameRejectReason, 2026-11-27 BE-4): 성과 같은 첫 글자(이 + 이슬윤), 공용 금칙어(이름 안·성과 이름 경계)
-            .Where(c => NamingPrinciples.SurnameRejectReason(lastName, c.Name) == null)
-            .ToList();
-
-        // 음운 하드필터 (2026-04-21 옵션 C Phase 2):
-        // 존재 불가 이름(박가/밥보/맛다류 동일자음 중복)만 배제.
-        // 경음화/비음화/격음화 등 자연 변동은 통과.
-        // 성 안의 경계는 보지 않는다 — 성 마지막 음절부터(성과 이름 경계 + 이름 안). 옛 검사는 성 + 이름 전체라 '독고'(ㄱ+ㄱ) 안에서 걸려 독고 씨 결과가 0개였다(2026-11-27)
-        candidates = candidates
-            .Where(c => !KoreanUtils.IsPhonologicallyBlocked(SurnameBoundaryAndName(lastName, c)))
-            .ToList();
-
-        // 형태소 부정연상 하드필터 (2026-04-21 옵션 C Phase 3):
-        // "허하X", "박하X", "안돼X" 등 성+이름이 명백한 부정 의미 단어를 형성하면 배제.
-        // 기존 AestheticEngine이 감점 처리하던 걸 ThreeSyllableEngine도 사전 필터로 공유.
-        // DetectNegativePatterns가 "성명조합_부정연상:" 접두사로 반환하는 결과만 차단 대상.
-        candidates = candidates
-            .Where(c => !HasSurnameNameNegativeAssociation(c.FullName))
-            .ToList();
+            && NamingPrinciples.SurnameRejectReason(lastName, c.Name) == null
+            // 음운 하드필터 (2026-04-21 옵션 C Phase 2):
+            // 존재 불가 이름(박가/밥보/맛다류 동일자음 중복)만 배제.
+            // 경음화/비음화/격음화 등 자연 변동은 통과.
+            // 성 안의 경계는 보지 않는다 — 성 마지막 음절부터(성과 이름 경계 + 이름 안). 옛 검사는 성 + 이름 전체라 '독고'(ㄱ+ㄱ) 안에서 걸려 독고 씨 결과가 0개였다(2026-11-27)
+            && !KoreanUtils.IsPhonologicallyBlocked(SurnameBoundaryAndName(lastName, c))
+            // 형태소 부정연상 하드필터 (2026-04-21 옵션 C Phase 3):
+            // "허하X", "박하X", "안돼X" 등 성+이름이 명백한 부정 의미 단어를 형성하면 배제.
+            // 기존 AestheticEngine이 감점 처리하던 걸 ThreeSyllableEngine도 사전 필터로 공유.
+            // DetectNegativePatterns가 "성명조합_부정연상:" 접두사로 반환하는 결과만 차단 대상.
+            && !HasSurnameNameNegativeAssociation(c.FullName);
 
         // gender/tone 보너스를 발음 점수에 가산하여 정렬
         var normalizedGender = (gender ?? "none").ToLower();
@@ -285,23 +282,31 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         // 옛 정렬은 발음 점수 하나라 한자 조합(감점 없음 + 성별·톤 일치 +12)이 큐레이션을 이겨, '한자' 유형을 10개 → 20개로 늘리면
         // 앞에 보이던 큐레이션 이름(윤서하·민지혜)이 빠지고 '김요태빈·김요태국·김요하빈 …'(20개 중 15개가 '요')이 자리를 채웠다
         // (2026-11-27 three-syllable-hanja-combos-outrank). 감점만으로는 그 가산이 상쇄해 순서를 지킬 수 없어 갈래로 나눈다 —
-        // 그래서 개수를 늘려도 앞의 이름은 그대로다(10개 요청 = 20개 요청의 앞 10개). 폴백은 같은 첫 음절을 MaxFallbackPerFirstSyllable 개까지만
-        // (순우리말 '여울X'·혼합·한자 '요X' 같은 조각 조립 군집). 화면 점수는 발음 점수 그대로라 큐레이션 끝 이름보다 높은 폴백 점수가 뒤에 올 수 있다
+        // 그래서 개수를 늘려도 앞의 이름은 그대로다(10개 요청 = 20개 요청의 앞 10개). 폴백은 같은 첫 음절을 MaxFallbackPerFirstSyllable 개까지 먼저 싣고
+        // (순우리말 '여울X'·혼합·한자 '요X' 같은 조각 조립 군집), 그래도 모자라면 캡에 걸려 미룬 폴백을 발음 점수 순으로 뒤에 채운다 — 캡은 순서의 선호이지
+        // 거르기가 아니다(1차 수정은 거르기라 혼합 30개 요청이 흔한 성 대부분에서 25~26개·박 남아 부드러움 20개 요청이 17개로 줄었다 — 같은 날 검토).
+        // 어느 칸이 캡 안인지는 그보다 높은 폴백만으로 정해지므로 앞의 이름이 개수에 따라 바뀌지 않는다.
+        // 화면 점수는 발음 점수 그대로라 큐레이션 끝 이름보다 높은 폴백 점수가 뒤에 올 수 있다
         var firstSyllableCounts = new Dictionary<char, int>();
-        var top = new List<ThreeSyllableCandidate>(count);
+        var preferred = new List<ThreeSyllableCandidate>();
+        var deferred = new List<ThreeSyllableCandidate>();
         foreach (var c in candidates
             .OrderByDescending(c => curatedNames.Contains(c.Name))
             .ThenByDescending(c => c.PronunciationScore))
         {
-            if (top.Count >= count) break;
             if (!curatedNames.Contains(c.Name))
             {
                 var first = c.Name[0];
-                if (firstSyllableCounts.GetValueOrDefault(first) >= MaxFallbackPerFirstSyllable) continue;
+                if (firstSyllableCounts.GetValueOrDefault(first) >= MaxFallbackPerFirstSyllable)
+                {
+                    deferred.Add(c);
+                    continue;
+                }
                 firstSyllableCounts[first] = firstSyllableCounts.GetValueOrDefault(first) + 1;
             }
-            top.Add(c);
+            preferred.Add(c);
         }
+        var top = preferred.Concat(deferred).Take(count).ToList();
 
         // 음운 특성 노트 부착 (감점 없음, Explanation 용도):
         // 상위 후보에만 생성해서 불필요한 연산 절감.
@@ -419,7 +424,10 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     /// </summary>
     private const double HanjaFallbackPenalty = 12.0;
 
-    /// <summary>조합 폴백에서 같은 첫 음절의 최대 개수 — 창의 엔진의 첫음절 캡(2)과 같다. 큐레이션 이름은 세지 않고 빼지도 않는다</summary>
+    /// <summary>
+    /// 조합 폴백에서 같은 첫 음절을 먼저 싣는 개수 — 창의 엔진의 첫음절 캡(2)과 같다. 큐레이션 이름은 세지 않고 빼지도 않는다.
+    /// 거르기가 아니라 순서의 선호다 — 셋째부터는 캡 안의 폴백이 모두 실린 뒤 요청 개수가 모자랄 때만 뒤에 채운다
+    /// </summary>
     private const int MaxFallbackPerFirstSyllable = 2;
 
     /// <summary>

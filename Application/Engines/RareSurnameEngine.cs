@@ -65,8 +65,13 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// </summary>
     private const int MaxPerSecondSyllable = 3;
 
-    /// <summary>종합 점수를 매길 후보 수 — 발음 조화로 넓게 고른 앞쪽(요청 개수의 3배, 최소 30)만 ScoringService 로 채점한다</summary>
-    public static int ShortlistSize(int count) => Math.Max(count * 3, 30);
+    /// <summary>
+    /// 종합 점수를 매길 후보 수 — 발음 조화로 넓게 고른 앞쪽(요청 개수의 4배, 최소 120)만 ScoringService 로 채점한다.
+    /// 옛 크기(3배, 최소 30)는 받침 있는 성(김·남궁·봉·탁)마다 앞쪽 30개가 거의 같아, 종합 점수가 같은 30개의 순서만 바꿨다 —
+    /// 김·남궁 상위 10 이 순서만 다른 같은 10개(9/10, 2026-11-27 검토). 120 이면 종합 점수(성씨 획수 수리·발음오행 사슬·성+이름 연음)가
+    /// 성씨마다 다른 이름을 올리고, 그보다 넓혀도 10개 요청의 결과는 같다(실측 160·200). 요청 하나에 채점 120~200번(약 50ms)
+    /// </summary>
+    public static int ShortlistSize(int count) => Math.Max(count * 4, 120);
 
     private readonly IScoringService _scoring;
 
@@ -357,8 +362,11 @@ public class RareSurnameEngine : IRareSurnameEngine
 
     /// <summary>
     /// 발음 조화 점수만 계산 — 한자 옵션은 비워 둔다 (전체 후보 채점용). 0~100, 항목마다 연속값이라 상한에 몰리지 않는다:
-    ///   기본 40 + 성씨 끝소리 ↔ 이름 첫소리 연결 0~20 + 이름 두 글자 음령오행 0~8 + 성+이름 초성 다양성 0~10
+    ///   기본 32 + 성씨 끝소리 ↔ 이름 첫소리 연결 0~20(받침 종류별 소리 변화 — <see cref="EvalSurnameJoint"/>) + 이름 두 글자 음령오행 0~8
+    ///   + 성씨 끝 글자 → 이름 첫 글자 음령오행 0~8 + 성+이름 초성 다양성 0~10
     ///   + 리듬 0~10(성+이름 전체 6 · 이름 안 받침 리듬 4) + 이름다움(이름 자리 음절의 흔함) 0~8 + 받침 수 0~4.
+    /// 1차 수정(기본 40, 성씨 쪽은 받침 유무뿐)은 받침 있는 성끼리 앞쪽 후보가 거의 같아 김·남궁이 순서만 다른 같은 10개였다 —
+    /// 받침 종류와 성씨 초성의 음령오행을 더해(기본 40 → 32) 성씨마다 앞쪽이 갈리게 했다(같은 날 검토).
     /// 옛 산식은 항목마다 구간 점수(+15/+8/−5 등)라 조건을 다 채운 조합 수백 개가 100(받침 없는 성 99·복성 98)에 몰려,
     /// 성이 달라도 같은 이름 10개가 같은 점수·같은 순서였다(rare-surname-score-saturated, 2026-11-27 — 김·봉 2025-03-02 10개 모두 100).
     /// 음절 길이 가산(3음절 +5·4음절 +3)은 한 요청 안 후보가 모두 같은 길이라 가르지 못해 뺐다.
@@ -366,13 +374,14 @@ public class RareSurnameEngine : IRareSurnameEngine
     private static RareSurnameCandidate ScoreCandidateCore(string lastName, string name)
     {
         var fullName = lastName + name;
-        double score = 40; // 기준점
+        double score = 32; // 기준점
         var reasons = new List<string>();
 
-        // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~20) — 받침 유무 × 이름 첫 초성(연음·비음·유음·경음화)
-        double flowRatio = NamingPrinciples.EvalSurnameFlow(lastName, name);
+        // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~20) — 받침이 있으면 받침 종류(7종성)마다 실제 소리 변화(비음화·유음화·경음화·격음화)를 본다
+        var (flowRatio, jointNote) = EvalSurnameJoint(lastName, name);
         score += flowRatio * 20;
-        if (flowRatio >= 0.85) reasons.Add("성씨와 이름 첫소리 연결이 매우 자연스러움");
+        if (jointNote != null) reasons.Add(jointNote);
+        else if (flowRatio >= 0.85) reasons.Add("성씨와 이름 첫소리 연결이 매우 자연스러움");
         else if (flowRatio >= 0.65) reasons.Add("성씨와 이름 첫소리 연결 무난");
         else reasons.Add("성씨와 이름 첫소리 연결이 다소 딱딱함");
 
@@ -386,6 +395,16 @@ public class RareSurnameEngine : IRareSurnameEngine
             score += ohaengRatio * 8;
             if (ohaengRatio >= 0.85) reasons.Add("이름 두 글자 음령오행 상생");
             else if (ohaengRatio <= 0.2) reasons.Add("이름 두 글자 음령오행 상극");
+        }
+
+        // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 (0~8) — 같은 산식(EvalOhaengSynergy)을 성과 이름 경계에. 종합 점수의 발음오행(HarmonyEngine —
+        // 성+이름 전체 사슬)과 같은 방향이다. 옛 산식은 이름 두 글자만 봐서 성씨의 초성(봉 ㅂ 水·탁 ㅌ 火·김 ㄱ 木)이 순위를 가르지 못했다
+        if (first != null)
+        {
+            double surnameOhaeng = NamingPrinciples.EvalOhaengSynergy(lastName[^1].ToString(), first);
+            score += surnameOhaeng * 8;
+            if (surnameOhaeng >= 0.85) reasons.Add("성씨와 이름 첫 글자 음령오행 상생");
+            else if (surnameOhaeng <= 0.2) reasons.Add("성씨와 이름 첫 글자 음령오행 상극");
         }
 
         // 3. 성+이름 초성 다양성 (0~10)
@@ -438,6 +457,54 @@ public class RareSurnameEngine : IRareSurnameEngine
             HarmonyScore = (int)Math.Clamp(Math.Round(score, MidpointRounding.AwayFromZero), 0, 100),
             HarmonyReason = string.Join("; ", reasons)
         };
+    }
+
+    /// <summary>
+    /// 성씨 끝 받침 ↔ 이름 첫 초성 (0~1, 소리가 바뀌면 그 까닭 문장). 받침이 없으면 <see cref="NamingPrinciples.EvalSurnameFlow"/> 그대로.
+    /// 받침이 있으면 받침을 7종성으로 묶어(<see cref="PhonologyJointLoader.NormalizeFinal"/>) 표준 발음법의 소리 변화를 본다 —
+    ///   장애음 받침(ㄱ·ㄷ·ㅂ — 탁·국·복): ㄴ·ㅁ 앞 비음화(탁민 → [탕민]) · ㄹ 앞 비음화(탁린 → [탕닌]) · 평음 앞 경음화(탁수 → [탁쑤]) · ㅎ 앞 격음화(탁하 → [타카])
+    ///   ㄴ 받침(편·반·진): ㄹ 앞 유음화(편리 → [펼리]) / ㄹ 받침: ㄴ 앞 유음화(설나 → [설라]) / ㅁ·ㅇ 받침(김·남궁·봉): ㄹ 앞 비음화(김리 → [김니])
+    ///   울림소리 받침(ㄴ·ㄹ·ㅁ·ㅇ) 뒤 평음은 그대로 난다(김가 [김가]) — 받침 없는 성의 평음과 같은 값.
+    /// 공용 함수는 받침 유무만 보고 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 적용해, 김·남궁·봉·탁·편이 같은 이름에 같은 점수를 받았다
+    /// (rare-surname-score-saturated 검토 2026-11-27 — 김·남궁 상위 10 이 순서만 다른 같은 10개). 공용 함수는 다른 엔진도 써서 여기서만 세분한다.
+    /// 이름 첫 초성이 ㅇ이면 연음(김아 → [기마])이든 아니든(봉아 [봉아]) 공용 함수와 같은 1.0, 격음·경음 초성은 공용 함수와 같은 0.65.
+    /// </summary>
+    private static (double Ratio, string? Note) EvalSurnameJoint(string lastName, string name)
+    {
+        if (string.IsNullOrEmpty(lastName) || string.IsNullOrEmpty(name))
+            return (NamingPrinciples.EvalSurnameFlow(lastName, name), null);
+
+        var (_, _, rawFinal) = KoreanUtils.Decompose(lastName[^1]);
+        if (string.IsNullOrEmpty(rawFinal))
+            return (NamingPrinciples.EvalSurnameFlow(lastName, name), null);
+
+        var final_ = PhonologyJointLoader.NormalizeFinal(rawFinal);
+        var (initial, _, _) = KoreanUtils.Decompose(name[0]);
+        bool obstruentFinal = final_ is "ㄱ" or "ㄷ" or "ㅂ";
+        string pair = $"{lastName[^1]}{name[0]}";
+
+        switch (initial)
+        {
+            case "ㅇ":
+                return (1.0, null);
+            case "ㄴ" or "ㅁ":
+                if (obstruentFinal) return (0.45, $"성씨 받침 '{final_}'이 '{initial}' 앞에서 콧소리로 바뀜(비음화 — {pair})");
+                if (final_ == "ㄹ" && initial == "ㄴ") return (0.45, $"성씨 받침 'ㄹ' 뒤 'ㄴ'이 'ㄹ'로 바뀜(유음화 — {pair})");
+                return (initial == "ㄴ" ? 0.9 : 0.85, null);
+            case "ㄹ":
+                if (obstruentFinal) return (0.35, $"성씨 받침 '{final_}'과 'ㄹ'이 함께 콧소리로 바뀜(비음화 — {pair})");
+                if (final_ == "ㄴ") return (0.45, $"성씨 받침 'ㄴ'이 'ㄹ' 앞에서 'ㄹ'로 바뀜(유음화 — {pair})");
+                if (final_ is "ㅁ" or "ㅇ") return (0.5, $"성씨 받침 '{final_}' 뒤 'ㄹ'이 'ㄴ'으로 바뀜(비음화 — {pair})");
+                return (0.85, null);
+            case "ㄱ" or "ㄷ" or "ㅂ" or "ㅅ" or "ㅈ":
+                if (obstruentFinal) return (0.5, $"성씨 받침 '{final_}' 뒤 '{initial}'이 된소리로 남(경음화 — {pair})");
+                return (0.75, null);
+            case "ㅎ":
+                if (obstruentFinal) return (0.5, $"성씨 받침 '{final_}'과 'ㅎ'이 거센소리로 합쳐짐(격음화 — {pair})");
+                return (0.65, null);
+            default:
+                return (0.65, null);
+        }
     }
 
     /// <summary>
