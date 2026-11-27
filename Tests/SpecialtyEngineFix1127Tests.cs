@@ -651,6 +651,12 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("보물함")]
     [InlineData("잠수함")]
     [InlineData("말싸움")]
+    // 재검토(2026-11-27): 상자·배 명사와 한자어가 어미처럼 잘렸다 — 보관함 → '보관'·전투함 → '전투'·최소한 → '최소'·무책임 → '무책'·아리움 → '아리'
+    [InlineData("보관함")]
+    [InlineData("전투함")]
+    [InlineData("최소한")]
+    [InlineData("무책임")]
+    [InlineData("아리움")]
     public async Task Company_ThreeSyllableNoun_UsedWhole(string keyword)
     {
         // 옛 결과: '강아지' → '강아솔'·'고양이' → '고양담' + "'강아'만 따서 썼어요"
@@ -676,6 +682,36 @@ public class SpecialtyEngineFix1127Tests
         Assert.Contains(r.Candidates, c => c.Name.Contains(root, StringComparison.Ordinal));
         Assert.DoesNotContain(r.Candidates, c => c.Name.Contains(keyword, StringComparison.Ordinal));
         Assert.Contains(r.KeywordNotices, n => n.Contains($"'{root}'만 따서 썼어요", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("pet", "따뜻한", "'따뜻한'은 '따뜻하다'를 꾸미는 말로 쓴 꼴이라 '따뜻'만 따서 썼어요.")]
+    [InlineData("cafe", "정성스러운", "'정성스러운'은 '정성스럽다'를 꾸미는 말로 쓴 꼴이라 '정성'만 따서 썼어요.")]
+    [InlineData("cafe", "향기로운", "'향기로운'은 '향기롭다'를 꾸미는 말로 쓴 꼴이라 '향기'만 따서 썼어요.")]
+    [InlineData("cafe", "꽃다운", "'꽃다운'은 '꽃답다'를 꾸미는 말로 쓴 꼴이라 '꽃'만 따서 썼어요.")]
+    [InlineData("cafe", "사랑하는", "'사랑하는'은 '사랑하다'를 꾸미는 말로 쓴 꼴이라 '사랑'만 따서 썼어요.")]
+    [InlineData("pet", "다정함", "'다정함'은 '다정하다'의 명사형이라 '다정'만 따서 썼어요.")]
+    [InlineData("pet", "즐거움", "'즐거움'은 '즐겁다'의 명사형이라 '즐거'만 따서 썼어요.")]
+    [InlineData("pet", "새로움", "'새로움'은 '새롭다'의 명사형이라 '새로'만 따서 썼어요.")]
+    [InlineData("pet", "반짝임", "'반짝임'은 '반짝이다'의 명사형이라 '반짝'만 따서 썼어요.")]
+    [InlineData("cafe", "사랑의", "'사랑의'는 '사랑'에 조사 '의'가 붙은 말이라 '사랑'만 따서 썼어요.")]
+    public async Task Company_ClippedNotice_SaysWhy(string industry, string keyword, string expected)
+    {
+        // 재검토(2026-11-27): 옛 안내 "'따뜻한'은 그대로 넣기엔 길어 '따뜻'만 따서 썼어요"는 세 글자 낱말을 통째로 쓰는 규칙(물고기담)과 맞지 않았다 —
+        // 길어서가 아니라 활용한 꼴(꾸미는 말·명사형)이나 조사가 붙은 말이라 뗐다. 기대 문장은 손으로 적은 기본형
+        var r = await new CompanyNamingEngine().GenerateAsync(industry, new[] { keyword }, "warm", "all", 0, 12);
+        Assert.Contains(expected, r.KeywordNotices);
+    }
+
+    [Fact]
+    public async Task Company_ClippedAndLongNotices_DoNotContradict()
+    {
+        // '따뜻한, 해바라기' — 한 안내는 '세 글자까지의 우리말이 들어갈 수 있어요', 다른 안내는 세 글자 '따뜻한'을 '길어' 잘랐다고 했다
+        var r = await new CompanyNamingEngine().GenerateAsync("pet", new[] { "따뜻한", "해바라기" }, "warm", "all", 0, 12);
+        var clipped = Assert.Single(r.KeywordNotices, n => n.Contains("따서 썼어요", StringComparison.Ordinal));
+        Assert.DoesNotContain("길어", clipped, StringComparison.Ordinal);
+        var tooLong = Assert.Single(r.KeywordNotices, n => n.Contains("해바라기", StringComparison.Ordinal));
+        Assert.Contains("세 글자까지의 우리말이 들어갈 수 있어요", tooLong, StringComparison.Ordinal);
     }
 
     [Theory]

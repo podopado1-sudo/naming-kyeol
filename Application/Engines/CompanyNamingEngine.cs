@@ -491,23 +491,31 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         "보물함", "보석함", "우편함", "사물함", "신발함", "편지함", "저금함", "투표함", "수납함", "소품함",
         "반지함", "약품함", "공구함", "모금함", "분실함", "건의함", "기부함", "선물함", "서류함", "문서함",
         "잠수함", "구축함", "순양함", "최대한", "무제한",
+        // 2026-11-27 재검토 — 보관함(保管函)·전투함(戰鬪艦)·최소한(最小限)이 '보관'·'전투'·'최소'로 잘렸다
+        "보관함", "전투함", "최소한",
     };
 
+    /// <summary>'-임'으로 끝나지만 '-이다' 동사의 명사형이 아닌 명사 — 무책임(無責任)이 '무책'으로 잘렸다(2026-11-27 재검토)</summary>
+    private static readonly HashSet<string> NounsEndingLikeIm = new(StringComparer.Ordinal) { "무책임" };
+
     /// <summary>
-    /// '-움' 앞 어간 끝 음절 — ㅂ 불규칙 형용사의 명사형(새롭 → 새로움·즐겁 → 즐거움·그립 → 그리움·고맙 → 고마움·귀엽 → 귀여움·반갑 → 반가움·
-    /// 무섭 → 무서움·가볍 → 가벼움·놀랍 → 놀라움·어렵 → 어려움·정겹 → 정겨움·아쉽 → 아쉬움·아깝 → 아까움). 그 밖의 '-움'은 '-우다' 동사의
-    /// 명사형이 굳은 말(말싸움·꽃피움·꿈채움)이라 원형으로 쓴다
+    /// '-움' 앞 어간 — ㅂ 불규칙 형용사의 명사형(새롭 → 새로움·즐겁 → 즐거움·그립 → 그리움·고맙 → 고마움·귀엽 → 귀여움·반갑 → 반가움·
+    /// 무섭 → 무서움·가볍 → 가벼움·놀랍 → 놀라움·어렵 → 어려움·정겹 → 정겨움·아쉽 → 아쉬움·아깝 → 아까움·외롭 → 외로움 …). 그 밖의 '-움'은 '-우다' 동사의
+    /// 명사형이 굳은 말(말싸움·꽃피움·꿈채움)이나 지은 이름(아리움)이라 원형으로 쓴다. 옛 판정은 어간 끝 음절만 봐(리 — 그리움) 아리움을 '아리'로 잘랐다
+    /// (2026-11-27 재검토). 두 음절 어간으로 본다 — 안내가 '즐겁다'처럼 기본형을 말하므로 기본형을 아는 말만 뗀다
     /// </summary>
-    private static readonly HashSet<char> BieupIrregularStemEnds = new()
+    private static readonly HashSet<string> BieupIrregularStems = new(StringComparer.Ordinal)
     {
-        '로', '거', '가', '까', '러', '리', '마', '여', '서', '벼', '라', '려', '겨', '쉬', '더',
+        "새로", "즐거", "그리", "고마", "귀여", "반가", "무서", "가벼", "놀라", "어려", "정겨", "아쉬", "아까",
+        "외로", "괴로", "서러", "부러", "두려", "가까", "차가", "뜨거", "무거", "미더", "사나",
     };
 
     /// <summary>
     /// 키워드에서 이름 재료로 쓸 말 — <see cref="Text"/> 는 어미를 뗀 어근(<see cref="Clipped"/>) 또는 원형,
     /// <see cref="TooLong"/> 이면 원형이 상호 길이(4음절)에 들어가지 않아 재료로 쓰지 않는다(Text 는 원형 그대로 — 금칙어 판정용).
+    /// <see cref="Ending"/> 은 뗀 끝(어미·조사 — 안내가 그 까닭을 말한다), 자르지 않았으면 null.
     /// </summary>
-    private readonly record struct KeywordRoot(string Text, bool Clipped, bool TooLong);
+    private readonly record struct KeywordRoot(string Text, bool Clipped, bool TooLong, string? Ending = null);
 
     /// <summary>원형을 재료로 쓰는 가장 긴 키워드 — 3음절 + 한 음절 어미(담·솔·뜰 …) = 4음절이 상호 최대 길이다</summary>
     private const int MaxLiteralKeywordLength = 3;
@@ -538,11 +546,11 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         {
             if (!keyword.EndsWith(ending, StringComparison.Ordinal)) continue;
             var stem = keyword[..^ending.Length];
-            if (stem.Length is 1 or 2) return new KeywordRoot(stem, Clipped: true, TooLong: false);
+            if (stem.Length is 1 or 2) return new KeywordRoot(stem, Clipped: true, TooLong: false, Ending: ending);
         }
 
         if (StripOneSyllableEnding(keyword) is { } oneSyllableStem)
-            return new KeywordRoot(oneSyllableStem, Clipped: true, TooLong: false);
+            return new KeywordRoot(oneSyllableStem, Clipped: true, TooLong: false, Ending: keyword[2..]);
 
         return new KeywordRoot(keyword, Clipped: false, TooLong: keyword.Length > MaxLiteralKeywordLength);
     }
@@ -550,8 +558,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// <summary>
     /// 3음절 키워드의 한 음절 어미를 떼어 2음절 어간을 돌려준다 — 어간 꼴이 그 어미와 맞을 때만, 아니면 null(원형을 쓴다):
     ///   '-한'·'-함' — 하다 어근(따뜻·다정·행복). 상자·배 명사(<see cref="NounsEndingLikeHada"/> — 보물함·잠수함)는 원형
-    ///   '-움' — ㅂ 불규칙 형용사의 명사형(<see cref="BieupIrregularStemEnds"/> — 새로움·즐거움). 말싸움·꽃피움은 원형
-    ///   '-임' — 어간 끝에 받침이 있는 '-이다' 동사의 명사형(반짝임·움직임·일렁임). 프라임·첫모임은 원형
+    ///   '-움' — ㅂ 불규칙 형용사의 명사형(<see cref="BieupIrregularStems"/> — 새로움·즐거움). 말싸움·꽃피움·아리움은 원형
+    ///   '-임' — 어간 끝에 받침이 있는 '-이다' 동사의 명사형(반짝임·움직임·일렁임). 프라임·첫모임·무책임(<see cref="NounsEndingLikeIm"/>)은 원형
     ///   '-의' — 명사 + 조사(사랑의·바다의)
     /// 4음절 이상 + 한 음절 어미는 어간이 3음절이라 옛 규칙에서도 떼지 않았다(원형이 길어 넣지 못한다는 안내)
     /// </summary>
@@ -564,11 +572,40 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         return ending switch
         {
             "한" or "함" => NounsEndingLikeHada.Contains(keyword) ? null : stem,
-            "움" => BieupIrregularStemEnds.Contains(stem[^1]) ? stem : null,
-            "임" => KoreanUtils.HasFinalConsonant(stem[^1]) ? stem : null,
+            "움" => BieupIrregularStems.Contains(stem) ? stem : null,
+            "임" => KoreanUtils.HasFinalConsonant(stem[^1]) && !NounsEndingLikeIm.Contains(keyword) ? stem : null,
             "의" => stem,
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// 어미·조사를 떼어 쓴 키워드의 안내 — 뗀 까닭을 말한다. 옛 문장 "'따뜻한'은 그대로 넣기엔 길어 '따뜻'만 따서 썼어요"는 세 글자 낱말을 통째로 쓰는
+    /// 규칙(물고기담 — '세 글자까지의 우리말이 들어갈 수 있어요' 안내)과 맞지 않았다 — 길어서가 아니라 활용한 꼴이라 뗐다(2026-11-27 재검토).
+    /// 꾸미는 말(따뜻한·정성스러운·사랑하는) → "'따뜻하다'를 꾸미는 말로 쓴 꼴이라", 명사형(다정함·즐거움·반짝임) → "'다정하다'의 명사형이라",
+    /// 조사(사랑의) → "'사랑'에 조사 '의'가 붙은 말이라". 기본형은 뗀 끝에서 만든다(-스러운 → -스럽다 · -움 → 어간 끝 음절 + ㅂ + 다)
+    /// </summary>
+    private static string ClippedNotice(string topic, string root, string ending)
+    {
+        if (ending == "의")
+            return $"{topic} '{root}'에 조사 '의'가 붙은 말이라 '{root}'만 따서 썼어요.";
+
+        string? baseForm = ending switch
+        {
+            "스러운" or "스런" => root + "스럽다",
+            "로운" => root + "롭다",
+            "러운" => root + "럽다",
+            "다운" => root + "답다",
+            "하는" or "한" or "함" => root + "하다",
+            "임" => root + "이다",
+            "움" => root[..^1] + (char)(root[^1] + 17) + "다", // 받침 없는 끝 음절에 ㅂ(종성 17) — 즐거 → 즐겁다
+            _ => null,
+        };
+        if (baseForm == null)
+            return $"{topic} 끝의 '{ending}'을 떼고 '{root}'만 따서 썼어요.";
+        return ending is "함" or "움" or "임"
+            ? $"{topic} '{baseForm}'의 명사형이라 '{root}'만 따서 썼어요."
+            : $"{topic} '{baseForm}'를 꾸미는 말로 쓴 꼴이라 '{root}'만 따서 썼어요.";
     }
 
     /// <summary>
@@ -832,7 +869,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
             if (literal)
             {
                 if (keywordRoot.Value.Clipped)
-                    notices.Add($"{topic} 그대로 넣기엔 길어 '{root}'만 따서 썼어요.");
+                    notices.Add(ClippedNotice(topic, root, keywordRoot.Value.Ending!));
                 continue; // 원형 그대로 들어갔으면 말할 게 없다
             }
 
