@@ -172,6 +172,17 @@ public static class KoreanUtils
     }
 
     /// <summary>
+    /// <see cref="EvaluateRhythm"/> 이 그 음절 수의 이름에 줄 수 있는 가장 높은 원점수 — 70 에서 음절 경계마다 +5(외자는 늘 50).
+    /// 2음절 75·3음절 80·4음절 85(미학 리듬 행 ×0.25 → 18·20·21, 외자 12). 미학 표의 막대 만점을 이 값으로 그린다
+    /// (2026-11-27 결정 B — 점수는 그대로, 옛 화면은 /25 로 그려 가장 좋은 2음절 이름도 72% 에서 멈췄다).
+    /// </summary>
+    public static int RhythmMaxRaw(int syllableCount)
+    {
+        if (syllableCount < 2) return 50;
+        return Math.Min(100, 70 + 5 * (syllableCount - 1));
+    }
+
+    /// <summary>
     /// 강한 파열음 연속 체크
     /// </summary>
     public static bool HasConsecutiveStrongPlosives(string name)

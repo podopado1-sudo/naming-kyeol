@@ -547,10 +547,14 @@ public class ThreeSyllableEngineTests
     /// Phase 3 회귀: MorphemeAnalyzer 직접 호출로 차단 대상 패턴 확인.
     /// 생성 결과가 아닌 필터 자체의 의미론 확인.
     /// </summary>
+    // 2026-11-27 사용자 결정(부정 연상 목록 — 성+첫 글자 접두는 이름이 그 낱말을 실제로 이룰 때만): 허하나·박하영은 첫 두 글자만
+    // 맞는 접두라 이제 걸리지 않는다(false 로 옮김). 낱말을 이루는 허하다·박하다를 true 사례로 넣었다.
     [Theory]
-    [InlineData("허하나", true)]    // 허하다 연상
+    [InlineData("허하다", true)]    // 허하다
     [InlineData("허약한", true)]    // 허약하다 연상
-    [InlineData("박하영", true)]    // 박하다 연상
+    [InlineData("박하다", true)]    // 박하다
+    [InlineData("허하나", false)]   // 결정 A — 허하 + 나
+    [InlineData("박하영", false)]   // 결정 A — 박하 + 영
     [InlineData("허지윤", false)]   // 흔한 이름, 통과
     [InlineData("허가온", false)]   // 큐레이션형, 통과
     [InlineData("박지훈", false)]   // 흔한 이름, 통과

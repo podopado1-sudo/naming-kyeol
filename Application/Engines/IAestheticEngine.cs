@@ -14,9 +14,26 @@ public class AestheticBreakdown
     public int MeaningScore { get; set; } // /10
     public int GenderBonus { get; set; } // ±5
     public int ToneBonus { get; set; } // ±8
+
+    /// <summary>
+    /// 복성·흔하지 않은 성씨의 리듬 보정(−10~+15 — 복성 + 외자 +10·두 글자 +5·세 글자 이상 −10, 받침 있는 복성 뒤 'ㅇ' 첫소리 +5,
+    /// 상위 50 밖 한 글자 성씨 + 두 글자 이름 +5). 0 이 아니면 노트 한 줄을 함께 단다. 옛 화면은 이 값을 총점에만 더해
+    /// 표의 행 합과 총점이 달랐다(남궁서윤 행 합 66 · 총점 71 — 2026-11-27 surname-bonus-hidden).
+    /// </summary>
+    public int SurnameBonus { get; set; }
+
     public int PenaltyTotal { get; set; } // 감점 합계
     public int TotalScore { get; set; }
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>
+    /// 이 이름이 리듬 행에서 받을 수 있는 가장 높은 점수(이름 음절 수로 정해진다 — 2음절 18·3음절 20·외자 12, 명목 만점 25).
+    /// 점수는 그대로 두고 화면 막대의 만점만 이 값으로 그린다(2026-11-27 사용자 결정 B — aesthetic-subscore-max).
+    /// </summary>
+    public int RhythmMax { get; set; } = 25;
+
+    /// <summary>이 이름이 의미 행에서 받을 수 있는 가장 높은 점수(톤으로 정해진다 — 중립 9·부드러운/강한 10, 명목 만점 10). 결정 B.</summary>
+    public int MeaningMax { get; set; } = 10;
 
     /// <summary>세대 적합도 결과 (birthYear 제공 시에만 설정)</summary>
     public GenerationFitResult? GenerationFit { get; set; }

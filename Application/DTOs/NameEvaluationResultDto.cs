@@ -82,9 +82,22 @@ public class AestheticBreakdownDto
     public int Meaning { get; set; }        // /10
     public int GenderBonus { get; set; }
     public int ToneBonus { get; set; }
+
+    /// <summary>
+    /// 복성·흔하지 않은 성씨 리듬 보정(0 이면 보정 없음) — 화면 표의 '성씨 리듬 보정' 행. 표의 행을 모두 더하면 총점(0~100 자르기 전)이 된다
+    /// (2026-11-27 surname-bonus-hidden — 옛 응답은 총점에만 더해 남궁서윤 행 합 66 · 총점 71).
+    /// </summary>
+    public int SurnameBonus { get; set; }
+
     public int Penalty { get; set; }
     public int Total { get; set; }
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>리듬 행 막대의 만점 — 이 이름 길이에서 받을 수 있는 가장 높은 리듬 점수(2음절 18·3음절 20·외자 12, 명목 25). 점수는 그대로(결정 B).</summary>
+    public int RhythmMax { get; set; } = 25;
+
+    /// <summary>의미 행 막대의 만점 — 이 톤에서 받을 수 있는 가장 높은 의미 점수(중립 9·부드러운/강한 10). 점수는 그대로(결정 B).</summary>
+    public int MeaningMax { get; set; } = 10;
 }
 
 /// <summary>

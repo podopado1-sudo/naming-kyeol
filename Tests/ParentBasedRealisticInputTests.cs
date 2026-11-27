@@ -238,8 +238,12 @@ public class ParentBasedRealisticInputTests
     [InlineData("김", "폐총", "forbidden")]          // 옛 '사랑' 첫 카드
     [InlineData("천", "민호", "forbidden")]          // 성과 이름 경계의 '천민'
     [InlineData("김", "추리", "negative-syllable")]
-    [InlineData("허", "하람", "negative-full-name")] // 허하람 → '허하다'
-    [InlineData("이", "기현", "negative-full-name")] // 이기현 → '이기적'
+    // 2026-11-27 사용자 결정(부정 연상 목록 — 성+첫 글자 접두는 이름이 그 낱말을 실제로 이룰 때만): 허하람·이기현은 첫 두 글자만
+    // 맞는 접두('허하'·'이기')라 이제 걸리지 않는다(null). 낱말을 이루는 이상한·허약한을 negative-full-name 사례로 넣었다.
+    [InlineData("허", "하람", null)]                 // 허하 + 람 — '허하다'를 이루지 않는다
+    [InlineData("이", "기현", null)]                 // 이기 + 현 — '이기적'을 이루지 않는다
+    [InlineData("이", "상한", "negative-full-name")] // 이상한 → '이상하다'
+    [InlineData("허", "약한", "negative-full-name")] // 허약한 → '허약하다'
     [InlineData("김", "괵수", "no-hanja")]           // 괵 — 쓸 수 있는 한자가 없는 음절
     [InlineData("김", "서민", "word-name")]          // 실명 21명이지만 생활 낱말(민수/서연의 둘째 카드였다 — 2026-10-28 검증)
     [InlineData("김", "승리", "word-name")]

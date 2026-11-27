@@ -164,12 +164,33 @@ public static class GenerationNameData
     };
 
     /// <summary>
+    /// 표의 자료 끝 해(출생 통계를 본 마지막 해 — 표를 만든 2025년). <see cref="GenerationNameEntry.PeakEnd"/> 가 이 해 근처(<see cref="DataEndYear"/> − 1 이상)인
+    /// 항목은 '유행이 끝난 해'가 아니라 자료가 거기서 끝난 것이라 '지금도 쓰이는 이름'으로 본다 — 뒤쪽(출생연도 &gt; PeakEnd)은 불일치로 보지 않는다.
+    /// 2026-11-27 generation-fit-recent-names: 옛 판정은 출생연도 &gt; PeakEnd 를 곧 '예스러운'으로 봐 2026-01-01 부터 서윤·하윤·하준·은우 등 20명이
+    /// 2026년생에게 '또래보다 예스러운 느낌'(세대 중립 −2)으로 뒤집혔다. 표를 새 통계로 고치면 이 값도 함께 올린다.
+    /// </summary>
+    public const int DataEndYear = 2025;
+
+    /// <summary>
+    /// 자료 끝에 닿지 않은 항목(PeakEnd 2020·2022 …)의 뒤쪽 여유 — 출생연도가 PeakEnd 에서 이만큼 안이면 아직 같은 세대 이름으로 본다
+    /// (통계 공백 때문에 끝이 2022 인 민준·서준·지호도 2023~2027년생에게 '예스럽다'고 하지 않는다).
+    /// </summary>
+    public const int LateTolerance = 5;
+
+    /// <summary>
     /// 세대 적합도 분석
     /// </summary>
     /// <param name="name">이름 (성 제외)</param>
     /// <param name="birthYear">출생연도</param>
     /// <returns>세대 적합도 결과</returns>
     public static GenerationFitResult AnalyzeGenerationFit(string name, int birthYear)
+        => AnalyzeGenerationFit(name, birthYear, null);
+
+    /// <summary>
+    /// 세대 적합도 분석 — 성별("male"·"female")을 주면 그 성별 항목이 있을 때 그 항목만 본다(지우: 여 2008~2022 · 남 2008~2025).
+    /// 성별이 없거나("none"·"neutral") 그 성별 항목이 없으면 모든 항목 가운데 가장 가까운 것.
+    /// </summary>
+    public static GenerationFitResult AnalyzeGenerationFit(string name, int birthYear, string? gender)
     {
         // 1. 시대무관이면 바로 "매우 좋음" 반환
         if (TimelessNames.Contains(name))
@@ -192,17 +213,29 @@ public static class GenerationNameData
             return AnalyzeModernEraFit(name, birthYear);
         }
 
+        // 같은 성별 항목이 있으면 그것만(지우 여 2022 · 남 2025)
+        if (gender == "male" || gender == "female")
+        {
+            var sameGender = entries.Where(e => e.Gender == gender).ToList();
+            if (sameGender.Count > 0) entries = sameGender;
+        }
+
         // 가장 가까운 유행 시기를 찾기 (동명이인 중)
         int minGap = int.MaxValue;
         GenerationNameEntry? bestMatch = null;
         bool withinRange = false;
+        bool stillInUse = false;
 
         foreach (var entry in entries)
         {
-            if (birthYear >= entry.PeakStart && birthYear <= entry.PeakEnd)
+            // 자료 끝에 닿은 항목은 끝이 열려 있다(지금도 쓰이는 이름), 아니면 끝 뒤 LateTolerance 년까지 같은 세대
+            bool openEnded = entry.PeakEnd >= DataEndYear - 1;
+            int lateEnd = openEnded ? int.MaxValue : entry.PeakEnd + LateTolerance;
+            if (birthYear >= entry.PeakStart && birthYear <= lateEnd)
             {
                 // 범위 안에 있음
                 withinRange = true;
+                stillInUse = openEnded && birthYear > entry.PeakEnd;
                 minGap = 0;
                 bestMatch = entry;
                 break;
@@ -243,7 +276,9 @@ public static class GenerationNameData
                 YearGap = 0,
                 PeakDecade = peakDecade,
                 Headline = "출생 시기와 잘 어울려요",
-                Description = $"{peakDecade}에 사랑받은 이름으로, 출생 시기와 잘 어울려요"
+                Description = stillInUse
+                    ? $"{GetDecadeLabel(bestMatch.PeakStart, bestMatch.PeakStart)}부터 최근까지 사랑받은 이름으로, 출생 시기와 잘 어울려요"
+                    : $"{peakDecade}에 사랑받은 이름으로, 출생 시기와 잘 어울려요"
             };
         }
 

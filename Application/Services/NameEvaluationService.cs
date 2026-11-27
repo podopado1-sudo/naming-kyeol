@@ -91,9 +91,12 @@ public class NameEvaluationService : INameEvaluationService
                 Meaning = score.Aesthetic.MeaningScore,
                 GenderBonus = score.Aesthetic.GenderBonus,
                 ToneBonus = score.Aesthetic.ToneBonus,
+                SurnameBonus = score.Aesthetic.SurnameBonus,
                 Penalty = score.Aesthetic.PenaltyTotal,
                 Total = score.Aesthetic.TotalScore,
-                Notes = score.Aesthetic.Notes
+                Notes = score.Aesthetic.Notes,
+                RhythmMax = score.Aesthetic.RhythmMax,
+                MeaningMax = score.Aesthetic.MeaningMax
             },
 
             Harmony = new HarmonyBreakdownDto

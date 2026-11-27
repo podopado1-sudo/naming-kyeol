@@ -80,17 +80,29 @@ public class AestheticEngine : IAestheticEngine
     public static bool IsTrendyName(string name) => TrendyNames.Contains(name);
 
     /// <summary>
-    /// 이름(성 제외)의 부정 음절 감점(0~30) — 미학 점수의 '부정적 음절 패턴'과 같은 값. 부모 기반 엔진의 공통 품질 거르기가
-    /// 0보다 크면 후보에서 뺀다(2026-10-28 — 옛 엔진은 자체 8단어만 봤다).
+    /// 이름(성 제외)의 부정 연상 감점(0~50) — 미학 점수의 부정 연상 감점을 성 없이 잰 값(한 음절 + 이름 안 낱말). 부모 기반 엔진의 공통 품질 거르기가
+    /// 0보다 크면 후보에서 뺀다(2026-10-28 — 옛 엔진은 자체 8단어만 봤다). 2026-11-27 부터 흔한 음절 도·병·곤·약·살·탐·탈은 낱말(도둑·병자 …)로만 걸린다.
     /// </summary>
     public static int NegativeSyllablePenalty(string name)
-        => EvaluateNegativeSyllablePatterns(NegativePatternLoader.Data, name);
+        => EvaluateNegativePatterns(NegativePatternLoader.Data, null, name).Total;
 
     /// <summary>
-    /// 성+이름 전체의 부정 패턴 감점(0~50) — 미학 점수의 '전체 이름(성+이름) 평가'와 같은 값(부정 용언·구·동음·형태소·성명 조합).
+    /// 성+이름의 부정 연상 감점(0~50) — 미학 점수의 부정 연상 감점과 같은 값(한 음절·낱말·형태소·성명 조합을 한 번에, 겹친 것은 한 번만).
+    /// 성 글자만으로는 0 이다(2026-11-27 surname-penalized-alone).
+    /// </summary>
+    public static int NegativePatternPenalty(string? lastName, string name)
+        => EvaluateNegativePatterns(NegativePatternLoader.Data, lastName, name).Total;
+
+    /// <summary>
+    /// 성+이름을 한 문자열로 받는 옛 꼴 — 성 글자 수는 <see cref="MorphemeAnalyzer.InferSurnameLength"/>(복성이면 2, 아니면 1)로 나눈다.
+    /// 값은 <see cref="NegativePatternPenalty"/> 와 같다. 성을 따로 아는 호출부는 두 인자 쪽을 쓸 것.
     /// </summary>
     public static int FullNamePatternPenalty(string fullName)
-        => EvaluateFullNamePatterns(NegativePatternLoader.Data, fullName);
+    {
+        if (string.IsNullOrEmpty(fullName)) return 0;
+        int s = MorphemeAnalyzer.InferSurnameLength(fullName);
+        return NegativePatternPenalty(fullName[..s], fullName[s..]);
+    }
 
     /// <summary>
     /// 기본 점수 계산 (하위 호환성 — tone만)
@@ -155,12 +167,10 @@ public class AestheticEngine : IAestheticEngine
         int pronunciationRaw = KoreanUtils.EvaluatePronunciationDifficulty(name);
         breakdown.PronunciationScore = (int)(pronunciationRaw * 0.3);
 
-        // 2. 리듬 평가 (25점)
+        // 2. 리듬 평가 (25점) — 화면 막대 만점은 이 이름 길이의 실제 최대(2음절 18 — 결정 B)
         int rhythmRaw = KoreanUtils.EvaluateRhythm(name);
         breakdown.RhythmScore = (int)(rhythmRaw * 0.25);
-
-        // 2-1. 부정적 음절 패턴 체크
-        int negativeSyllablePenalty = EvaluateNegativeSyllablePatterns(name);
+        breakdown.RhythmMax = (int)(KoreanUtils.RhythmMaxRaw(name.Length) * 0.25);
 
         // 3. 음절 길이 평가 (15점)
         int lengthRaw = KoreanUtils.EvaluateLength(name);
@@ -173,7 +183,7 @@ public class AestheticEngine : IAestheticEngine
         // 4-1. 세대 적합도 보정 (birthYear가 제공된 경우)
         if (birthYear.HasValue)
         {
-            var generationFit = GenerationNameData.AnalyzeGenerationFit(name, birthYear.Value);
+            var generationFit = GenerationNameData.AnalyzeGenerationFit(name, birthYear.Value, gender);
             breakdown.GenerationFit = generationFit;
 
             switch (generationFit.FitLevel)
@@ -203,6 +213,7 @@ public class AestheticEngine : IAestheticEngine
         // 5. 의미 평가 (10점)
         int meaningRaw = EvaluateMeaning(name, tone);
         breakdown.MeaningScore = (int)(meaningRaw * 0.10);
+        breakdown.MeaningMax = (int)(MeaningMaxRaw(tone) * 0.10);
 
         // 6. 톤 보너스 (발음 패턴 기반)
         breakdown.ToneBonus = EvaluateToneBonus(name, tone, breakdown.Notes);
@@ -211,7 +222,7 @@ public class AestheticEngine : IAestheticEngine
         breakdown.GenderBonus = EvaluateGenderBonus(name, gender, displayedHanja, breakdown.Notes);
 
         // 감점 합산
-        int penaltyTotal = negativeSyllablePenalty;
+        int penaltyTotal = 0;
 
         // 생활어 충돌 (5점)
         if (IsCollisionWithCommonWord(name))
@@ -241,16 +252,17 @@ public class AestheticEngine : IAestheticEngine
             breakdown.Notes.Add(gender == "female" ? "남성형 어미 (여자 기준 참고)" : "여성형 어미 (남자 기준 참고)");
         }
 
-        // 전체 이름(성+이름) 평가
-        int fullNamePenalty = 0;
+        // 부정 연상(음절·낱말·형태소·성+이름) — 한 번에 모아 겹친 것은 한 번만 세고, 센 것마다 노트를 남긴다(2026-11-27 penalty-without-notes).
+        // 옛 코드는 이름 음절 목록(상한 30)과 성+이름 목록(상한 50)을 따로 더하고 노트를 달지 않아, 화면에는 '유행 이름 감점'만 보였다.
+        var negative = EvaluateNegativePatterns(_negativePatterns, lastName, name);
+        penaltyTotal += negative.Total;
+        breakdown.Notes.AddRange(negative.Notes);
+
+        // 복성·흔하지 않은 성씨 리듬 보정 — 표의 한 행(SurnameBonus)과 노트로 보인다(surname-bonus-hidden)
         int surnameBonus = 0;
         if (!string.IsNullOrEmpty(lastName))
-        {
-            fullNamePenalty = EvaluateFullNamePatterns(lastName + name);
-            penaltyTotal += fullNamePenalty;
-
-            surnameBonus = EvaluateUnusualSurnameRhythm(lastName, name);
-        }
+            surnameBonus = EvaluateUnusualSurnameRhythm(lastName, name, breakdown.Notes);
+        breakdown.SurnameBonus = surnameBonus;
 
         breakdown.PenaltyTotal = penaltyTotal;
 
@@ -576,6 +588,13 @@ public class AestheticEngine : IAestheticEngine
         return Math.Max(0, Math.Min(100, score));
     }
 
+    /// <summary>
+    /// <see cref="EvaluateMeaning"/> 이 그 톤에서 줄 수 있는 가장 높은 원점수 — 기본 70 + 카테고리 20, 톤 가점 10 은 부드러운·강한 톤에서만(중립 90 → 의미 행 9).
+    /// 화면 막대 만점을 이 값으로 그린다(2026-11-27 결정 B — 점수는 그대로).
+    /// </summary>
+    internal static int MeaningMaxRaw(string tone)
+        => tone == "soft" || tone == "strong" ? 100 : 90;
+
     // ========== 유틸리티 메서드 (기존 유지) ==========
 
     /// <summary>
@@ -597,13 +616,16 @@ public class AestheticEngine : IAestheticEngine
     }
 
     /// <summary>
-    /// 생활어 충돌 체크
+    /// 생활어 충돌 체크 — 이름이 생활어와 같거나 두 글자 이상 생활어를 품을 때만(사과·방석). 2026-11-27 common-word-collision-substring:
+    /// 옛 규칙은 '생활어가 이름을 품는 것'(word.Contains(name))도 충돌로 봐 외자 석·상·자·동·차·나와 '나나'(바나나)·'자동'(자동차)이 −5 를 받았다.
     /// </summary>
     private bool IsCollisionWithCommonWord(string name)
     {
+        if (string.IsNullOrEmpty(name)) return false;
         foreach (var word in _collisionWords)
         {
-            if (name.Contains(word) || word.Contains(name))
+            if (string.Equals(name, word, StringComparison.Ordinal)
+                || (word.Length >= 2 && name.Contains(word, StringComparison.Ordinal)))
             {
                 return true;
             }
@@ -611,61 +633,188 @@ public class AestheticEngine : IAestheticEngine
         return false;
     }
 
+    // ========== 부정 연상 감점 (2026-11-27 — 한 번에 모아 겹친 것은 한 번만, 센 것마다 노트) ==========
+    // 버그 negative-pattern-culture-compare · surname-penalized-alone · penalty-without-notes · negative-list-common-names(사용자 결정 11/27 '추천대로').
+    // 옛 코드: EvaluateNegativeSyllablePatterns(이름 — high 15·medium 8·조합 패턴, 상한 30) 와 EvaluateFullNamePatterns(성+이름 — 용언 25·구 20·동음·
+    // 형태소·성명 조합 30·형태소 패턴, 상한 50)를 따로 더하고 노트를 남기지 않았다. 같은 음절이 네 목록에서 따로 깎였고(김병호 −57: 병 15 + '병*' 12 +
+    // 동음 15 + '*병*' 15), 동음 표를 성 글자에도 걸어 허·추씨는 이름과 무관하게 −20(허지호 −50), 문화권 비교 StartsWith 로 최정우가 '최저'로 읽혔다.
+
     /// <summary>
-    /// 부정적 음절 패턴 평가
+    /// 성+이름이 부정적 낱말을 이룰 때(이상한·박하다·최하위 …)의 감점 — 옛 30 에서 20 으로 줄였다(사용자 결정 11/27 '감점 폭을 줄인다').
+    /// 근거: 이제 이름이 그 낱말을 실제로 이룰 때만 걸리므로(박하늘·이상현·권태윤 은 빠짐) 거짓 양성을 감점 크기로 눌러 둘 까닭이 없어졌고,
+    /// 20 은 부정 구(고독·사망 …)·특정 연상 패턴과 같은 크기다 — 한 낱말 연상이 이 표에서만 더 무겁지 않게. 걸리면 여전히 같은 조건의 이름보다
+    /// 종합 색 구간 하나 이상 낮다(미학 70 → 50).
     /// </summary>
-    private int EvaluateNegativeSyllablePatterns(string name)
-        => EvaluateNegativeSyllablePatterns(_negativePatterns, name);
+    public const int SurnameNameAssociationPenalty = 20;
+    private const int VerbOrAdjectiveFormPenalty = 30;
+    private const int NegativeMorphemeCombinationPenalty = 25;
+    private const int SpecificPatternPenalty = 20;
+    private const int NegativeVerbPenalty = 25;
+    private const int NegativePhrasePenalty = 20;
+    private const int HighPenaltySyllablePoints = 15;
+    private const int MediumPenaltySyllablePoints = 8;
 
-    private static int EvaluateNegativeSyllablePatterns(NegativePatternLoader.NegativePatternData patterns, string name)
+    /// <summary>부정 연상 감점 합계 상한 — 옛 이름 음절 상한 30 과 성+이름 상한 50 을 따로 더해 80 까지 가던 것을 하나로.</summary>
+    public const int NegativePatternCap = 50;
+
+    /// <summary>부정 연상 감점 한 건 — Start·Length 는 성+이름 문자열 안의 자리(성 글자 수만큼 앞에서 센다), Note 는 화면에 그대로 나가는 문장.</summary>
+    public sealed record NegativePenaltyHit(int Start, int Length, int Points, string Note);
+
+    /// <summary>부정 연상 감점 결과 — 센 항목(겹친 자리마다 가장 큰 것 하나, 앞에서부터)과 합계(상한 <see cref="NegativePatternCap"/>).</summary>
+    public sealed record NegativePenaltyResult(int Total, IReadOnlyList<NegativePenaltyHit> Counted)
     {
-        int penalty = 0;
-
-        foreach (var syllable in patterns.HighPenaltySyllables)
-        {
-            if (name.Contains(syllable))
-            {
-                penalty += 15;
-            }
-        }
-
-        foreach (var syllable in patterns.MediumPenaltySyllables)
-        {
-            if (name.Contains(syllable))
-            {
-                penalty += 8;
-            }
-        }
-
-        foreach (var combination in patterns.NegativeCombinations)
-        {
-            if (MatchesPattern(name, combination.Pattern))
-            {
-                penalty += combination.Penalty;
-            }
-        }
-
-        return Math.Min(30, penalty);
+        public IEnumerable<string> Notes => Counted.Select(h => h.Note);
     }
 
     /// <summary>
-    /// 특이 성씨(복성, 희귀성)와 이름의 리듬 조화 평가
+    /// 성(없으면 null)과 이름의 부정 연상 감점 — 미학 점수가 쓰는 값과 같다.
+    /// <list type="number">
+    /// <item>한 음절(high·medium·조합 패턴·동음·형태소 한 음절 패턴)은 이름(성 제외)에만 건다. 같은 음절은 목록 가운데 가장 큰 값 하나만.</item>
+    /// <item>여러 음절 낱말(부정 용언·구)과 형태소(어근+어미·성+이름 낱말)는 성+이름에서 찾되 <see cref="MorphemeAnalyzer.CountsAt"/> 규칙으로 —
+    ///   성 안에만 있으면 세지 않고, 성과 이름 경계에 걸치면 세 음절 이상이거나 성+이름 전체가 그 낱말일 때만.</item>
+    /// <item>자리가 겹친 항목(죽 + 죽음, 허해 + 허해진)은 가장 큰 값 하나만 센다 — 같은 연상을 두 번 깎지 않는다.</item>
+    /// </list>
     /// </summary>
-    private int EvaluateUnusualSurnameRhythm(string lastName, string firstName)
+    public static NegativePenaltyResult EvaluateNegativePatterns(string? lastName, string name)
+        => EvaluateNegativePatterns(NegativePatternLoader.Data, lastName, name);
+
+    private static NegativePenaltyResult EvaluateNegativePatterns(NegativePatternLoader.NegativePatternData p, string? lastName, string name)
+    {
+        var surname = lastName ?? string.Empty;
+        name ??= string.Empty;
+        var hits = new List<NegativePenaltyHit>();
+        if (name.Length == 0) return new NegativePenaltyResult(0, hits);
+        var full = surname + name;
+        int s = surname.Length;
+
+        // A. 한 음절 — 이름에만, 음절마다 목록 가운데 가장 큰 값 하나(자리는 처음 나온 곳)
+        var syllables = new Dictionary<string, (int Points, int Position, string? Meaning)>(StringComparer.Ordinal);
+        void Syllable(string syl, int position, int points, string? meaning)
+        {
+            if (syllables.TryGetValue(syl, out var cur))
+                syllables[syl] = (Math.Max(cur.Points, points), cur.Position, cur.Meaning ?? meaning);
+            else
+                syllables[syl] = (points, position, meaning);
+        }
+        for (int i = 0; i < name.Length; i++)
+        {
+            var syl = name[i].ToString();
+            if (p.HighPenaltySyllables.Contains(syl)) Syllable(syl, i, HighPenaltySyllablePoints, null);
+            if (p.MediumPenaltySyllables.Contains(syl)) Syllable(syl, i, MediumPenaltySyllablePoints, null);
+            foreach (var h in p.HomophoneNegative)
+                if (string.Equals(h.Sound, syl, StringComparison.Ordinal))
+                    Syllable(syl, i, h.Penalty, h.NegativeMeanings.FirstOrDefault());
+            foreach (var c in p.NegativeCombinations)
+                if (SingleSyllablePatternAt(c.Pattern, name, i, bareMeansContains: true))
+                    Syllable(syl, i, c.Penalty, null);
+            foreach (var m in p.MorphemePatterns)
+                if (SingleSyllablePatternAt(m.Pattern, name, i, bareMeansContains: false))
+                    Syllable(syl, i, m.Penalty, null);
+        }
+        foreach (var (syl, v) in syllables)
+            hits.Add(new NegativePenaltyHit(s + v.Position, 1, v.Points,
+                v.Meaning != null ? $"부정 연상 감점 — 이름의 '{syl}' 음절({v.Meaning} 연상)" : $"부정 연상 감점 — 이름의 '{syl}' 음절"));
+
+        // A-2. 여러 음절에 걸친 와일드카드 패턴(허*해*·*추*광·허*추*) — 이름에만, 자리는 이름 전체
+        foreach (var c in p.NegativeCombinations)
+            if (WildcardCore(c.Pattern).Length >= 2 && MatchesPattern(name, c.Pattern))
+                hits.Add(new NegativePenaltyHit(s, name.Length, c.Penalty, $"부정 연상 감점 — {c.Description}"));
+        foreach (var m in p.MorphemePatterns)
+            if (WildcardCore(m.Pattern).Length >= 2 && MorphemeAnalyzer.MatchesMorphemePattern(name, m.Pattern))
+                hits.Add(new NegativePenaltyHit(s, name.Length, m.Penalty, $"부정 연상 감점 — {m.Description}"));
+
+        // B. 여러 음절 낱말 — 부정 용언(25)·부정 구(20)
+        void Word(string word, int points)
+        {
+            if (word.Length < 2) return;
+            foreach (var at in MorphemeAnalyzer.OrdinalIndexes(full, word))
+                if (MorphemeAnalyzer.CountsAt(full.Length, s, at, word.Length))
+                    hits.Add(new NegativePenaltyHit(at, word.Length, points, WordNote(s, at, word)));
+        }
+        foreach (var w in p.NegativeVerbsAndAdjectives) Word(w, NegativeVerbPenalty);
+        foreach (var w in p.NegativePhrases) Word(w, NegativePhrasePenalty);
+
+        // C. 형태소 — 어근 바로 뒤 어미(30)·어근+해/지/되/한/할(25)·특정 패턴(20)·성+이름이 이루는 낱말(20)
+        foreach (var h in MorphemeAnalyzer.FindNegativeMorphemes(surname, name))
+        {
+            int points = h.Kind switch
+            {
+                MorphemeAnalyzer.HitKind.VerbOrAdjectiveForm => VerbOrAdjectiveFormPenalty,
+                MorphemeAnalyzer.HitKind.NegativeMorphemeCombination => NegativeMorphemeCombinationPenalty,
+                MorphemeAnalyzer.HitKind.SpecificPattern => SpecificPatternPenalty,
+                _ => SurnameNameAssociationPenalty,
+            };
+            // 성+이름 낱말은 이름이 그 꼴에서 끝나면 그 꼴(이상한·박한), 이어지면 연상 낱말(이상하 + 윤 → 이상하다)
+            var shown = h.Kind == MorphemeAnalyzer.HitKind.SurnameName && h.Length != full.Length ? h.Evoked : h.Word;
+            hits.Add(new NegativePenaltyHit(h.Start, h.Length, points, WordNote(s, h.Start, shown)));
+        }
+
+        // D. 겹친 자리는 한 무리로 — 무리마다 가장 큰 값 하나(같으면 긴 쪽, 그다음 문장 순)
+        var ordered = hits.OrderBy(h => h.Start).ThenByDescending(h => h.Length).ToList();
+        var counted = new List<NegativePenaltyHit>();
+        int k = 0;
+        while (k < ordered.Count)
+        {
+            var best = ordered[k];
+            int end = best.Start + best.Length;
+            int j = k + 1;
+            while (j < ordered.Count && ordered[j].Start < end)
+            {
+                var cand = ordered[j];
+                end = Math.Max(end, cand.Start + cand.Length);
+                if (cand.Points > best.Points
+                    || (cand.Points == best.Points && cand.Length > best.Length)
+                    || (cand.Points == best.Points && cand.Length == best.Length && string.CompareOrdinal(cand.Note, best.Note) < 0))
+                    best = cand;
+                j++;
+            }
+            counted.Add(best);
+            k = j;
+        }
+
+        return new NegativePenaltyResult(Math.Min(NegativePatternCap, counted.Sum(h => h.Points)), counted);
+    }
+
+    /// <summary>낱말 감점 노트 — 이름 안이면 '이름 속', 성과 이름 경계에 걸치면 '성씨+이름이 … 읽힘'.</summary>
+    private static string WordNote(int surnameLength, int start, string shown)
+        => start >= surnameLength
+            ? $"부정 연상 감점 — 이름 속 '{shown}'"
+            : $"부정 연상 감점 — 성씨+이름이 '{shown}'{KoreanUtils.EuroRo(shown)} 읽힘";
+
+    /// <summary>와일드카드 패턴에서 '*' 를 뺀 글자.</summary>
+    private static string WildcardCore(string pattern) => (pattern ?? string.Empty).Replace("*", string.Empty, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 한 음절 와일드카드 패턴('추*' 이름 첫 음절 · '*추' 끝 음절 · '*망*' 어디든)이 이름의 i 번째 음절에 걸리는지.
+    /// 별표 없는 패턴은 조합 목록이면 어디든(옛 Contains), 형태소 목록이면 외자 이름 전체(옛 정규식 ^X$).
+    /// </summary>
+    private static bool SingleSyllablePatternAt(string pattern, string name, int i, bool bareMeansContains)
+    {
+        if (string.IsNullOrEmpty(pattern)) return false;
+        var core = WildcardCore(pattern);
+        if (core.Length != 1 || name[i] != core[0]) return false;
+        bool starAtStart = pattern[0] == '*', starAtEnd = pattern[^1] == '*';
+        if (!starAtStart && !starAtEnd) return bareMeansContains || name.Length == 1;
+        if (!starAtStart && i != 0) return false;
+        if (!starAtEnd && i != name.Length - 1) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// 특이 성씨(복성, 희귀성)와 이름의 리듬 조화 평가 — 0 이 아니면 '성씨 리듬 보정' 노트 한 줄(표의 같은 이름 행과 짝).
+    /// </summary>
+    private static int EvaluateUnusualSurnameRhythm(string lastName, string firstName, List<string> notes)
     {
         var surnameInfo = SurnameData.GetInfo(lastName);
         int bonus = 0;
+        var reasons = new List<string>();
+        var fullLength = lastName.Length + firstName.Length;
 
         if (surnameInfo.Type == SurnameData.SurnameType.TwoChar)
         {
-            var fullLength = lastName.Length + firstName.Length;
-
-            if (fullLength == 3)
-                bonus += 10;
-            else if (fullLength == 4)
-                bonus += 5;
-            else if (fullLength >= 5)
-                bonus -= 10;
+            if (fullLength == 3) { bonus += 10; reasons.Add("복성 + 외자 이름(세 글자)"); }
+            else if (fullLength == 4) { bonus += 5; reasons.Add("복성 + 두 글자 이름(네 글자)"); }
+            else if (fullLength >= 5) { bonus -= 10; reasons.Add($"복성 + {firstName.Length}글자 이름({fullLength}글자 — 길어서 감점)"); }
 
             if (surnameInfo.HasFinalConsonant && firstName.Length > 0)
             {
@@ -674,107 +823,37 @@ public class AestheticEngine : IAestheticEngine
                 {
                     var code = firstNameChar - 0xAC00;
                     var leadIndex = code / (21 * 28);
-                    if (leadIndex == 11) bonus += 5;
+                    if (leadIndex == 11) { bonus += 5; reasons.Add("받침 있는 복성 뒤 'ㅇ' 첫소리(소리가 이어짐)"); }
                 }
             }
         }
         else if (surnameInfo.Type == SurnameData.SurnameType.Rare)
         {
-            var fullLength = lastName.Length + firstName.Length;
-            if (fullLength == 3) bonus += 5;
+            if (fullLength == 3) { bonus += 5; reasons.Add("흔하지 않은 성씨 + 두 글자 이름(세 글자)"); }
         }
 
+        if (bonus != 0)
+            notes.Add($"성씨 리듬 보정 {(bonus > 0 ? "+" : "")}{bonus} — {string.Join(" · ", reasons)}");
         return bonus;
     }
 
-    private int EvaluateFullNamePatterns(string fullName)
-        => EvaluateFullNamePatterns(_negativePatterns, fullName);
-
-    private static int EvaluateFullNamePatterns(NegativePatternLoader.NegativePatternData patterns, string fullName)
-    {
-        int penalty = 0;
-
-        foreach (var word in patterns.NegativeVerbsAndAdjectives)
-        {
-            if (fullName.Contains(word))
-            {
-                penalty += 25;
-            }
-        }
-
-        foreach (var phrase in patterns.NegativePhrases)
-        {
-            if (fullName.Contains(phrase))
-            {
-                penalty += 20;
-            }
-        }
-
-        foreach (var homophone in patterns.HomophoneNegative)
-        {
-            if (fullName.Contains(homophone.Sound))
-            {
-                penalty += homophone.Penalty;
-            }
-        }
-
-        var negativePatterns = MorphemeAnalyzer.DetectNegativePatterns(fullName);
-        if (negativePatterns.Count > 0)
-        {
-            if (negativePatterns.Contains("동사/형용사_형태"))
-            {
-                penalty += 30;
-            }
-
-            if (negativePatterns.Contains("부정적_형태소_조합"))
-            {
-                penalty += 25;
-            }
-
-            foreach (var pattern in negativePatterns)
-            {
-                if (pattern.StartsWith("성명조합_부정연상"))
-                {
-                    // 성씨+이름 첫글자가 부정적 단어를 형성 (예: 허하나→허하다, 박하나→박하다)
-                    penalty += 30;
-                }
-                else if (pattern.Contains("연상") || pattern.Contains("어감"))
-                {
-                    penalty += 20;
-                }
-            }
-        }
-
-        if (patterns.MorphemePatterns != null)
-        {
-            foreach (var morphemePattern in patterns.MorphemePatterns)
-            {
-                if (MorphemeAnalyzer.MatchesMorphemePattern(fullName, morphemePattern.Pattern))
-                {
-                    penalty += morphemePattern.Penalty;
-                }
-            }
-        }
-
-        return Math.Min(50, penalty);
-    }
-
     /// <summary>
-    /// 패턴 매칭 (간단한 와일드카드 지원)
+    /// 패턴 매칭 (간단한 와일드카드 지원) — 글자 그대로(서수) 견준다. 옛 StartsWith·EndsWith 는 문화권 비교라 '추*' 가 충현·충민('충'이 'ㅊㅜ'로 시작)에,
+    /// '허*' 가 헌우·헌재에 걸렸다(/name 14명 pn 15 — 2026-11-27 negative-pattern-culture-compare).
     /// </summary>
     private static bool MatchesPattern(string text, string pattern)
     {
-        if (pattern.EndsWith("*"))
+        if (pattern.EndsWith('*'))
         {
-            return text.StartsWith(pattern.TrimEnd('*'));
+            return text.StartsWith(pattern.TrimEnd('*'), StringComparison.Ordinal);
         }
-        else if (pattern.StartsWith("*"))
+        else if (pattern.StartsWith('*'))
         {
-            return text.EndsWith(pattern.TrimStart('*'));
+            return text.EndsWith(pattern.TrimStart('*'), StringComparison.Ordinal);
         }
         else
         {
-            return text.Contains(pattern);
+            return text.Contains(pattern, StringComparison.Ordinal);
         }
     }
 }
