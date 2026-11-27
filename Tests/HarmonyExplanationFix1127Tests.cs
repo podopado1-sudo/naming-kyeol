@@ -160,6 +160,9 @@ public class HarmonyExplanationFix1127Tests
                     Assert.DoesNotContain(ex.Strengths, l => l.Contains("딱딱"));
                     Assert.DoesNotContain(all, l => l.Contains("독창성") || l.Contains("조합 어색") || l.Contains("(최적)") || l.Contains("역방향")
                         || Regex.IsMatch(l, @"^유니크 \d+점 — .*\d{4}년대"));
+                    // 성씨 연음 줄은 화면 표에 없는 척도('N/25')를 싣지 않는다(합친 뒤 런타임 검증 — 조화 표 '발음오행 /25'와 어긋나 보였다)
+                    Assert.All(ex.Strengths.Where(l => l.StartsWith("성씨 연음")), l => Assert.StartsWith("성씨 연음 — ", l));
+                    Assert.DoesNotContain(all, l => l.Contains("/25"));
                 }
         Assert.True(pronStrength >= 20 && rhythmStrength >= 5, $"발음 강점 {pronStrength} · 리듬 강점 {rhythmStrength} · 미학 주의 {lowCaution}");
     }

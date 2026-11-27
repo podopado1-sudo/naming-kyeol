@@ -192,13 +192,14 @@ public class ExplanationEngine : IExplanationEngine
             var flow = NamingPrinciples.EvalSurnameFlow(lastName, name);
             if (flow >= 0.85)
             {
-                int flowPts = (int)Math.Round(flow * 25);
+                // 점수 없이 근거만 — 옛 'N/25'(EvalSurnameFlow × 25)는 화면 어느 표에도 없는 척도라 같은 화면 조화 표의 '발음오행 /25'와
+                // 어긋나 보였다(2026-11-27 런타임 검증 — 김은우 '성씨 연음 25/25' 옆에 발음오행 10/25). 발음 줄을 'p/30'으로 맞춘 것과 같은 원칙
                 var (init, _, _) = KoreanUtils.Decompose(name[0]);
                 var (_, _, lastFinal) = KoreanUtils.Decompose(lastName[^1]);
                 var detail = string.IsNullOrEmpty(lastFinal)
                     ? "성씨 받침 없음 → 자연 연결"
                     : $"성씨 받침 + 이름 초성 '{init}' → 부드러운 연결";
-                strengths.Add($"성씨 연음 {flowPts}/25 — {detail}");
+                strengths.Add($"성씨 연음 — {detail}");
             }
         }
 
