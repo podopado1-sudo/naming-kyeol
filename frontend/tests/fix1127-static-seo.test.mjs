@@ -335,3 +335,34 @@ test("광고 밖 화면(이름 상세·독음·글자 상세)의 링크 — 광�
   assert.match(name, /const here = `\/name\/\$\{encodeURIComponent\(name\)\}`;/);
   assert.match(name, /<Breadcrumb name=\{name\} from=\{here\} \/>/);
 });
+
+// 2026-11-27 합치기 뒤 운영 확인: 본문 링크(/search '작명 원리' → /method, /guide 본문 → /search·/evaluate, 결과 꼬리 → /about)도 경계를 넘어
+// 미리 받은 RSC 를 버렸다 — next/link 를 직접 쓰는 곳은 자기 경로로 prefetch 를 정하는 네 파일·Header 와 감싸개(AdBoundaryLink)뿐이어야 한다
+test("next/link 를 직접 import 하는 파일은 광고 경계를 스스로 정하는 곳뿐 — 나머지는 AdBoundaryLink", async () => {
+  const { readdirSync, statSync } = await import("node:fs");
+  const { join, relative, sep } = await import("node:path");
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
+  const files = [];
+  (function walk(d) {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(n)) files.push(p);
+    }
+  })(root);
+  const direct = files
+    .filter((f) => /^import Link from "next\/link";\r?$/m.test(readFileSync(f, "utf8")))
+    .map((f) => relative(root, f).split(sep).join("/"))
+    .sort();
+  assert.deepEqual(direct, [
+    "app/hanja/[slug]/page.tsx",
+    "app/hanja/page.tsx",
+    "app/name/[slug]/page.tsx",
+    "app/name/page.tsx",
+    "components/AdBoundaryLink.tsx",
+    "components/design/Header.tsx",
+  ]);
+  for (const f of direct.filter((f) => !f.endsWith("AdBoundaryLink.tsx"))) {
+    assert.match(readFileSync(join(root, f), "utf8"), /prefetch=\{adBoundaryPrefetch\(/, f);
+  }
+});

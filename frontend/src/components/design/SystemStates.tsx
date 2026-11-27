@@ -9,7 +9,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "./Primitives";

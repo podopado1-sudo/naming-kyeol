@@ -10,7 +10,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 
 export type CategoryKey = "baby" | "rename" | "company" | "meaning";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, Suspense, type FormEvent } from "react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 

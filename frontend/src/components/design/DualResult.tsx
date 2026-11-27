@@ -18,7 +18,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useState } from "react";
 import { Mark } from "./Mark";
 import { DualCard, type DualCandidate } from "./DualCard";

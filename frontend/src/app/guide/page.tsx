@@ -3,7 +3,7 @@
  * 일반 작명 지식: 시기, 방법, 사주의 역할, 흔한 실수.
  * 우리 알고리즘 설명(/method)과는 분리 — 여기는 사용자 교육용.
  */
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import {
   Calendar,
   Compass,

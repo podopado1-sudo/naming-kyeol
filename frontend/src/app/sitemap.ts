@@ -30,8 +30,8 @@ const ROUTES: Array<{
 }> = [
   // 랜딩/교육 — 최상위
   { path: "", priority: 1.0, changeFrequency: "weekly" },
-  { path: "method", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-25" }, // 자원오행 보완 카드 → /ohaeng 링크
-  { path: "guide", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-25" }, // 04장 → /ohaeng 링크(D7)·리포트 목록에 순우리말 리포트
+  { path: "method", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-25 자원오행 보완 카드 → /ohaeng 링크, 11-27 수리사격 원형이정·미학 행 설명
+  { path: "guide", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-25 04장 → /ohaeng 링크(D7)·리포트 목록에 순우리말 리포트, 11-27 04장 점수 비중 문장
 
   // 핵심 추천 도구
   { path: "search", priority: 0.8, changeFrequency: "monthly" },
@@ -40,13 +40,13 @@ const ROUTES: Array<{
 
   // 보조 추천 도구
   { path: "pure-korean", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 순우리말 리포트 링크 · 11/27 설명 숫자·결과 화면
-  { path: "creative", priority: 0.7, changeFrequency: "monthly" },
+  { path: "creative", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 안내·메타 설명을 실제 결과(성씨 낱말 이름·흔치 않은 실명)로
   { path: "three-syllable", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 머리말 '성 뒤에 세 글자'(옛 '성씨 포함' — 엔진은 성 + 세 음절)·결과 화면이 처음으로 그려짐
   { path: "required-char", priority: 0.7, changeFrequency: "monthly" },
   { path: "parent-based", priority: 0.7, changeFrequency: "monthly" },
   { path: "twin", priority: 0.6, changeFrequency: "monthly" },
   { path: "dual-name", priority: 0.6, changeFrequency: "monthly" },
-  { path: "rare-surname", priority: 0.6, changeFrequency: "monthly" },
+  { path: "rare-surname", priority: 0.6, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 종합 점수·음절별 한자·출생일 안내·고려사항
   // 부족한 오행 찾기 — 이름 대신 생년월일만 받는 보조 도구(2026-11)
   { path: "ohaeng", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-26" }, // 11-25 첫 배포, 11-26 한자 예 설명 문장(3파)
 
@@ -59,7 +59,7 @@ const ROUTES: Array<{
   { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-11-27" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27 — 시행일)
 
   // 한자 사전 인덱스
-  { path: "hanja", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-26" }, // 인덱스에 이름 평가 한 줄(HanjaEvaluateLine)
+  { path: "hanja", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-26 인덱스에 이름 평가 한 줄(HanjaEvaluateLine), 11-27 머리말 글자 수
 
   // 이름 뜻 사전 인덱스
   { path: "name", priority: 0.8, changeFrequency: "weekly" },

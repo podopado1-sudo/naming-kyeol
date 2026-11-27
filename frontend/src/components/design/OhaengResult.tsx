@@ -16,7 +16,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 
 import { FIVE_EL, type FiveElement } from "./DetailPrimitives";

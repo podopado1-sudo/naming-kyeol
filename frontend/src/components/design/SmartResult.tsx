@@ -11,7 +11,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import {
   useEffect,
   useRef,

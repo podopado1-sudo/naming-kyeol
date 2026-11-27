@@ -394,3 +394,21 @@ test("결과 화면은 제출 때 잡은 값만 쓴다 — 조건 칩·'상세 �
   assert.doesNotMatch(detail, /(?<![."\w])(birthDate|birthTime|gender|tone|lastName)\b(?!")/, "폼 상태를 직접 읽는다");
   assert.match(detail, /if \(evaluateHanja\) params\.set\("hanja", evaluateHanja\);/);
 });
+
+// ------------------------------------------------------------
+// 합치기 뒤(서버 묶음 BE-3 neededOutside) — 부모 이름 칸은 나누기 전에 한글인지 본다
+// ------------------------------------------------------------
+
+test("부모 이름 칸 — 성 포함 한 칸을 나누기(splitParentName) 전에 한글 검사, 띄어 쓴 경계는 허용, 칸 이름으로 안내", () => {
+  const run = functionBody(page, "async function runRecommend() {");
+  const check = run.indexOf('["fatherName", "아버지 이름", fatherName]');
+  const split = run.indexOf("splitParentName(fatherName)");
+  assert.ok(check > 0 && split > check, "검사가 나누기보다 먼저");
+  assert.ok(run.includes('nameInputProblem(value.replace(/\\s+/g, ""), PARENT_FULL_NAME_MAX_LENGTH)'), "띄어쓰기를 지운 값으로 검사");
+  assert.match(run, /if \(problem && problem !== "empty"\)/, "빈 칸은 그대로 지나간다(부모 칸은 선택)");
+  assert.match(page, /const PARENT_FULL_NAME_MAX_LENGTH = 12;/);
+  // 실제 문장 — 서버('아버지 이름은 한글로만 입력해주세요.')와 같다
+  assert.equal(nameInputMessage(nameInputProblem("Minsu", 12), "아버지 이름", 12), "아버지 이름은 한글로만 입력해주세요.");
+  assert.equal(nameInputProblem("선우 진".replace(/\s+/g, ""), 12), null);
+  assert.equal(nameInputProblem("ㄱ철수", 12), "jamo");
+});

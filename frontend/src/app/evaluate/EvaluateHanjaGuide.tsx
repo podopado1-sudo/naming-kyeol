@@ -34,7 +34,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { CSSProperties, ReactNode } from "react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 
 import { parsePickIndex } from "@/lib/hanja-pick";
 import { guideFacts, type GuideFacts } from "@/lib/hanja-pick-text";

@@ -5,7 +5,7 @@
  * /guide(작명 가이드) 아래에 두어 "이름 짓기 배경 지식"이라는 한 주제로 묶는다.
  */
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { notFound } from "next/navigation";
 
 import { Header } from "@/components/design/Header";

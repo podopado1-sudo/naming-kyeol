@@ -1,7 +1,7 @@
 "use client";
 
 import { Heart, X } from "lucide-react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
 import { toast } from "sonner";

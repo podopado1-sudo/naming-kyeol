@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";

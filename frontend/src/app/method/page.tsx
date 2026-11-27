@@ -6,7 +6,7 @@
  * 정의를 다시 쓰고, 판정 순서·등급 4종(확정·이견 있음·예외 적용·미상)·학계의 '불명'을 '04 · 자원오행 기준'(#resource-element)에 둔다.
  * 글자 수는 /hanja 데이터(hanja-seo.json)에서 빌드 때 센다 — 손으로 고치지 말 것.
  */
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import {
   BarChart3,
   Bot,

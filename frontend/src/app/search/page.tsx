@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore, Suspense } from "react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -61,6 +61,8 @@ const HERO_SUBLINES = [
 
 /** 스토리 키워드 글자 수 — 백엔드 SmartRecommendationRequestDto.StoryKeyword 의 StringLength(50) */
 const STORY_KEYWORD_MAX = 50;
+/** 부모 이름 칸(성 포함 한 칸)의 글자 수 — 서버의 부모 성 2 + 부모 이름 10 */
+const PARENT_FULL_NAME_MAX_LENGTH = 12;
 /** '추가 옵션' 접기 칸의 값 */
 const OPTIONS_PANEL = "options";
 
@@ -583,6 +585,22 @@ function SearchBody({
       toast.error(KEYWORD_HANGUL_REQUIRED);
       focusField("storyKeyword");
       return;
+    }
+
+    // 부모 이름 — 성 포함 한 칸이라 나누기(splitParentName) 전에 한글인지 본다. 옛 화면은 검사 없이 나눠 보내 'Minsu' 가 'M' + 'insu' 로
+    // 나뉘어 서버가 그 화면에 없는 칸 이름으로 막거나(2026-11-27 서버 묶음 뒤 '아버지 이름은 한글로만 …' 400) 했다. 띄어 쓴 경계('선우 진')는 허용
+    if (includeParentBased) {
+      for (const [id, label, value] of [
+        ["fatherName", "아버지 이름", fatherName],
+        ["motherName", "어머니 이름", motherName],
+      ] as const) {
+        const problem = nameInputProblem(value.replace(/\s+/g, ""), PARENT_FULL_NAME_MAX_LENGTH);
+        if (problem && problem !== "empty") {
+          toast.error(nameInputMessage(problem, label, PARENT_FULL_NAME_MAX_LENGTH));
+          focusField(id);
+          return;
+        }
+      }
     }
 
     // 필수 글자 · 항렬자 — 글자는 한글 한 글자, 항렬자는 한자 한 글자(호환 한자는 통합 한자로)

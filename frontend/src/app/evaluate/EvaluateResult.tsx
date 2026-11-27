@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { Clock, Download, Heart, Share2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 

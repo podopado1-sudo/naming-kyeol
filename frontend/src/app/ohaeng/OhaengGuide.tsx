@@ -28,7 +28,7 @@
  * - '평균보다 적은 오행(1개 이하)' = HarmonyEngine lackingElements(Value < 평균 — 8글자 1.6·6글자 1.2)
  * - 용신이 배정 한자를 바꾼다 = HarmonyEngine → HanjaSelector.Select(용신 +100·희신 +55·기신 −70)
  */
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 
 import { BIRTHPLACES, birthplaceByCode, correctionRange } from "@/lib/birthplaces";
 import { ELEMENT_KO, elementTableRows } from "@/lib/ohaeng";

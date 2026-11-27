@@ -10,7 +10,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { PhonologyNote } from "@/lib/types";
 import { familyMeaningRoles } from "@/lib/parent-naming";

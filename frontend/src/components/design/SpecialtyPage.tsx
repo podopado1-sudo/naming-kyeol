@@ -4,7 +4,7 @@
  */
 "use client";
 
-import Link from "next/link";
+import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState } from "react";
 import { Mark } from "./Mark";
 import { Button } from "./Primitives";
