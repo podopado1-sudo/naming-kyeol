@@ -24,6 +24,8 @@
 //     섞은 엔진 고유 점수), 특이 성씨 탭 Score 에 발음 조화(RareSurnameEngine HarmonyScore — 성씨 연음·초성 다양성·리듬·길이)를 싣는다.
 //     결과 화면이 'FINAL'·'SCORE OUT OF 100'(종합)으로 적어 '상세 보기'의 종합 점수와 어긋났다 → '창의'·'발음 조화'.
 //   - /creative 단독 화면의 응답 꼴 옮기기(wrapCreativeResponse)도 여기로 — 같은 이름표를 붙인다.
+//   - 특이 성씨 탭(2026-11-27 서버 — rare-surname-birthdate-unused): 서버가 Score 에 /evaluate 와 같은 종합 점수(출생일 반영)를 싣고
+//     미학·조화(aestheticScore·harmonyScore)도 함께 보낸다 → 이름표 없이(종합 'FINAL'). 미학이 없는 옛 응답(배포 전 서버)만 '발음 조화'.
 //   - 네 단독 화면(/creative·/pure-korean·/three-syllable·/required-char)이 같이 쓰는 성씨 칸 검사·조건 칩 이름표,
 //     /required-char 필수 글자 칸 검사(쓸 수 없는 값은 이유를 알리고 막는다)·불용 한자 주의·한자 없는 음절 안내.
 import type {
@@ -85,7 +87,10 @@ export const PRONUNCIATION_SCORE_LABEL = "발음";
 /** 창의 엔진의 점수(creativityScore — CreativeNamingEngine.CalculateDisplayScore: 이름다움·성씨 연음·오행·리듬·희소성)의 이름표 */
 export const CREATIVE_SCORE_LABEL = "창의";
 
-/** 특이 성씨 엔진의 점수(harmonyScore — RareSurnameEngine 성씨 연음·초성 다양성·리듬·길이)의 이름표. 결과 화면 SmartResultRare 와 같은 말 */
+/**
+ * 특이 성씨 엔진의 발음 조화(harmonyScore — RareSurnameEngine 성씨 연음·음령오행·초성 다양성·리듬·이름다움·받침 수)의 이름표. 결과 화면 SmartResultRare 와 같은 말.
+ * 2026-11-27 부터 /search 특이 성씨 탭의 Score 는 종합 점수라 이 이름표는 옛 응답(미학 없음)에만 붙는다
+ */
 export const SURNAME_HARMONY_SCORE_LABEL = "발음 조화";
 
 const PURE_KOREAN_TAG = "순우리말";
@@ -266,10 +271,11 @@ function withScoreLabel(c: SmartNameCandidate, scoreLabel: string): SmartNameCan
  * 서버(SmartRecommendationService)는 순우리말 칩을 [genderFit, toneFit, '순우리말'], 3글자 칩을 [nameType, '3글자', ...조합 요소]로 보낸다.
  * 모양이 예상과 다르면(이미 한글 이름표 — 단독 화면이 만든 후보) 그대로 둔다.
  * 창의·특이 성씨 탭은 점수 이름표만 붙인다(칩은 서버 값 그대로) — 결과 화면(SmartResult)은 이름표가 없으면 'FINAL'(종합)로 적는다.
+ * 특이 성씨 탭은 서버가 종합 점수를 싣는 새 응답(aestheticScore 가 있다)이면 그대로 둔다 — 종합이 맞는 이름표다.
  */
 export function normalizeSpecialtyTags(categoryType: string, c: SmartNameCandidate): SmartNameCandidate {
   if (categoryType === "creative") return withScoreLabel(c, CREATIVE_SCORE_LABEL);
-  if (categoryType === "rare-surname") return withScoreLabel(c, SURNAME_HARMONY_SCORE_LABEL);
+  if (categoryType === "rare-surname") return c.aestheticScore != null ? c : withScoreLabel(c, SURNAME_HARMONY_SCORE_LABEL);
   const tags = c.tags ?? [];
   if (categoryType === "pure-korean") {
     // 'neutral' 은 성별·톤 양쪽 값이라 자리로 읽는다 — [0] 성별, [1] 톤

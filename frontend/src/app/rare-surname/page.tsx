@@ -28,7 +28,7 @@ import {
   SURNAME_MAX_LENGTH,
 } from "@/lib/name-input";
 import { COMPOUND_SURNAMES } from "@/lib/name-split";
-import type { RareSurnameResponse } from "@/lib/types";
+import type { RareSurnameCandidate, RareSurnameResponse } from "@/lib/types";
 import {
   evaluateHref,
   normalizeGender,
@@ -58,6 +58,26 @@ const COMMON_COMPOUND_SURNAMES = [
 
 /** 백엔드 /recommendations/rare-surname 은 생년월일이 없으면 400 — 제출 전에 막고 이 문장을 오류 상자에 보인다 */
 const BIRTH_DATE_MISSING = "생년월일을 입력해 주세요.";
+
+/**
+ * 출생일 칸 아래 안내 — 엔진이 출생일을 실제로 쓴다(2026-11-27 사용자 결정 — rare-surname-birthdate-unused). 옛 엔진은 출생일을 받기만 하고
+ * 읽지 않아 '(필수)'로 막으면서도 날짜가 달라도 같은 10개를 냈다. 지금은 후보를 '이 이름 평가하기'와 같은 종합 점수(출생 정보 조화 30% 포함)로
+ * 줄 세우고, 카드의 기본 한자도 그 계산이 고른 글자다. 시각은 넣으면 같은 계산에 들어간다
+ */
+const BIRTH_DATE_HINT = "사주 조화를 계산해 종합 점수와 카드 한자에 반영해요(시각을 넣으면 시각까지).";
+
+/** 2026-11-27 서버 응답에 더해진 칸 — 옛 응답(배포 전 서버)에는 없다. lib/types.ts 의 RareSurnameCandidate 는 그대로 두고 여기서만 읽는다 */
+interface RareSurnameCandidateV2 extends RareSurnameCandidate {
+  /** 종합 점수(/evaluate 와 같은 값) */
+  finalScore?: number;
+  aestheticScore?: number;
+  /** 출생 정보 조화(사주·오행) */
+  birthHarmonyScore?: number;
+  /** 종합 점수가 쓴 음절별 배정 한자 */
+  hanja?: string | null;
+  /** 음절별 한자 옵션 — 첫 칸이 배정 한자 */
+  hanjaOptionsBySyllable?: { syllable: string; options: { char: string; gloss: string }[] }[];
+}
 
 // #region rare-surname-input — 성씨 칸 검사(순수 함수). tests/fix1127-parent-rare.test.mjs 가 이 구간을 떼어 돌린다 —
 // 구간 안에는 JSX·import 를 두지 않는다(lib 함수는 테스트가 따로 import 해 넣는다)
@@ -98,11 +118,26 @@ interface RareSubmitted {
 // 어댑터: RareSurnameResponse → RareResultData
 // ============================================================
 
+// #region rare-hanja-groups — 서버 한자 옵션 → 음절별 묶음(순수 함수). tests/fix1127-gen-specialty.test.mjs 가 이 구간을 떼어 돌린다 —
+// 구간 안에는 JSX·import 를 두지 않는다(타입은 결과 화면 RareHanjaGroup 과 같은 꼴을 여기 적는다)
+
+interface ServerSyllableHanja {
+  syllable?: string;
+  options?: { char?: string; gloss?: string }[];
+}
+interface HanjaChoice {
+  char?: string;
+  meaning: string;
+  isDefault?: boolean;
+}
+interface HanjaChoiceGroup {
+  syllable: string;
+  options: HanjaChoice[];
+}
+
 /**
- * hanjaOptions 한 칸 → 글자·뜻. 백엔드 형식은 `${글자}(${사전 뜻})` — RareSurnameEngine.FindHanjaOptions 가 이름 음절마다
- * HanjaSelector.TopForDisplay 상위 3자를 음절 순서대로 이어 붙인 평평한 목록이다(첫 칸 = 첫 음절의 대표 한자).
- * 뜻 안에도 괄호가 올 수 있어("연꽃 련(연)") 첫 '(' 앞을 글자, 첫 '(' 와 마지막 ')' 사이를 뜻으로 본다.
- * 형식이 다르면 통째로 글자 칸에 두고 뜻은 비운다(뜻 자리를 그리지 않는다).
+ * 옛 평평한 목록의 한 칸 → 글자·뜻. 형식은 `${글자}(${사전 뜻})` — 뜻 안에도 괄호가 올 수 있어("연꽃 련(연)") 첫 '(' 앞을 글자,
+ * 첫 '(' 와 마지막 ')' 사이를 뜻으로 본다. 형식이 다르면 통째로 글자 칸에 두고 뜻은 비운다(뜻 자리를 그리지 않는다).
  * 옛 어댑터는 문자열 하나를 글자·뜻 양쪽에 넣어 카드에 '美(아름다울 미) · 美(아름다울 미)'가 찍혔다(2026-10-28)
  */
 function parseHanjaOption(opt: string): { char?: string; meaning: string } {
@@ -111,6 +146,32 @@ function parseHanjaOption(opt: string): { char?: string; meaning: string } {
   if (!m) return { char: raw || undefined, meaning: "" };
   return { char: m[1].trim(), meaning: m[2].trim() };
 }
+
+/**
+ * 음절별 한자 묶음 — 새 응답(hanjaOptionsBySyllable, 2026-11-27)은 음절마다 그대로(첫 칸 = 종합 점수가 쓴 배정 한자 = 기본 선택,
+ * 뜻 = 그 음절 독음의 훈음), 옛 응답(평평한 hanjaOptions 뿐 — 배포 전 서버)은 이름표 없는 한 묶음(옛 화면처럼 첫 칸만 기본).
+ * 평평한 목록을 3개씩 잘라 음절에 나눠 주지 않는다 — 서버는 음절마다 3개 미만일 수 있어 어긋난다.
+ * 한자 칸이 빈 음절도 묶음으로 둔다(카드가 그 음절을 한글로 그린다)
+ */
+function rareHanjaGroups(bySyllable: ServerSyllableHanja[] | null | undefined, flat: string[] | null | undefined): HanjaChoiceGroup[] {
+  if (Array.isArray(bySyllable) && bySyllable.length > 0) {
+    return bySyllable.map((g) => ({
+      syllable: typeof g?.syllable === "string" ? g.syllable : "",
+      options: (Array.isArray(g?.options) ? g.options : [])
+        .filter((o) => o && typeof o.char === "string" && o.char.length > 0)
+        .map((o, i) => ({ char: o.char, meaning: (o.gloss ?? "").trim(), isDefault: i === 0 })),
+    }));
+  }
+  const options = (Array.isArray(flat) ? flat : []).map((opt, idx) => ({ ...parseHanjaOption(opt), isDefault: idx === 0 }));
+  return options.length > 0 ? [{ syllable: "", options }] : [];
+}
+
+/** 정수 평균(반올림) — 값이 하나라도 없으면 undefined(옛 응답) */
+function averageOf(values: (number | undefined)[]): number | undefined {
+  if (values.length === 0 || values.some((v) => typeof v !== "number")) return undefined;
+  return Math.round((values as number[]).reduce((s, v) => s + v, 0) / values.length);
+}
+// #endregion rare-hanja-groups
 
 /** harmonyReason 은 ScoreCandidateCore 의 근거 문장들을 '; '로 이은 한 줄 — 나눠 목록 한 벌로 보인다 */
 function splitHarmonyReason(reason: string | undefined): string[] {
@@ -126,23 +187,23 @@ function buildRareResultData(
 ): RareResultData {
   const isCompound = response.lastName.length >= 2;
 
-  // 후보 변환 — backend의 RareSurnameCandidate에서 RareUICandidate로.
-  // 이 엔진이 주는 점수는 성씨 발음 조화(harmonyScore) 하나뿐이다. 미학·종합·희귀도 매칭 점수는 응답에 없어
-  // 화면에 그리지 않는다(2026-10-28 — 옛 어댑터가 순위로 미학 70~92·희귀도 90/75를 지어내 별 75~90개가 찍혔다).
-  // 그 자리는 같은 조건의 /evaluate 링크(실제 미학·조화 평가)로 바꿨다.
-  const uiCandidates: RareUICandidate[] = response.candidates.map((c) => {
+  // 후보 변환 — backend의 RareSurnameCandidate에서 RareUICandidate로. 숫자는 응답 값만 쓴다(2026-10-28 — 옛 어댑터가 순위로 미학 70~92·
+  // 희귀도 90/75를 지어내 별 75~90개가 찍혔다). 2026-11-27 서버는 /evaluate 와 같은 종합 점수(finalScore — 미학·출생 정보 조화)를 싣고
+  // 그 순서로 준다. 옛 응답에는 성씨 발음 조화(harmonyScore)만 있어 종합 칸이 비고, 화면은 발음 조화를 점수 자리에 그린다
+  const uiCandidates: RareUICandidate[] = (response.candidates as RareSurnameCandidateV2[]).map((c) => {
     const name = c.name || c.fullName.slice(response.lastName.length);
     return {
       fullName: c.fullName,
       harmonyScore: c.harmonyScore,
+      finalScore: typeof c.finalScore === "number" ? c.finalScore : undefined,
+      aestheticScore: typeof c.aestheticScore === "number" ? c.aestheticScore : undefined,
+      birthHarmonyScore: typeof c.birthHarmonyScore === "number" ? c.birthHarmonyScore : undefined,
       // 옛 reasons = [harmonyReason] 은 펼침에서 같은 한 줄을 금색 상자와 목록에 두 번 그렸다 — 항목별로 나눠 한 번만
       reasons: splitHarmonyReason(c.harmonyReason),
       // 옛 고정 ["희귀 성씨"]는 김·이 같은 흔한 성씨 카드에도 붙었다 — 응답 isRareSurname(희귀 단계 3 이상)일 때만
       tags: response.isRareSurname ? ["희귀 성씨"] : [],
-      hanjaOptions: (c.hanjaOptions || []).map((opt, idx) => ({
-        ...parseHanjaOption(opt),
-        isDefault: idx === 0,
-      })),
+      // 음절별 묶음(새 응답) — 옛 응답은 평평한 목록 한 묶음
+      hanjaGroups: rareHanjaGroups(c.hanjaOptionsBySyllable, c.hanjaOptions),
       phonologyNotes: [],
       // 성별 'none'·톤 'neutral'은 기본값이라 링크에서 뺀다. 시각은 날짜가 있을 때만(evaluateHref 규칙)
       evaluateHref: evaluateHref(
@@ -159,7 +220,8 @@ function buildRareResultData(
     };
   });
 
-  // 배너의 '평균 발음 조화' — 응답 harmonyScore 의 평균(결과 화면은 후보가 1개 이상일 때만 그린다)
+  // 배너의 평균 — 새 응답은 종합 점수 평균(averageFinal), 옛 응답은 발음 조화 평균(결과 화면은 후보가 1개 이상일 때만 그린다)
+  const avgFinal = averageOf(uiCandidates.map((c) => c.finalScore));
   const avgHarmony =
     uiCandidates.length > 0
       ? Math.round(
@@ -170,7 +232,8 @@ function buildRareResultData(
 
   // 성씨 분석 — 발음 분석 문장은 backend phoneticAnalysis 그대로. 고려사항·발음 패턴은 엔진이 실제로 하는 일만 적는다
   // (RareSurnameEngine: GenerateNameCandidates 는 두 글자 이름만 만든다 — 외자 없음. ScoreCandidateCore 는 성씨 끝 글자와
-  //  이름 첫소리 연결·성+이름 초성 다양성·전체 리듬·음절 길이로 발음 조화를 매긴다). 옛 문구는 외자 이름 배치·종성 조절·
+  //  이름 첫소리 연결·이름 두 글자 음령오행·성+이름 초성 다양성·리듬·이름 자리에 흔한 소리인지·받침 수로 발음 조화를 매기고(2026-11-27 —
+  //  옛 산식의 음절 길이 가산은 뺐다), 그 앞쪽 후보를 ScoringService 종합 점수로 다시 줄 세운다). 옛 문구는 외자 이름 배치·종성 조절·
   //  '이름이 튀지 않게 균형'·의미 선별처럼 엔진에 없는 일을 말했고, 흔한 성씨(김)에도 '단음 희귀형'이라 했다(2026-10-28)
   const lastChar = response.lastName.slice(-1);
   const totalSyllables = isCompound ? "네" : "세";
@@ -180,7 +243,12 @@ function buildRareResultData(
       response.phoneticAnalysis || "성씨 발음 분석 정보를 불러올 수 없었어요.",
     considerations: [
       `성씨 끝 글자 '${lastChar}'${josa(lastChar, "과/와")} 이름 첫 글자가 이어지는 소리를 점수에 넣었어요.`,
-      `성과 이름 ${totalSyllables} 글자의 첫소리(초성)가 서로 겹치지 않는지, 이어 읽을 때 리듬이 고른지도 함께 봤어요.`,
+      `성과 이름 ${totalSyllables} 글자의 첫소리(초성)가 서로 겹치지 않는지, 이어 읽을 때 리듬이 고른지, 이름에 흔히 쓰는 소리인지도 함께 봤어요.`,
+      ...(avgFinal != null
+        ? [
+            "이렇게 고른 후보를 출생일로 계산한 사주 조화와 미학 점수를 합친 종합 점수로 다시 줄 세웠어요 — ‘이 이름 평가하기’와 같은 점수예요.",
+          ]
+        : []),
     ],
     pattern: isCompound ? "복성 · 두 글자 이름" : "단성 · 두 글자 이름",
     patternDetail: isCompound
@@ -198,10 +266,21 @@ function buildRareResultData(
         key: "filter",
         label: "유행 이름 제외",
         detail:
-          "유행하는 이름, 금칙어나 일반 낱말과 겹치는 이름, 좋지 않은 말과 소리가 같은 이름은 후보에서 뺐어요.",
+          "유행하는 이름, 금칙어나 일반 낱말과 겹치는 이름, 좋지 않은 말과 소리가 같은 이름, 성과 같은 글자로 시작하는 이름은 후보에서 뺐어요. 성별을 골랐다면 반대 성별로 뚜렷이 기우는 이름도 뺐어요.",
       },
+      ...(avgFinal != null
+        ? [
+            {
+              key: "birth",
+              label: "출생일 반영",
+              detail:
+                "출생일(넣었다면 시각까지)로 사주 조화를 계산해 종합 점수와 카드의 기본 한자에 반영했어요. ‘이 이름 평가하기’를 누르면 같은 계산의 자세한 풀이를 볼 수 있어요.",
+            },
+          ]
+        : []),
     ],
     averageHarmony: avgHarmony,
+    averageFinal: avgFinal,
   };
 
   const requestSummary: RareSummary = {
@@ -226,7 +305,10 @@ function buildRareResultData(
     type: "rare-surname",
     // 탭·배너 제목 — 김·이처럼 흔한 성씨(isRareSurname 거짓)에 '희귀 성씨'라고 붙이지 않는다(옆 칩이 '희귀도 (흔함)')
     label: response.isRareSurname ? "희귀 성씨" : "성씨 맞춤",
-    description: "성씨와의 발음 조화를 우선해 골랐어요.",
+    description:
+      avgFinal != null
+        ? "성씨와의 발음 조화로 후보를 고르고, 출생일을 반영한 종합 점수 순으로 놓았어요."
+        : "성씨와의 발음 조화를 우선해 골랐어요.",
     engineUsed: "RareSurnameEngine",
     totalInCategory: uiCandidates.length,
     names: uiCandidates,
@@ -345,7 +427,7 @@ export default function RareSurnamePage() {
           복성과 희귀 성씨를 위한 작명
         </h1>
         <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
-          성씨와 이어지는 소리를 기준으로 두 글자 이름을 골라드릴게요
+          성씨와 이어지는 소리로 두 글자 이름을 고르고, 출생일을 반영한 종합 점수 순으로 보여 드릴게요
         </p>
       </header>
 
@@ -439,8 +521,9 @@ export default function RareSurnamePage() {
                   </Select>
                 </div>
 
-                {/* 출생일 — 백엔드 필수(없으면 400). 표시는 옆 '(선택)'과 같은 꼴의 '(필수)'(/search·/required-char 와 같은 말).
-                    네이티브 required 를 걸면 브라우저 말풍선이 먼저 떠 아래 오류 상자의 안내가 나오지 않아 aria-required 로 알린다 */}
+                {/* 출생일 — 백엔드 필수(없으면 400)이고 엔진이 실제로 쓴다(종합 점수·기본 한자 — BIRTH_DATE_HINT). 표시는 옆 '(선택)'과 같은 꼴의
+                    '(필수)'(/search·/required-char 와 같은 말). 네이티브 required 를 걸면 브라우저 말풍선이 먼저 떠 아래 오류 상자의 안내가
+                    나오지 않아 aria-required 로 알린다 */}
                 <div className="space-y-2">
                   <Label htmlFor="birthDate">
                     출생일{" "}
@@ -457,9 +540,12 @@ export default function RareSurnamePage() {
                     aria-required="true"
                     aria-invalid={birthDateMissing || undefined}
                     aria-describedby={
-                      birthDateMissing ? "rare-surname-error" : undefined
+                      birthDateMissing ? "rare-birth-hint rare-surname-error" : "rare-birth-hint"
                     }
                   />
+                  <p id="rare-birth-hint" className="text-[11px] leading-relaxed text-muted-foreground">
+                    {BIRTH_DATE_HINT}
+                  </p>
                 </div>
 
                 <div className="space-y-2">

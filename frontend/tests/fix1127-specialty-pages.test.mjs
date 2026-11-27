@@ -1,6 +1,7 @@
 // 단독 추천 화면 넷(/creative·/pure-korean·/three-syllable·/required-char) — 2026-11-27 버그 목록 묶음 G-specialty-pages. `npm test`
 //
 //   score-label-final-creative-rare — 창의 점수·특이 성씨 발음 조화 점수에 'FINAL'·'SCORE OUT OF 100'(종합)이 붙었다
+//                                     (특이 성씨 탭은 2026-11-27 부터 서버가 종합 점수를 싣는다 — 그 응답은 'FINAL' 그대로, 옛 응답만 '발음 조화')
 //   labels-specialty                — 입력 라벨이 칸과 이어져 있지 않았다(htmlFor 없음, 선택 상자에 id 없음)
 //   required-char-input-feedback    — 필수 글자에 낱자모·영문·사전 밖 한자를 넣으면 이유 없는 '결과 없음', 死 는 주의 없이 50개, 봄은 안내 없음
 //   form-snapshot-specialty         — 응답을 기다리는 동안 폼을 고치면 조건 칩·'상세 보기'·저장이 고친 값으로 나갔다
@@ -40,19 +41,21 @@ const PAGES = ["app/creative/page.tsx", "app/pure-korean/page.tsx", "app/three-s
 // score-label-final-creative-rare
 // ------------------------------------------------------------
 
-test("서버가 창의 탭에 창의 점수, 특이 성씨 탭에 발음 조화를 싣는다 — 이름표를 정한 근거(바뀌면 이름표도 다시 볼 것)", () => {
+test("서버가 창의 탭에 창의 점수, 특이 성씨 탭에 종합 점수를 싣는다 — 이름표를 정한 근거(바뀌면 이름표도 다시 볼 것)", () => {
   const svc = fromRepo("Application/Services/SmartRecommendationService.cs");
   assert.match(svc, /Score = Math\.Round\(c\.CreativityScore, 1\),/, "창의 탭 Score = CreativityScore");
-  assert.match(svc, /Score = c\.HarmonyScore,\s*\r?\n\s*Tags = new List<string> \{ "희귀성씨"/, "특이 성씨 탭 Score = 발음 조화(HarmonyScore)");
-  // 그 점수는 종합(미학·조화)이 아니다 — 창의 엔진의 표시 점수, 희귀 성씨 엔진의 발음 조화
+  // 2026-11-27(rare-surname-birthdate-unused — 사용자 결정: 출생일을 쓴다): 특이 성씨 탭 Score = 엔진의 종합 점수(ScoringService FinalScore),
+  // 미학·조화도 함께 싣는다 — 옛 Score 는 발음 조화(HarmonyScore)였다
+  assert.match(svc, /Score = c\.FinalScore,\s*\r?\n\s*AestheticScore = c\.AestheticScore,\s*\r?\n\s*HarmonyScore = c\.BirthHarmonyScore,/, "특이 성씨 탭 Score = 종합");
+  // 창의 점수는 종합(미학·조화)이 아니다 — 창의 엔진의 표시 점수. 희귀 성씨 종합은 /evaluate 와 같은 채점(ScoringService)
   assert.match(fromRepo("Application/Engines/CreativeNamingEngine.cs"), /c\.CreativityScore = CalculateDisplayScore\(/);
-  assert.match(fromRepo("Application/Engines/RareSurnameEngine.cs"), /발음 조화 점수 계산/);
+  assert.match(fromRepo("Application/Engines/RareSurnameEngine.cs"), /candidate\.FinalScore = score\.FinalScore;/);
   // 결과 화면은 이름표가 없으면 'FINAL' 이다 — 그래서 이름표를 붙여야 한다
   assert.match(read("components/design/SmartResult.tsx"), /scoreLabel: c\.scoreLabel \?\? "FINAL"/);
 });
 
-test("/search 창의·특이 성씨 탭 — 이름표가 'FINAL' 이 아니라 '창의'·'발음 조화'", () => {
-  // 서버 꼴 그대로(SmartRecommendationService): 창의 칩 [Concept, SurnameConnection], 특이 성씨 칩 ['희귀성씨', '조화:N', ...한자 옵션]
+test("/search 창의·특이 성씨 탭 — 창의는 '창의', 특이 성씨는 옛 응답(미학 없음)만 '발음 조화'", () => {
+  // 서버 꼴 그대로(SmartRecommendationService): 창의 칩 [Concept, SurnameConnection], 옛 특이 성씨 칩 ['희귀성씨', '조화:N', ...한자 옵션](Score = 발음 조화)
   const cr = normalizeSpecialtyTags("creative", { name: "유슬", fullName: "김유슬", meaning: "", score: 91.1, tags: ["개념", "성씨 연결"], phonologyNotes: [] });
   assert.equal(cr.scoreLabel, CREATIVE_SCORE_LABEL);
   assert.equal(cr.scoreLabel, "창의");
@@ -61,6 +64,9 @@ test("/search 창의·특이 성씨 탭 — 이름표가 'FINAL' 이 아니라 '
   assert.equal(rare.scoreLabel, SURNAME_HARMONY_SCORE_LABEL);
   assert.equal(rare.scoreLabel, "발음 조화");
   for (const c of [cr, rare]) assert.notEqual(c.scoreLabel, "FINAL");
+  // 새 서버(2026-11-27): Score = 종합 점수, 미학·조화 함께 — 이름표를 붙이지 않는다(결과 화면 기본 'FINAL' = 종합)
+  const rareNew = { name: "원지", fullName: "봉원지", meaning: "으뜸 원 · 알 지", hanja: "原知", score: 85, aestheticScore: 88, harmonyScore: 78, tags: ["희귀성씨", "발음 조화:96"], phonologyNotes: [] };
+  assert.equal(normalizeSpecialtyTags("rare-surname", rareNew), rareNew);
   // 이미 이름표가 있으면(단독 화면이 만든 후보) 그대로 — 같은 객체
   const already = { name: "유슬", fullName: "김유슬", meaning: "", score: 90, scoreLabel: "창의", tags: [], phonologyNotes: [] };
   assert.equal(normalizeSpecialtyTags("creative", already), already);

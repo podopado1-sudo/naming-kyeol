@@ -389,10 +389,12 @@ test("/rare-surname — 결과는 제출 때 값(submitted)으로, 기다리는 
   assert.match(code, /lastName: surname,/);
 });
 
-test("/rare-surname — 출생일 '(필수)'·BIRTH_DATE_MISSING 가드는 그대로(사용자 결정 전 — rare-surname-birthdate-unused)", () => {
+test("/rare-surname — 출생일 '(필수)'·BIRTH_DATE_MISSING 가드는 그대로, 칸 아래에 출생일을 쓰는 곳을 알린다(rare-surname-birthdate-unused)", () => {
+  // 2026-11-27 사용자 결정: 엔진이 출생일을 실제로 쓴다(종합 점수로 다시 정렬) — '(필수)'가 이제 맞다. 안내 문장은 tests/fix1127-gen-specialty.test.mjs
   const code = read(RARE_PAGE);
   assert.match(code, /<span className="text-\[10px\] text-muted-foreground">\(필수\)<\/span>/);
   assert.match(code, /if \(!birthDate\) \{\s*setError\(BIRTH_DATE_MISSING\);/);
+  assert.match(code, /<p id="rare-birth-hint"[^>]*>\s*\{BIRTH_DATE_HINT\}/);
 });
 
 // ─── 라벨·maxLength ────────────────────────────────────────────────

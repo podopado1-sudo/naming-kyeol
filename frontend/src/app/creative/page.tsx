@@ -130,8 +130,11 @@ export default function CreativePage() {
         <h1 className="text-3xl md:text-4xl font-medium leading-snug tracking-tight text-navy">
           성씨와 이어지는 이야기
         </h1>
+        {/* 엔진(CreativeNamingEngine)이 실제로 내는 것만 적는다(2026-11-27 creative-surname-tailored-missing): 성씨와 이어 읽으면 낱말이 되는 이름
+            (한솔·정결 — 검수한 낱말 VerifiedSurnameWords 가 있는 성씨만, 결과에 먼저 자리)과 성씨와 발음이 어울리는 흔치 않은 실명.
+            옛 문구 '성씨의 의미·어원을 활용해'는 한 번도 나오지 않는 결과를 약속했다(성씨 뜻 확장 표는 검수 전이라 자리를 주지 않는다) */}
         <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
-          성씨의 의미·어원을 활용해 성과 이름이 한 결로 흐르는 이름을 만들어드릴게요
+          성씨와 이어 읽으면 낱말이 되는 이름(한솔·정결처럼 그런 짝이 있는 성씨만)과, 성씨와 발음이 어울리는 흔치 않은 실명을 함께 골라드릴게요
         </p>
       </header>
 

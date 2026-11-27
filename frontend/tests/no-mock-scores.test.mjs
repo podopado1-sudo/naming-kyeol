@@ -4,6 +4,8 @@
 // 프런트가 후보 순위로 미학·조화·최종·희귀도 숫자를 지어내 점수처럼 보였다(dual: max(60, 92 - 2i) 등, parent: 72 + seed * 20,
 // rare: 미학 70~92·'희귀도 매칭' 90/75 → 별 75~90개). 지금은 실제 응답 값만 그리고, 점수 자리는 /evaluate 링크('이 이름 평가하기')다.
 // 실제 점수를 보이려면 백엔드가 ScoringService 값을 응답에 실어야 한다 — 프런트에서 숫자를 만들지 말 것.
+// 2026-11-27: 희귀 성씨는 그렇게 했다 — 서버가 /evaluate 와 같은 종합·미학·출생 정보 조화(finalScore·aestheticScore·birthHarmonyScore)를 싣는다.
+// 화면은 그 값을 응답에서 그대로 옮긴다(옛 응답에는 없어 undefined — 그때는 발음 조화만).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -44,7 +46,7 @@ for (const rel of FILES) {
   });
 }
 
-test("세 화면 후보 타입에 점수 필드가 없다(미학·조화·최종·희귀도) — 희귀 성씨의 harmonyScore(엔진 값)만 예외", () => {
+test("세 화면 후보 타입에 점수 필드가 없다(미학·조화·최종·희귀도) — 희귀 성씨의 엔진 값(harmonyScore·서버 종합 점수)만 예외", () => {
   const dual = stripComments(read("components/design/DualCard.tsx"));
   assert.doesNotMatch(dual, /\bscores\s*[?]?:/, "DualCandidate.scores");
   const parent = stripComments(read("components/design/SmartResultParent.tsx"));
@@ -52,6 +54,10 @@ test("세 화면 후보 타입에 점수 필드가 없다(미학·조화·최종
   const rare = stripComments(read("components/design/SmartResultRare.tsx"));
   assert.doesNotMatch(rare, /\baesthetics\s*[?]?:\s*number/, "RareUICandidate.aesthetics");
   assert.match(rare, /\bharmonyScore\b/, "희귀 성씨의 실제 harmonyScore 는 남아 있어야 한다");
+  // 종합 점수는 응답 값을 그대로 옮긴다(숫자가 아니면 undefined — 지어내지 않는다)
+  const rarePage = stripComments(read("app/rare-surname/page.tsx"));
+  assert.match(rarePage, /finalScore: typeof c\.finalScore === "number" \? c\.finalScore : undefined,/);
+  assert.match(rarePage, /aestheticScore: typeof c\.aestheticScore === "number" \? c\.aestheticScore : undefined,/);
 });
 
 test("'이 이름 평가하기' 링크는 새 탭 + 보이는 글자로 시작하는 접근 이름", () => {

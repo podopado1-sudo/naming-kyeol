@@ -23,15 +23,25 @@ export interface RareSummary {
 }
 
 /**
- * 한자 옵션 한 칸 — 글자와 사전 뜻을 나눠 담는다. 백엔드 hanjaOptions 는 `${글자}(${뜻})` 문자열을 이름 음절마다 최대 3개씩
- * 음절 순서대로 이어 붙인 목록이라(RareSurnameEngine.FindHanjaOptions) 어댑터(/rare-surname)가 갈라 넣는다
+ * 한자 옵션 한 칸 — 글자와 뜻을 나눠 담는다. 어댑터(/rare-surname)가 서버 응답에서 옮긴다:
+ * 새 응답(2026-11-27)은 음절별 묶음 hanjaOptionsBySyllable(뜻 = 그 음절 독음의 훈음), 옛 응답은 `${글자}(${뜻})` 평평한 목록
  */
 export interface RareHanjaOption {
   /** 한자 한 글자 — 없으면 '한글 그대로' */
   char?: string;
-  /** 사전 뜻(훈음, 예: '아름다울 미') — 비어 있으면 뜻 자리를 그리지 않는다 */
+  /** 뜻(훈음, 예: '아름다울 미') — 비어 있으면 뜻 자리를 그리지 않는다 */
   meaning: string;
   isDefault?: boolean;
+}
+
+/**
+ * 이름 한 음절의 한자 옵션 묶음 — 카드는 음절마다 하나씩 골라 얼굴에 '元俊 · 으뜸 원 + 준걸 준' 꼴로 잇는다(2026-11-27 rare-hanja-per-syllable).
+ * 첫 칸 = 서버가 종합 점수를 매길 때 쓴 배정 한자(같은 생년월일·시각·성별의 /evaluate 자동 배정과 같다).
+ * syllable 이 빈 묶음 하나 = 옛 응답(음절 구분 없는 평평한 목록) — 옛 화면처럼 한 줄에서 하나만 고른다
+ */
+export interface RareHanjaGroup {
+  syllable: string;
+  options: RareHanjaOption[];
 }
 
 export interface RareStrategy {
@@ -48,17 +58,25 @@ export interface RareSurnameAnalysis {
   patternDetail: string;
   strategies: RareStrategy[];
   averageHarmony: number;
+  /** 응답 finalScore(종합)의 평균 — 옛 응답(종합 점수 없음)이면 undefined, 배너는 평균 발음 조화를 그린다 */
+  averageFinal?: number;
 }
 
 /**
- * 희귀 성씨 후보 한 명 — 숫자는 API 가 준 성씨 발음 조화(harmonyScore) 하나뿐이다.
- * 미학·종합·희귀도 매칭 점수는 엔진이 내지 않으므로 필드를 두지 않는다(2026-10-28 — 옛 어댑터가 순위로 지어냈다).
- * 그 자리는 evaluateHref(같은 조건의 /evaluate — 실제 미학·조화 평가)로 잇는다.
+ * 희귀 성씨 후보 한 명 — 숫자는 모두 API 가 준 값이다(2026-10-28 — 옛 어댑터가 순위로 미학·희귀도를 지어냈다).
+ * 2026-11-27 부터 서버가 /evaluate 와 같은 종합 점수(ScoringService — 미학·출생 정보 조화, 출생일 반영)를 싣고 그 순서로 준다.
+ * 옛 응답(배포 전 서버)에는 성씨 발음 조화(harmonyScore)만 있어 종합 칸들이 undefined 다 — 그때는 발음 조화를 점수 자리에 그린다.
  */
 export interface RareUICandidate {
   fullName: string;
   /** 성씨와의 발음 조화 0~100 (RareSurnameEngine) — 사주 조화 점수가 아니다 */
   harmonyScore: number;
+  /** 종합 점수 0~100 — '이 이름 평가하기'(같은 생년월일·시각·성별·톤)의 종합 점수와 같은 값. 옛 응답이면 undefined */
+  finalScore?: number;
+  /** 미학 점수 0~100 (종합의 70%) */
+  aestheticScore?: number;
+  /** 출생 정보 조화 0~100 (사주·오행, 종합의 30%) */
+  birthHarmonyScore?: number;
   /**
    * 발음 조화 근거 — 응답 harmonyReason(ScoreCandidateCore 근거 문장을 '; '로 이은 한 줄)을 나눈 목록. 펼침에서 한 번만 그린다
    * (옛 화면은 같은 한 줄을 금색 상자와 목록에 두 번, Top Pick 한자 옆 '뜻' 자리에 한 번 더 그렸다 — 2026-10-28)
@@ -66,7 +84,8 @@ export interface RareUICandidate {
   reasons: string[];
   /** '희귀 성씨'는 응답 isRareSurname 일 때만(어댑터) */
   tags: string[];
-  hanjaOptions: RareHanjaOption[];
+  /** 음절별 한자 옵션(첫 칸이 기본 선택) — 옛 응답은 syllable 이 빈 묶음 하나 */
+  hanjaGroups: RareHanjaGroup[];
   phonologyNotes: PhonologyNote[];
   /** '/evaluate?lastName=…&name=…' — 값이 있는 조건만 담는다 */
   evaluateHref: string;
@@ -91,6 +110,53 @@ export interface RareResultData {
   topPick: RareUICandidate | null;
   categories: RareUICategory[];
   totalCount: number;
+}
+
+/** 점수 자리의 값과 이름표 — 종합 점수가 있으면(새 응답) 종합, 없으면(옛 응답) 발음 조화 */
+function primaryScore(c: RareUICandidate): { value: number; label: string; eyebrow: string } {
+  return c.finalScore != null
+    ? { value: c.finalScore, label: "종합", eyebrow: "TOTAL" }
+    : { value: c.harmonyScore, label: "발음 조화", eyebrow: "HARMONY" };
+}
+
+/** 음절마다 고른 칸(없으면 0 — 첫 칸 = 기본) */
+function initialPicks(groups: RareHanjaGroup[]): number[] {
+  return groups.map(() => 0);
+}
+
+/**
+ * 카드 얼굴의 한자 줄 — 음절마다 고른 글자를 잇고(元俊) 뜻은 ' + '로(으뜸 원 + 준걸 준). 옛 화면은 첫 음절 한 글자(元 · 으뜸 원)만 보였다.
+ * 한자 옵션이 없는 음절은 그 한글 음절을 그대로 둔다(serif 가 아님 — hangul). 옛 응답(syllable 이 빈 묶음 하나)은 고른 한 칸만
+ */
+function hanjaFace(groups: RareHanjaGroup[], picks: number[]): {
+  parts: { text: string; hangul: boolean }[];
+  meaning: string;
+} {
+  const parts: { text: string; hangul: boolean }[] = [];
+  const meanings: string[] = [];
+  groups.forEach((g, i) => {
+    const opt = g.options[picks[i] ?? 0] ?? g.options[0];
+    if (opt?.char) {
+      parts.push({ text: opt.char, hangul: false });
+      if (opt.meaning) meanings.push(opt.meaning);
+    } else if (g.syllable) {
+      parts.push({ text: g.syllable, hangul: true });
+    }
+  });
+  return { parts: parts.some((p) => !p.hangul) ? parts : [], meaning: meanings.join(" + ") };
+}
+
+/** 얼굴 한자 줄 — 한자는 serif, 한자 없는 음절은 sans */
+function HanjaFaceText({ parts, fontSize }: { parts: { text: string; hangul: boolean }[]; fontSize: number }) {
+  return (
+    <span style={{ fontSize, color: "var(--color-navy)" }}>
+      {parts.map((p, i) => (
+        <span key={i} style={{ fontFamily: p.hangul ? "var(--font-sans)" : "var(--font-serif)" }}>
+          {p.text}
+        </span>
+      ))}
+    </span>
+  );
 }
 
 /**
@@ -516,9 +582,10 @@ function RareTopPickCard({
   top: RareUICandidate;
   isRareSurname: boolean;
 }) {
-  // 첫 음절의 대표 한자(hanjaOptions 첫 칸) — 옆 '뜻' 자리는 그 글자의 사전 뜻만(옛 화면은 발음 조화 근거 한 줄을 붙였다)
-  const defaultHanja =
-    top.hanjaOptions.find((h) => h.isDefault) || top.hanjaOptions[0];
+  // 음절마다 기본 한자(묶음 첫 칸 — 종합 점수가 쓴 배정 한자)를 잇는다. 옛 화면은 첫 음절 한 글자만(남궁원준 → '元 · 으뜸 원') 보였다.
+  // 옆 '뜻' 자리는 그 글자들의 뜻만(옛 화면은 발음 조화 근거 한 줄을 붙였다)
+  const face = hanjaFace(top.hanjaGroups, initialPicks(top.hanjaGroups));
+  const score = primaryScore(top);
   return (
     <div
       className="print:break-inside-avoid"
@@ -564,27 +631,20 @@ function RareTopPickCard({
       >
         {top.fullName}
       </div>
-      {defaultHanja?.char && (
+      {face.parts.length > 0 && (
         <div
           style={{
             marginTop: 6,
             display: "flex",
             alignItems: "baseline",
             gap: 8,
+            flexWrap: "wrap",
           }}
         >
-          <span
-            style={{
-              fontFamily: "var(--font-serif)",
-              fontSize: 18,
-              color: "var(--color-navy)",
-            }}
-          >
-            {defaultHanja.char}
-          </span>
-          {defaultHanja.meaning && (
+          <HanjaFaceText parts={face.parts} fontSize={18} />
+          {face.meaning && (
             <span style={{ fontSize: 13, color: "var(--color-text-2)" }}>
-              · {defaultHanja.meaning}
+              · {face.meaning}
             </span>
           )}
         </div>
@@ -615,7 +675,7 @@ function RareTopPickCard({
               marginBottom: 4,
             }}
           >
-            HARMONY
+            {score.eyebrow}
           </div>
           <div>
             <b
@@ -626,7 +686,7 @@ function RareTopPickCard({
                 letterSpacing: "-0.02em",
               }}
             >
-              {top.harmonyScore}
+              {score.value}
             </b>
             <span
               style={{
@@ -636,11 +696,16 @@ function RareTopPickCard({
                 whiteSpace: "nowrap",
               }}
             >
-              발음 조화
+              {score.label}
             </span>
           </div>
+          {top.finalScore != null && (
+            <div style={{ fontSize: 11.5, color: "var(--color-text-3)", marginTop: 2 }}>
+              발음 조화 {top.harmonyScore}
+            </div>
+          )}
         </div>
-        {/* 옛 '상세 보기'는 href="#" 빈 링크였다. 이 엔진은 발음 조화만 매기므로 미학·조화 평가는 /evaluate 로 잇는다.
+        {/* 옛 '상세 보기'는 href="#" 빈 링크였다. 미학·조화의 자세한 풀이는 /evaluate 로 잇는다(종합 점수는 그 화면과 같은 계산).
             일반 <a> — /evaluate 정적 라우트의 클라이언트 라우터 캐시가 이전 ?name= 을 재사용하는 잔상 우회(next/link 금지).
             새 탭으로 연다 — 결과가 이 페이지 React 상태에만 있어 같은 탭으로 갔다 돌아오면 입력 폼으로 돌아가 후보를 잃는다.
             ↗ 는 새 탭 표시(장식 — aria-hidden, 접근 이름 끝 '(새 탭)'이 알린다). 접근 이름은 보이는 글자로 시작한다(라벨-이름 일치) */}
@@ -801,8 +866,11 @@ function RareHero({ data }: { data: RareResultData }) {
           margin: 0,
         }}
       >
-        {/* 엔진(RareSurnameEngine)은 성씨와 이어지는 소리로만 이름을 고른다 — 한자는 고른 이름에 붙이는 표시용 옵션이라 옛 '발음과 의미를' 은 뺐다 */}
-        성씨와 이어지는 소리를 기준으로 두 글자 이름을 골랐어요
+        {/* 엔진(RareSurnameEngine)은 성씨와 이어지는 소리로 후보를 고르고, 새 응답은 그 후보를 출생일을 반영한 종합 점수(/evaluate 와 같은 계산)로
+            다시 줄 세운다(2026-11-27). 옛 응답(종합 점수 없음)은 옛 문구 그대로 */}
+        {data.topPick?.finalScore != null
+          ? "성씨와 이어지는 소리로 두 글자 이름을 고르고, 출생일을 반영한 종합 점수 순으로 놓았어요"
+          : "성씨와 이어지는 소리를 기준으로 두 글자 이름을 골랐어요"}
       </p>
 
       <SurnameAnalysisBanner data={data} />
@@ -976,8 +1044,8 @@ function RareSurnameBanner({
           </div>
         </BannerStatR>
 
-        {/* 응답 harmonyScore(성씨 발음 조화)의 평균 — 사주 조화 점수와 헷갈리지 않게 '발음 조화'로 밝힌다 */}
-        <BannerStatR label="평균 발음 조화">
+        {/* 새 응답은 종합 점수(finalScore)의 평균, 옛 응답은 harmonyScore(성씨 발음 조화)의 평균 — 사주 조화와 헷갈리지 않게 이름을 밝힌다 */}
+        <BannerStatR label={sa.averageFinal != null ? "평균 종합 점수" : "평균 발음 조화"}>
           <div style={{ fontFamily: "Inter, var(--font-sans)" }}>
             <span
               style={{
@@ -987,7 +1055,7 @@ function RareSurnameBanner({
                 letterSpacing: "-0.02em",
               }}
             >
-              {sa.averageHarmony}
+              {sa.averageFinal ?? sa.averageHarmony}
             </span>
             <span
               style={{
@@ -1020,9 +1088,13 @@ function RareCandidateCard({
 }) {
   const [open, setOpen] = useState(!!initialOpen);
   const [hover, setHover] = useState(false);
-  const [activeHanjaIdx, setActiveHanjaIdx] = useState(0);
   const c = candidate;
-  const activeHanja = c.hanjaOptions[activeHanjaIdx];
+  // 음절마다 고른 칸 — 옛 화면은 칸 하나(activeHanjaIdx)로 두 음절의 옵션 전체에서 한 글자만 골랐다(俊 을 누르면 元 이 사라졌다)
+  const [picks, setPicks] = useState<number[]>(() => initialPicks(c.hanjaGroups));
+  const face = hanjaFace(c.hanjaGroups, picks);
+  const score = primaryScore(c);
+  const optionCount = c.hanjaGroups.reduce((n, g) => n + g.options.length, 0);
+  const bySyllable = c.hanjaGroups.some((g) => g.syllable);
   return (
     <article
       className="print:break-inside-avoid"
@@ -1088,7 +1160,7 @@ function RareCandidateCard({
           >
             {c.fullName}
           </div>
-          {activeHanja && (
+          {face.parts.length > 0 && (
             <div
               style={{
                 display: "flex",
@@ -1098,35 +1170,10 @@ function RareCandidateCard({
                 flexWrap: "wrap",
               }}
             >
-              {activeHanja.char ? (
-                <span
-                  style={{
-                    fontFamily: "var(--font-serif)",
-                    fontSize: 18,
-                    color: "var(--color-navy)",
-                  }}
-                >
-                  {activeHanja.char}
-                </span>
-              ) : (
-                <span
-                  style={{
-                    fontFamily: "Inter, var(--font-sans)",
-                    fontSize: 11,
-                    color: "var(--color-text-3)",
-                    letterSpacing: "0.04em",
-                    border: "1px dashed var(--color-divider)",
-                    padding: "1px 8px",
-                    borderRadius: 4,
-                  }}
-                >
-                  한글 그대로
-                </span>
-              )}
-              {activeHanja.meaning && (
+              <HanjaFaceText parts={face.parts} fontSize={18} />
+              {face.meaning && (
                 <span style={{ fontSize: 13, color: "var(--color-text-2)" }}>
-                  {activeHanja.char && "· "}
-                  {activeHanja.meaning}
+                  · {face.meaning}
                 </span>
               )}
             </div>
@@ -1170,7 +1217,7 @@ function RareCandidateCard({
               lineHeight: 1,
             }}
           >
-            {c.harmonyScore}
+            {score.value}
           </div>
           <div
             style={{
@@ -1181,8 +1228,13 @@ function RareCandidateCard({
               letterSpacing: "0.08em",
             }}
           >
-            발음 조화
+            {score.label}
           </div>
+          {c.finalScore != null && (
+            <div style={{ fontSize: 11, color: "var(--color-text-3)", marginTop: 6, whiteSpace: "nowrap" }}>
+              발음 조화 {c.harmonyScore}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1244,6 +1296,13 @@ function RareCandidateCard({
 
         {open && (
           <div style={{ marginTop: 12 }}>
+            {/* 종합 = 미학 × 0.7 + 출생 정보 조화 × 0.3(서버 ScoringService — '이 이름 평가하기'와 같은 계산, 출생일·시각 반영) */}
+            {c.finalScore != null && c.aestheticScore != null && c.birthHarmonyScore != null && (
+              <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-2)", lineHeight: 1.6 }}>
+                종합 {c.finalScore}점은 미학 {c.aestheticScore}점과 출생 정보 조화 {c.birthHarmonyScore}점을 7:3으로 합친 점수예요
+                (‘이 이름 평가하기’와 같은 계산). 아래는 후보를 고를 때 본 성씨와의 발음 조화예요.
+              </p>
+            )}
             {/* 발음 조화 근거 — 오른쪽 '발음 조화' 숫자를 매긴 항목들(ScoreCandidateCore). 옛 화면은 같은 한 줄을 금색 ★ 상자와
                 이 목록에 두 번 그렸다(reasons = [harmonyReason]) — 어댑터가 '; '로 나눈 목록을 여기 한 번만 그린다 */}
             {c.reasons.length > 0 && (
@@ -1300,7 +1359,7 @@ function RareCandidateCard({
               </div>
             )}
 
-            {c.hanjaOptions.length > 0 && (
+            {optionCount > 0 && (
               <div style={{ marginTop: 16 }}>
                 <div
                   style={{
@@ -1313,8 +1372,32 @@ function RareCandidateCard({
                     marginBottom: 8,
                   }}
                 >
-                  한자 옵션 {c.hanjaOptions.length}개
+                  {bySyllable ? "음절별 한자 옵션" : `한자 옵션 ${optionCount}개`}
                 </div>
+                {/* 음절마다 한 줄 — 줄 앞에 그 음절, 고른 칸이 얼굴 한자 줄에 이어 붙는다(옛 응답은 이름표 없는 한 줄) */}
+                {c.hanjaGroups.map((g, gi) => (
+                  <div
+                    key={gi}
+                    style={{ display: "flex", alignItems: "center", gap: 10, marginTop: gi > 0 ? 8 : 0 }}
+                  >
+                    {g.syllable && (
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          minWidth: 22,
+                          fontSize: 15,
+                          fontWeight: 600,
+                          color: "var(--color-text)",
+                        }}
+                      >
+                        {g.syllable}
+                      </span>
+                    )}
+                    {g.options.length === 0 ? (
+                      <span style={{ fontSize: 12.5, color: "var(--color-text-2)" }}>
+                        이름에 쓸 만한 한자가 없어 한글로 둬요
+                      </span>
+                    ) : (
                 <div
                   data-print-wrap
                   style={{
@@ -1323,17 +1406,20 @@ function RareCandidateCard({
                     overflowX: "auto",
                     paddingBottom: 4,
                     scrollbarWidth: "thin",
+                    minWidth: 0,
                   }}
                 >
-                  {c.hanjaOptions.map((h, i) => {
-                    const isActive = i === activeHanjaIdx;
+                  {g.options.map((h, i) => {
+                    const isActive = i === (picks[gi] ?? 0);
                     return (
                       <button
                         key={i}
                         type="button"
+                        aria-pressed={isActive}
+                        aria-label={g.syllable ? `${g.syllable} 음절 한자 ${h.char ?? "한글 그대로"}${h.meaning ? ` (${h.meaning})` : ""}` : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setActiveHanjaIdx(i);
+                          setPicks((prev) => prev.map((v, j) => (j === gi ? i : v)));
                         }}
                         style={{
                           appearance: "none",
@@ -1393,6 +1479,9 @@ function RareCandidateCard({
                     );
                   })}
                 </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
 
