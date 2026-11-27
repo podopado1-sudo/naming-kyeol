@@ -602,7 +602,8 @@ public static class NamingPrinciples
     }
 
     /// <summary>
-    /// ② 독음을 이어 붙여 만든 이름의 공용 검사 — ① + 두음 위반 첫 음절(자모 규칙) + 생활어 충돌 + 부정 동음 이름 + 생성 전용 낱말 이름
+    /// ② 독음을 이어 붙여 만든 이름의 공용 검사 — ① + 두음 위반 첫 음절(자모 규칙) + 생활어 충돌(한 글자 생활어는 고른 자리 밖에 들고 실명이 아니면 —
+    /// <see cref="HasLooseOneSyllableCommonWord"/>) + 부정 동음 이름 + 생성 전용 낱말 이름
     /// (<see cref="ForbiddenWordData.IsGeneratedWordName"/> — 우천·남아·유아·용서·내용, 원형과 두음 적용형 둘 다) + 끝 음절 '자'(옛 세대 '-자(子)' 꼴 — 윤자·영자).
     /// </summary>
     /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자' 검사는 건너뛴다. 없으면 -1</param>
@@ -611,7 +612,7 @@ public static class NamingPrinciples
         var reason = SurnameRejectReason(lastName, name, allowSurnameStart);
         if (reason != null) return reason;
         if (fixedIndex != 0 && ViolatesInitialDueum(name[0])) return "dueum";
-        if (ForbiddenWordData.IsCollisionWithCommonWord(name)) return "common-word";
+        if (ForbiddenWordData.IsCollisionWithCommonWord(name) || HasLooseOneSyllableCommonWord(name, fixedIndex)) return "common-word";
         if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
         if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
         var dueumName = ApplyInitialDueum(name[0]) + name[1..];
@@ -619,6 +620,28 @@ public static class NamingPrinciples
             return "word-name";
         if (name.Length == 2 && name[1] == '자' && fixedIndex != 1) return "old-generation";
         return null;
+    }
+
+    /// <summary>한 글자 생활어가 든 이름을 받아 주는 실명 문턱 — 출생신고 10명 이상(정문 51·영문 24·재무 42·문수·무진). 생성 전용 중립 낱말 표의 기준(실명 10명 미만)과 같다.</summary>
+    public const long OneSyllableCommonWordRealNameMin = 10;
+
+    /// <summary>
+    /// 고른 자리(<paramref name="fixedIndex"/>) 밖 음절이 한 글자 생활어(문·무·파·책·칼·옷 — <see cref="ForbiddenWordData.OneSyllableCollisionWords"/>)이고
+    /// 이름 전체가 실명(출생 10명 이상 — <see cref="OneSyllableCommonWordRealNameMin"/>)이 아닌가.
+    /// 생활어 판정(<see cref="ForbiddenWordData.IsCollisionWithCommonWord"/>)을 미학 감점과 같은 규칙(같거나 두 글자 이상 생활어를 품을 때만)으로 고친 뒤(2026-11-27),
+    /// 한 글자 생활어가 짝 음절로 들어간 한자어가 필수 글자 결과에 다시 나왔다 — '추' 첫 자리 → 추문 17/50, '고' → 고문, '심'·'검'·'질' → 심문·검문·질문,
+    /// '구'·'죄'·'초'·'란' 끝 자리 → 문구·문죄·문초·문란, 남아 '항'·'음' → 항문·음문(김·이·박, 2025-03-02 재검토 실측). 옛 규칙(이름이 한 글자 생활어를 품으면 거름)은
+    /// 이런 이름을 0개로 막았지만 문수·무진·정문 같은 실명과 사용자가 직접 넣은 '문'·'무'까지 막았다. 그래서 사용자가 넣은 자리는 보지 않고(그 글자를 넣으라는 것이 요청이다 —
+    /// 두음·'자'·어색함과 같은 원칙), 그 밖의 자리에 든 한 글자 생활어는 이름이 실명일 때만 받는다. 고른 자리가 없으면(-1 — 기본 추천·쌍둥이·희귀 성씨·부모 기반) 모든 음절을 본다.
+    /// 통계 파일이 없으면 실명을 알 수 없어 거른다(옛 규칙과 같다). 미학 감점(AestheticEngine)은 이 판정을 쓰지 않는다.
+    /// </summary>
+    public static bool HasLooseOneSyllableCommonWord(string name, int fixedIndex = -1)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        bool hit = false;
+        for (int i = 0; i < name.Length && !hit; i++)
+            hit = i != fixedIndex && ForbiddenWordData.OneSyllableCollisionWords.Contains(name[i]);
+        return hit && NameGenderData.NameCounts(name, OneSyllableCommonWordRealNameMin) == null;
     }
 
     /// <summary>이름 자리 음절로 '흔히 쓰인다'고 보는 출생신고 수 — 그 자리(첫·끝)에 이 수 이상 쓰인 음절(첫 168개·끝 210개, 2008~2019 합산).</summary>

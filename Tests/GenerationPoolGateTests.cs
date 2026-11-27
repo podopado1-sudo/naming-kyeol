@@ -147,8 +147,12 @@ public class GenerationPoolGateTests
         Assert.Contains(jiu, c => c.Name == "지우");
 
         string[] words = { "조문", "제문", "비문", "문상", "애무", "무지", "무정", "문제", "문의", "주문", "자문", "지문", "소문", "무기", "의무", "사무", "자동", "비전", "비행" };
+        // 고른 자리가 없으면 '문'·'무'가 든 실명 아닌 이름은 한 글자 생활어 검사(common-word)가 먼저 거른다 — 넣은 글자가 '문'·'무'일 때도 걸리도록 낱말 표에 있는지 본다
         foreach (var w in words)
-            Assert.Equal("word-name", NamingPrinciples.CommonRejectReason("이", w));
+        {
+            Assert.True(ForbiddenWordData.IsGeneratedWordName(w), w);
+            Assert.NotNull(NamingPrinciples.CommonRejectReason("이", w));
+        }
         foreach (var ch in new[] { "문", "무", "자", "동" })
         foreach (var pos in new[] { "first", "last", "any" })
         {
@@ -156,6 +160,146 @@ public class GenerationPoolGateTests
             if (ch is "문" or "무") Assert.NotEmpty(r);
             Assert.DoesNotContain(r, c => words.Contains(c.Name));
         }
+    }
+
+    /// <summary>한 글자 생활어 — CollisionWords 의 한 글자 낱말을 손으로 옮긴 것(표가 바뀌면 아래 테스트가 알린다).</summary>
+    private static readonly HashSet<char> OneSyllableWords = new("문무파책칼옷");
+
+    [Fact]
+    public void OneSyllableCollisionWords_MatchCollisionTable()
+        => Assert.True(OneSyllableWords.SetEquals(ForbiddenWordData.CollisionWords.Where(w => w.Length == 1).Select(w => w[0])),
+            "CollisionWords 의 한 글자 낱말: " + string.Join("", ForbiddenWordData.CollisionWords.Where(w => w.Length == 1)));
+
+    [Theory]
+    // 2026-11-27 재검토: 생활어 판정을 미학 감점과 같은 규칙으로 고친 뒤(9a54203) 한 글자 생활어가 짝 음절(사용자가 넣지 않은 자리)로 든 한자어가 필수 글자 결과에 다시 나왔다.
+    // 고른 자리(fixedIndex) 밖의 한 글자 생활어는 이름이 실명(출생 10명 이상)일 때만 받는다. 표본은 재검토 실측(김·이·박, 2025-03-02, 순위/개수)
+    [InlineData("추문", 0, "common-word")]  // '추' 첫 자리 17/50
+    [InlineData("고문", 0, "common-word")]  // '고' 22/50
+    [InlineData("심문", 0, "common-word")]
+    [InlineData("검문", 0, "common-word")]
+    [InlineData("질문", 0, "common-word")]
+    [InlineData("항문", 0, "common-word")]  // 남아 '항' 41/42
+    [InlineData("음문", 0, "common-word")]  // 남아 '음' 41/42
+    [InlineData("문구", 1, "common-word")]  // '구' 끝 자리 5~6/50
+    [InlineData("문죄", 1, "common-word")]
+    [InlineData("문초", 1, "common-word")]
+    [InlineData("문란", 1, "common-word")]  // '란' 끝 45/50
+    [InlineData("문맹", 1, "common-word")]
+    [InlineData("문신", 1, "common-word")]
+    [InlineData("문무", 0, "common-word")]  // 넣은 '무'·'문' 끼리도 짝 자리는 본다
+    [InlineData("칼문", 0, "common-word")]
+    [InlineData("문란", -1, "common-word")] // 고른 자리가 없으면(기본 추천·쌍둥이·희귀 성씨) 모든 음절
+    [InlineData("추문", -1, "common-word")]
+    // 실명(10명 이상)은 받는다 — 정문 51·영문 24·재무 42·문수·무진
+    [InlineData("정문", 0, null)]
+    [InlineData("영문", 0, null)]
+    [InlineData("재무", 0, null)]
+    [InlineData("문수", 1, null)]
+    [InlineData("무진", -1, null)]
+    [InlineData("문수", -1, null)]
+    // 넣은 자리의 한 글자 생활어는 보지 않는다 — 넣은 글자 쪽에 남은 낱말은 생성 전용 낱말 표가 거른다(같은 재검토 실측)
+    [InlineData("파선", 0, "word-name")]   // '파' 첫 자리 2/50 — 破船
+    [InlineData("파가", 0, "word-name")]   // 여아 24/50 — 破家
+    [InlineData("무학", 0, "word-name")]   // '무' 첫 13/50
+    [InlineData("무미", 0, "word-name")]   // 여아 15/24
+    [InlineData("형무", 1, "word-name")]   // '무' 끝 39/43 — 형무소
+    [InlineData("동무", 1, "word-name")]
+    [InlineData("기무", 1, "word-name")]
+    [InlineData("유무", 1, "word-name")]
+    [InlineData("주무", 1, "word-name")]
+    [InlineData("형책", 1, "word-name")]   // '책' 끝 21/44 — 刑責
+    [InlineData("남파", 1, "word-name")]   // '파' 끝 30/44 — 간첩 남파
+    [InlineData("주파", 1, "word-name")]
+    [InlineData("하문", 1, "word-name")]
+    [InlineData("사문", 1, "word-name")]
+    [InlineData("의문", 1, "word-name")]
+    [InlineData("세탁", 0, "word-name")]   // 옛 규칙이 '생활어가 이름을 품는' 쪽으로 걸러 주던 말(세탁기)
+    [InlineData("가락", 1, "word-name")]   // 숟가락
+    [InlineData("옥수", 0, "word-name")]   // 옥수수 — '옥' 첫 자리 1위였다
+    public void OneSyllableCommonWord_OutsideFixedSlot_OnlyRealNames(string name, int fixedIndex, string? expected)
+    {
+        // 사례가 실명 기준을 제대로 짚는지 원자료로 따로 확인한다(통과 사례 = 실명 10명 이상, 거름 사례 = 10명 미만)
+        bool real = NameGenderData.NameCounts(name, minTotal: 10) is not null;
+        Assert.Equal(expected is null, real);
+        Assert.Equal(expected, NamingPrinciples.CommonRejectReason("김", name, fixedIndex));
+    }
+
+    [Theory]
+    [InlineData("추", "first", "none", "추문")]
+    [InlineData("고", "first", "none", "고문")]
+    [InlineData("항", "first", "male", "항문")]
+    [InlineData("음", "first", "male", "음문")]
+    [InlineData("구", "last", "none", "문구")]
+    [InlineData("란", "last", "none", "문란")]
+    [InlineData("파", "first", "none", "파선")]
+    [InlineData("파", "first", "female", "파가")]
+    [InlineData("무", "first", "none", "무학")]
+    [InlineData("무", "last", "none", "형무")]
+    [InlineData("책", "last", "none", "형책")]
+    [InlineData("파", "last", "none", "남파")]
+    public async Task RequiredChar_ReviewedWordNames_NotGenerated(string ch, string pos, string gender, string word)
+    {
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var lastName in new[] { "김", "이", "박" })
+        {
+            var r = await engine.GenerateCandidatesAsync(lastName, ch, pos, Birth, gender, "neutral");
+            Assert.NotEmpty(r);
+            Assert.DoesNotContain(r, c => c.Name == word);
+        }
+    }
+
+    [Fact]
+    public async Task RequiredChar_AllSyllables_NoOneSyllableWordOutsideFixedSlot_UnlessRealName()
+    {
+        // 전 음절 × 첫·끝 × 성별 3(김, 2025-03-02): 고른 자리 밖에 한 글자 생활어가 있고 실명 10명 미만인 이름 0개.
+        // 고치기 전에는 2,880요청 가운데 상위 20 에 이런 이름이 든 요청이 김 하나에서도 수백 개였다(추문·고문·문구·문란·항문 …).
+        // 기대는 손으로 옮긴 한 글자 낱말 표와 출생 통계 원자료(NameCounts 10명 이상)로 센다 — 엔진 판정 함수를 쓰지 않는다
+        var syllables = HanjaData.HanjaDictionary.Values
+            .Select(h => h.Reading)
+            .Where(r => r is { Length: 1 })
+            .Concat(OneSyllableWords.Select(c => c.ToString()))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        Assert.True(syllables.Count > 400, $"음절 {syllables.Count}");
+        var engine = new RequiredCharEngine(_saju);
+        var bad = new List<string>();
+        int names = 0, realKept = 0;
+        foreach (var ch in syllables)
+        foreach (var pos in new[] { "first", "last" })
+        foreach (var gender in new[] { "none", "male", "female" })
+        {
+            foreach (var c in await engine.GenerateCandidatesAsync("김", ch, pos, Birth, gender, "neutral"))
+            {
+                names++;
+                int fixedAt = c.Position == "first" ? 0 : 1;
+                bool loose = c.Name.Where((x, i) => i != fixedAt && OneSyllableWords.Contains(x)).Any();
+                if (!loose) continue;
+                if (NameGenderData.NameCounts(c.Name, minTotal: 10) is null) bad.Add($"{ch}/{pos}/{gender}: {c.Name}");
+                else realKept++;
+            }
+        }
+        Assert.True(names > 50_000, $"후보 {names}");
+        Assert.True(bad.Count == 0, $"{bad.Count}건: " + string.Join(", ", bad.Take(30)));
+        Assert.True(realKept > 0, "실명(정문·영문·재무 …)은 남아야 한다");
+    }
+
+    [Fact]
+    public async Task PoolAndTwin_OneSyllableWordNames_AreRealNames()
+    {
+        // 고른 자리가 없는 경로(기본 추천 풀·쌍둥이)는 모든 음절을 본다 — 한 글자 생활어가 든 이름은 실명(10명 이상)만(무경 416·무강 24·무건 159)
+        var pool = new NamePoolEngine(_saju);
+        var twin = new TwinNameEngine(_saju);
+        var bad = new List<string>();
+        foreach (var lastName in new[] { "김", "이", "문" })
+        foreach (var gender in new[] { "none", "male", "female" })
+        foreach (var tone in new[] { "neutral", "strong" })
+        {
+            var names = (await pool.GenerateCandidatesAsync(lastName, Birth, gender, tone)).ToList();
+            foreach (var set in await twin.GenerateTwinSetsAsync(lastName, Birth, gender, tone, 2, null)) names.AddRange(set.Names);
+            bad.AddRange(names.Where(n => n.Any(OneSyllableWords.Contains) && NameGenderData.NameCounts(n, minTotal: 10) is null)
+                .Select(n => $"{lastName}/{gender}/{tone}: {n}"));
+        }
+        Assert.True(bad.Count == 0, string.Join(", ", bad));
     }
 
     [Fact]

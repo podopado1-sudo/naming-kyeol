@@ -575,7 +575,8 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         if (name[0] == name[1]) return "repeat";
         if (parentGivenNames.Contains(name) || parentFullNames.Contains(name) || parentFullNames.Contains(surname + name)) return "parent-name";
         if (ForbiddenWordData.ContainsForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(surname, name)) return "forbidden";
-        if (ForbiddenWordData.IsCollisionWithCommonWord(name)) return "common-word";
+        // 한 글자 생활어(문·무·파·책·칼·옷)가 든 이름은 실명(10명 이상)일 때만 — 생성 경로 공용 관문(NamingPrinciples.CommonRejectReason)과 같다(2026-11-27 재검토)
+        if (ForbiddenWordData.IsCollisionWithCommonWord(name) || NamingPrinciples.HasLooseOneSyllableCommonWord(name)) return "common-word";
         if (WordLikeRealNames.Contains(name)) return "word-name";
         if (name[1] == '자') return "old-generation";
         if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
