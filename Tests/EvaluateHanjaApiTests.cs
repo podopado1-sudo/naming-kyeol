@@ -804,7 +804,7 @@ public class EvaluateHanjaApiTests
                 // 빈 문자열 한자 필드도 지정 없음이다 — 같은 400
                 var withEmptyFields = Assert.IsType<BadRequestObjectResult>(
                     (await api.Controller.EvaluateName(Request(name, lastName, date, time, "female", "", " "))).Result);
-                Assert.Equal(Json(bad.Value), Json(withEmptyFields.Value));
+                Assert.Equal(Json(bad.Value), Json(withEmptyFields.Value!));
 
                 // 서비스 층은 예전처럼 던지지 않고 hanjaSummary 만 비운다(서비스를 바로 부르는 경로의 약속)
                 DateTime? birthDate = date == null ? null : DateTime.Parse(date, System.Globalization.CultureInfo.InvariantCulture);

@@ -149,9 +149,13 @@ public class RecommendationsController : ControllerBase
     /// <summary>
     /// 부모 성·이름 네 칸(모두 선택) — 폼 순서(아버지 성씨 → 아버지 이름 → 어머니 성씨 → 어머니 이름)로 첫 문제 하나. 빈 칸은 null 로 다듬는다.
     /// 라벨은 /parent-based 화면과 같다. 부모 이름은 10자(NameInput.GivenNameMaxLength — 엔진 길이 가드와 같은 값).
+    /// <paramref name="surnameInNameField"/> 는 /search 처럼 성까지 한 칸('아버지 이름' — 예: 김철수)에 받아 화면이 성·이름으로 나눠 보내는 경우다 —
+    /// 그 화면에는 '아버지 성씨' 칸이 없으니 성 쪽 문제도 그 칸 이름('아버지 이름'·'어머니 이름')으로 알린다
+    /// (2026-11-27 검토: 'Minsu' → 성 'M' + 'insu', '金民秀' → '金' + '民秀', 'a 김민호' → 'a' 가 없는 칸 이름 '아버지 성씨는 …'으로 막혔다).
     /// </summary>
     private static (string? Error, string? FatherSurname, string? FatherName, string? MotherSurname, string? MotherName) CheckParentFields(
-        string? fatherSurname, string? fatherName, string? motherSurname, string? motherName, bool compoundSurnames)
+        string? fatherSurname, string? fatherName, string? motherSurname, string? motherName, bool compoundSurnames,
+        bool surnameInNameField = false)
     {
         string? Surname(string? raw, string label, out string? cleaned)
         {
@@ -159,9 +163,9 @@ public class RecommendationsController : ControllerBase
             return error ?? (compoundSurnames ? NameInput.CompoundSurnameProblem(cleaned, label) : null);
         }
 
-        var fsError = Surname(fatherSurname, "아버지 성씨", out var fs);
+        var fsError = Surname(fatherSurname, surnameInNameField ? "아버지 이름" : "아버지 성씨", out var fs);
         var fnError = NameInput.CheckOptional(fatherName, "아버지 이름", NameInput.GivenNameMaxLength, out var fn);
-        var msError = Surname(motherSurname, "어머니 성씨", out var ms);
+        var msError = Surname(motherSurname, surnameInNameField ? "어머니 이름" : "어머니 성씨", out var ms);
         var mnError = NameInput.CheckOptional(motherName, "어머니 이름", NameInput.GivenNameMaxLength, out var mn);
         var first = fsError ?? fnError ?? msError ?? mnError;
         return first != null ? (first, null, null, null, null) : (null, fs, fn, ms, mn);
@@ -867,8 +871,10 @@ public class RecommendationsController : ControllerBase
             var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
             if (timeError != null) return BadRequest(new { error = timeError });
 
-            // 부모 칸 — /search 는 성 포함 전체 이름 칸을 나눠 보낸다(성 칸이 빈 옛 꼴은 서비스가 나눈다). 복성 목록은 보지 않는다(그 화면은 보지 않는다)
-            var parents = CheckParentFields(request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName, compoundSurnames: false);
+            // 부모 칸 — /search 는 성 포함 전체 이름 칸('아버지 이름'·'어머니 이름')을 나눠 보낸다(성 칸이 빈 옛 꼴은 서비스가 나눈다).
+            // 그래서 성 쪽 문제도 그 칸 이름으로 알린다(surnameInNameField). 복성 목록은 보지 않는다(그 화면은 보지 않는다)
+            var parents = CheckParentFields(request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName,
+                compoundSurnames: false, surnameInNameField: true);
             if (parents.Error != null) return BadRequest(new { error = parents.Error });
             (request.FatherSurname, request.FatherName, request.MotherSurname, request.MotherName) =
                 (parents.FatherSurname, parents.FatherName, parents.MotherSurname, parents.MotherName);

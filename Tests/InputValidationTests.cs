@@ -338,6 +338,30 @@ public class ControllerInputValidationTests
         Assert.Equal("아버지 이름은 한글로만 입력해주세요.", ErrorOf(await recs.GenerateSmartRecommendations(
             new SmartRecommendationRequestDto { LastName = Kim, BirthDate = "2025-03-02", FatherName = "Minsu" })));
 
+        // /smart 부모 성 쪽 문제도 /search 의 칸 이름('아버지 이름'·'어머니 이름')으로 — 그 화면은 성 포함 전체 이름 한 칸을 splitParentName 으로
+        // 나눠 보내 '아버지 성씨' 칸이 없다(2026-11-27 검토: 'Minsu' → 'M' + 'insu', '金民秀' → '金' + '民秀', 'a 김민호' → 'a' + '김민호' 가
+        // 없는 칸 이름 '아버지 성씨는 한글로만 입력해주세요.'로 막혔다). 입력은 프런트 splitParentName 이 실제로 보내는 꼴 그대로
+        async Task<string> SmartParent(string? fs, string? fn, string? ms, string? mn) => ErrorOf(await recs.GenerateSmartRecommendations(new SmartRecommendationRequestDto
+            { LastName = Kim, BirthDate = "2025-03-02", FatherSurname = fs, FatherName = fn, MotherSurname = ms, MotherName = mn }));
+        var smartParentCases = new (string? Fs, string? Fn, string? Ms, string? Mn, string Expected)[]
+        {
+            ("M", "insu", null, null, "아버지 이름은 한글로만 입력해주세요."),
+            (HanjaKim, char.ConvertFromUtf32(0x6C11) + char.ConvertFromUtf32(0x79C0), null, null, "아버지 이름은 한글로만 입력해주세요."), // 金 + 民秀
+            ("a", "김민호", null, null, "아버지 이름은 한글로만 입력해주세요."),
+            ("ㄱ", "민수", null, null, "아버지 이름은 ㄱ·ㅏ 같은 낱자 없이 완성된 한글로 입력해주세요."),
+            ("박", "민수", "L", "ee", "어머니 이름은 한글로만 입력해주세요."),
+            (null, "민수", "ㅇ", "서연", "어머니 이름은 ㄱ·ㅏ 같은 낱자 없이 완성된 한글로 입력해주세요."),
+        };
+        foreach (var (fs, fn, ms, mn, expected) in smartParentCases)
+        {
+            var error = await SmartParent(fs, fn, ms, mn);
+            Assert.Equal(expected, error);
+            Assert.DoesNotContain("성씨", error);
+        }
+        // 같은 성 쪽 문제가 /parent-based(성 칸이 따로 있는 화면)에서는 그대로 '아버지 성씨'·'어머니 성씨'
+        Assert.Equal("아버지 성씨는 한글로만 입력해주세요.", await Parent("M", "insu", null, null));
+        Assert.Equal("어머니 성씨는 한글로만 입력해주세요.", await Parent("박", "민수", "L", "ee"));
+
         // 쌍둥이 기존 형제자매 이름
         var twin = new TwinNameController(null!, NullLogger<TwinNameController>.Instance, tracker);
         Assert.Equal("형제자매 이름은 한글로만 입력해주세요.", ErrorOf(await twin.GenerateTwinNames(new TwinNameRequestDto
