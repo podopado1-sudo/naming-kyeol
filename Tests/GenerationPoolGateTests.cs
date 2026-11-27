@@ -117,6 +117,47 @@ public class GenerationPoolGateTests
     public void CommonRejectReason_HandCases(string lastName, string name, string? expected)
         => Assert.Equal(expected, NamingPrinciples.CommonRejectReason(lastName, name));
 
+    [Theory]
+    // 미학 감점(AestheticEngine.IsCollisionWithCommonWord — 2026-11-27 aesthetic 갈래)과 같은 규칙: 생활어와 같거나 두 글자 이상 생활어를 품을 때만.
+    // 옛 생성 쪽 규칙은 생활어가 이름을 품는 것(지우 ⊂ 지우개·나나 ⊂ 바나나·석 ⊂ 방석·상 ⊂ 책상)과 한 글자 생활어가 든 이름(문수 ⊃ 문·무진 ⊃ 무)까지 막았다
+    [InlineData("지우", false)]
+    [InlineData("나나", false)]
+    [InlineData("석", false)]
+    [InlineData("상", false)]
+    [InlineData("문수", false)]
+    [InlineData("무진", false)]
+    [InlineData("파랑", false)]
+    [InlineData("사과", true)]
+    [InlineData("방석", true)]
+    [InlineData("책상", true)]
+    [InlineData("사과나", true)]   // 두 글자 생활어를 품는다
+    [InlineData("문", true)]       // 한 글자 생활어는 외자 이름 그 자체일 때만
+    [InlineData("무", true)]
+    public void CollisionWithCommonWord_SameRuleAsAestheticPenalty(string name, bool expected)
+        => Assert.Equal(expected, ForbiddenWordData.IsCollisionWithCommonWord(name));
+
+    [Fact]
+    public async Task CollisionRule_ReopensNames_ButWordNamesStayFiltered()
+    {
+        // 옛 규칙은 '문'·'무'가 든 이름을 모두 막아 필수 글자 '문'·'무'가 0개였고, 지우(⊂ 지우개)도 생성에서 빠졌다.
+        // 새 규칙으로 그 이름들이 다시 나오되, 옛 규칙이 우연히 걸러 주던 낱말(조문·비문·애무·무지·문제·주문·자동 …)은 낱말 표가 거른다 — 기대 낱말은 손으로 적은 표
+        Assert.Null(NamingPrinciples.CommonRejectReason("김", "지우"));
+        var engine = new RequiredCharEngine(_saju);
+        var jiu = await engine.GenerateCandidatesAsync("김", "우", "last", Birth, "none", "neutral");
+        Assert.Contains(jiu, c => c.Name == "지우");
+
+        string[] words = { "조문", "제문", "비문", "문상", "애무", "무지", "무정", "문제", "문의", "주문", "자문", "지문", "소문", "무기", "의무", "사무", "자동", "비전", "비행" };
+        foreach (var w in words)
+            Assert.Equal("word-name", NamingPrinciples.CommonRejectReason("이", w));
+        foreach (var ch in new[] { "문", "무", "자", "동" })
+        foreach (var pos in new[] { "first", "last", "any" })
+        {
+            var r = await engine.GenerateCandidatesAsync("김", ch, pos, Birth, "none", "neutral");
+            if (ch is "문" or "무") Assert.NotEmpty(r);
+            Assert.DoesNotContain(r, c => words.Contains(c.Name));
+        }
+    }
+
     [Fact]
     public void GeneratedEverydayNouns_AllUnderTenRealNames()
     {
