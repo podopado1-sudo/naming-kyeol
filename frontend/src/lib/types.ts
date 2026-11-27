@@ -748,6 +748,12 @@ export interface AestheticBreakdown {
   penalty: number;
   total: number;
   notes: string[];
+  /** 복성·희귀 성씨 리듬 보정(±) — 총점에 들어간다. 옛 백엔드면 없음(2026-11-27) */
+  surnameBonus?: number;
+  /** 리듬 막대 만점 — 이 이름 길이의 실제 최대(2음절 18·3음절 20·외자 12). 없으면 명목 25(2026-11-27 결정 B) */
+  rhythmMax?: number;
+  /** 의미 막대 만점 — 이 톤의 실제 최대(중립 9·부드러운·강한 10). 없으면 10 */
+  meaningMax?: number;
 }
 
 export interface HarmonyBreakdown {

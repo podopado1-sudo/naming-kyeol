@@ -68,10 +68,11 @@ export function ScoreBreakdownCard({
 }: ScoreBreakdownCardProps) {
   const bars: BarItem[] = [
     { label: "발음", value: aesthetic.pronunciation, max: 30 },
-    { label: "리듬", value: aesthetic.rhythm, max: 25 },
+    // 리듬·의미 만점은 실제 최대(엔진 값 — 2026-11-27 결정 B). 없으면 명목 만점
+    { label: "리듬", value: aesthetic.rhythm, max: aesthetic.rhythmMax ?? 25 },
     { label: "음절", value: aesthetic.syllable, max: 15 },
     { label: "세대 중립", value: aesthetic.neutrality, max: 15 },
-    { label: "의미", value: aesthetic.meaning, max: 10 },
+    { label: "의미", value: aesthetic.meaning, max: aesthetic.meaningMax ?? 10 },
   ];
   // 0 인 줄은 BonusLine 이 숨기므로, 셋 다 0 이면 구분선 묶음째 그리지 않는다 — 옛 코드는 빈 구분선과 여백만 남았다
   // (2026-10-27 — 10/26 보이는 한자 판정·10/27 성별 표 재분류 뒤 /name 이름의 3분의 2가량이 셋 다 0 이라 눈에 띔)

@@ -55,6 +55,9 @@ export interface NameScoreBreakdown {
   g?: number;
   pn?: number;
   no?: string[];
+  /** 리듬·의미 막대 만점(2026-11-27 결정 B — dump-name-scores 가 엔진 값을 싣는다). 옛 데이터면 없음 → 25·10 */
+  rm?: number;
+  mm?: number;
 }
 
 /** ScoreBreakdownCard가 기대하는 camelCase 형태로 복원 (tone=neutral이라 toneBonus는 항상 0). */
@@ -70,6 +73,8 @@ export function toAestheticBreakdown(sc: NameScoreBreakdown): AestheticBreakdown
     penalty: sc.pn ?? 0,
     total: sc.t,
     notes: sc.no ?? [],
+    rhythmMax: sc.rm,
+    meaningMax: sc.mm,
   };
 }
 
