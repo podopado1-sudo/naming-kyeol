@@ -598,6 +598,28 @@ public class SpecialtyEngineFix1127Tests
         AssertFallbackCapIsPreference(list.Where(c => !curated.Contains(c.Name)).Select(c => c.Name).ToList(), $"{lastName}/{gender}/{tone}/{type}");
     }
 
+    [Fact]
+    public void ThreeSyllable_StringPrefixChecks_AreOrdinal()
+    {
+        // 재검토(2026-11-27 — aesthetic 갈래 neededOutside): 부정 연상 라벨 '성명조합_부정연상:' 비교가 문화권 비교(StartsWith(string))였다.
+        // 지금 라벨로는 결과가 같지만 문화권 비교는 무시 문자(소프트 하이픈 U+00AD 등)를 건너뛰어 다른 글과도 맞을 수 있다 — 글자 그대로(Ordinal) 비교한다.
+        // 엔진 원문에서 문자열 상수 하나만 받는 StartsWith·EndsWith 가 남지 않았는지 본다
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Application", "Engines", "ThreeSyllableEngine.cs"));
+        var bare = Regex.Matches(src, @"\.(?:StartsWith|EndsWith)\(""[^""]*""\)").Select(m => m.Value).ToList();
+        Assert.True(bare.Count == 0, "문화권 비교: " + string.Join(" ", bare));
+        Assert.Contains("StartsWith(\"성명조합_부정연상:\", StringComparison.Ordinal)", src, StringComparison.Ordinal);
+        // 문화권 비교라면 소프트 하이픈이 낀 글도 같은 머리로 본다 — Ordinal 은 보지 않는다(이 차이가 바꾼 까닭)
+        Assert.False("성명조합­_부정연상:x".StartsWith("성명조합_부정연상:", StringComparison.Ordinal));
+    }
+
+    private static string RepoRoot()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+            for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "NameForm.csproj"))) return dir.FullName;
+        throw new InvalidOperationException("저장소 루트(NameForm.csproj)를 찾지 못함");
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 창의 — 성씨와 이어 읽어 낱말이 되는 이름에 먼저 자리
     // ═══════════════════════════════════════════════════════════════

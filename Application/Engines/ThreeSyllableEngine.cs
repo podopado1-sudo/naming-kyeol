@@ -949,7 +949,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         var patterns = MorphemeAnalyzer.DetectNegativePatterns(fullName);
         foreach (var p in patterns)
         {
-            if (p.StartsWith("성명조합_부정연상:"))
+            if (p.StartsWith("성명조합_부정연상:", StringComparison.Ordinal))
             {
                 return true;
             }
