@@ -670,8 +670,10 @@ public class AestheticEngine : IAestheticEngine
     /// 성(없으면 null)과 이름의 부정 연상 감점 — 미학 점수가 쓰는 값과 같다.
     /// <list type="number">
     /// <item>한 음절(high·medium·조합 패턴·동음·형태소 한 음절 패턴)은 이름(성 제외)에만 건다. 같은 음절은 목록 가운데 가장 큰 값 하나만.</item>
-    /// <item>여러 음절 낱말(부정 용언·구)과 형태소(어근+어미·성+이름 낱말)는 성+이름에서 찾되 <see cref="MorphemeAnalyzer.CountsAt"/> 규칙으로 —
-    ///   성 안에만 있으면 세지 않고, 성과 이름 경계에 걸치면 세 음절 이상이거나 성+이름 전체가 그 낱말일 때만.</item>
+    /// <item>여러 음절 낱말(부정 용언·구)은 성+이름에서 찾되 <see cref="MorphemeAnalyzer.CountsAt"/> 규칙으로 —
+    ///   성 안에만 있으면 세지 않고, 성과 이름 경계에 걸치면 세 음절 이상이거나 성+이름 전체가 그 낱말일 때만.
+    ///   형태소 가운데 규칙이 지어 내는 꼴(어근+어미·어근+해/지/되/한/할·특정 패턴)은 이름 안에서만, 성+이름 낱말 표(박하다·허한·최악)만 경계에서
+    ///   (<see cref="MorphemeAnalyzer.FindNegativeMorphemes"/> — 외자 허은·허인·허다가 지어 낸 꼴 '허은'·'허다'로 깎이던 것).</item>
     /// <item>자리가 겹친 항목(죽 + 죽음, 허해 + 허해진)은 가장 큰 값 하나만 센다 — 같은 연상을 두 번 깎지 않는다.</item>
     /// </list>
     /// </summary>

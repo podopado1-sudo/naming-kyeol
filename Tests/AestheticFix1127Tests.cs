@@ -137,6 +137,75 @@ public class AestheticFix1127Tests
         Assert.Contains(b.Notes, n => n.StartsWith("부정 연상 감점 — 성씨+이름이 ", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 외자 이름(과 '이다')은 규칙이 지어 낸 꼴과 성+이름 전체가 같아도 걸리지 않는다 — 허 + 은 '허은'(어근+어미), 허 + 다 '허다'(許多 — 부정 뜻 아님),
+    /// 허 + 지 '어근+지', 허 + 이다 '허이다', 허 + 광 '허광'(소리 패턴 — 낱말 아님). 감점·노트가 김씨와 같고 형태소 탐지도 비어 있다(두 문화권).
+    /// 옛(11/27 첫 수정 뒤 — 검토 실측): 허은·허인·추인·추은 미학 37(−30)·허다 39(−30)·허지 44(−25), 허광·추광 −20, 허이다·추이다 −30 — 김씨 감점 0.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void SurnameAlone_SingleSyllableName_NoGeneratedFormPenalty(string culture)
+    {
+        var cases = new[]
+        {
+            ("허", "은"), ("허", "인"), ("추", "인"), ("추", "은"), ("허", "다"), ("허", "지"),
+            ("추", "다"), ("추", "지"), ("허", "광"), ("추", "광"), ("허", "이다"), ("추", "이다"),
+        };
+        WithCulture(culture, () =>
+        {
+            foreach (var (last, name) in cases)
+            {
+                var b = Score(name, last);
+                var kim = Score(name, "김");
+                Assert.True(b.PenaltyTotal == kim.PenaltyTotal,
+                    $"{culture}: {last}{name} 감점 {b.PenaltyTotal} ≠ 김{name} {kim.PenaltyTotal} · {string.Join(" | ", b.Notes)}");
+                Assert.DoesNotContain(b.Notes, n => n.StartsWith("부정 연상 감점 — 성씨+이름이 ", StringComparison.Ordinal));
+                Assert.DoesNotContain(AestheticEngine.EvaluateNegativePatterns(last, name).Counted, h => h.Start < last.Length);
+                Assert.Empty(MorphemeAnalyzer.DetectNegativePatterns(last, name));
+                Assert.Empty(MorphemeAnalyzer.DetectNegativePatterns(last + name));
+            }
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// 성과 이름 경계의 실제 낱말은 그대로 한 번 걸린다(두 문화권) — 낱말 목록·성+이름 낱말 표에서. 기대 점수는 손으로:
+    /// 허한·추한(성+이름 낱말 표 관형형 20) · 허해·추해·허약(부정 구 20) · 허하다·허해진·추해진(부정 용언 25 — 옛 지어 낸 꼴 '어근+어미' 30 은 이제 이름 안에서만).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Cultures))]
+    public void SurnameBoundary_RealWords_PenalizedOnce(string culture)
+    {
+        var cases = new[]
+        {
+            ("허", "한", "허한", 20), ("추", "한", "추한", 20), ("허", "해", "허해", 20), ("추", "해", "추해", 20), ("허", "약", "허약", 20),
+            ("허", "하다", "허하다", 25), ("허", "해진", "허해진", 25), ("추", "해진", "추해진", 25),
+        };
+        WithCulture(culture, () =>
+        {
+            foreach (var (last, name, shown, points) in cases)
+            {
+                var r = AestheticEngine.EvaluateNegativePatterns(last, name);
+                var boundary = r.Counted.Where(h => h.Start < last.Length).ToList();
+                Assert.True(boundary.Count == 1, $"{culture}: {last}{name} 경계 항목 {boundary.Count} · {string.Join(" | ", r.Notes)}");
+                Assert.Equal(points, boundary[0].Points);
+                Assert.Equal($"부정 연상 감점 — 성씨+이름이 '{shown}'{KoreanUtils.EuroRo(shown)} 읽힘", boundary[0].Note);
+            }
+            return 0;
+        });
+    }
+
+    /// <summary>지어 낸 꼴은 이름 안에서는 그대로 걸린다 — 이름 '추한'(어근+어미·어근+한), 이름 '허해'(특정 패턴 '허해지다와_연상').</summary>
+    [Fact]
+    public void GeneratedForms_InsideName_StillDetected()
+    {
+        var chuhan = MorphemeAnalyzer.DetectNegativePatterns("김", "추한");
+        Assert.Contains("동사/형용사_형태", chuhan);
+        Assert.Contains("부정적_형태소_조합", chuhan);
+        Assert.Contains("허해지다와_연상", MorphemeAnalyzer.DetectNegativePatterns("김", "허해"));
+        Assert.Contains("추하다와_연상", MorphemeAnalyzer.DetectNegativePatterns("김", "추광"));
+    }
+
     // ── negative-list-common-names (결정 A) ───────────────────────────────
 
     /// <summary>
@@ -391,7 +460,9 @@ public class AestheticFix1127Tests
     [InlineData(2030, "none")]   // 자료 끝에 닿은 항목은 끝이 열려 있다(여자 지우는 여 항목 2022 + 5 까지 — 아래 UsesSameGenderEntry)
     public void GenerationFit_NamesAtDataEnd_StayPerfect(int birthYear, string gender)
     {
-        var names = new[] { "서윤", "하윤", "윤서", "시우", "하준", "도윤", "연우", "은우", "다온", "하은", "하린", "수아", "지아", "아린", "아윤", "지우", "서우", "우주", "윤우", "아인" };
+        // 도현·서준·수호·지유는 11/27 끝 연도 대조로 2025 가 됐다(GenerationNameData 주석 — 2025·2026 상위 10)
+        var names = new[] { "서윤", "하윤", "윤서", "시우", "하준", "도윤", "연우", "은우", "다온", "하은", "하린", "수아", "지아", "아린", "아윤", "지우", "서우", "우주", "윤우", "아인",
+                            "도현", "서준", "수호", "지유" };
         foreach (var n in names)
         {
             var fit = GenerationNameData.AnalyzeGenerationFit(n, birthYear, gender);
@@ -399,12 +470,19 @@ public class AestheticFix1127Tests
         }
     }
 
-    /// <summary>끝 연도가 2022 인 이름(민준·서준·지호·채원)은 끝 + 5년(2027)까지 perfect, 2028년생부터 '예스러운'(mild, older).</summary>
+    /// <summary>
+    /// 끝 연도가 2022 인 이름(민준·지호·채원, 11/27 대조로 2020·2018 에서 2022 가 된 선우·우진·주원·서연·유주)은 끝 + 5년(2027)까지 perfect,
+    /// 2028년생부터 '예스러운'(mild, older). 서준은 대조에서 2025(열림)가 돼 이 사례에서 뺐다(위 NamesAtDataEnd).
+    /// </summary>
     [Theory]
     [InlineData("민준", "male")]
-    [InlineData("서준", "male")]
     [InlineData("지호", "male")]
     [InlineData("채원", "female")]
+    [InlineData("선우", "male")]
+    [InlineData("우진", "male")]
+    [InlineData("주원", "male")]
+    [InlineData("서연", "female")]
+    [InlineData("유주", "female")]
     public void GenerationFit_PeakEnd2022_ToleranceFiveYears(string name, string gender)
     {
         foreach (var y in new[] { 2023, 2025, 2026, 2027 })
@@ -412,6 +490,32 @@ public class AestheticFix1127Tests
         var late = GenerationNameData.AnalyzeGenerationFit(name, 2028, gender);
         Assert.Equal("mild_mismatch", late.FitLevel);
         Assert.Equal("older", late.Direction);
+    }
+
+    /// <summary>
+    /// 끝 연도 2020 을 둔 이름(2022년 상위 20 밖·2025·2026 상위 10 밖 — 실제 하락으로 본 판정, GenerationNameData 주석)의 판정을 고정한다:
+    /// 2025년생은 perfect, 2026·2027년생은 '조금 예스러운'(mild_mismatch, older — 세대 중립 −2). 이 판정이 바뀌면(표를 새 통계로 고치면) 여기서 드러난다.
+    /// </summary>
+    [Theory]
+    [InlineData("준우", "male")]
+    [InlineData("시후", "male")]
+    [InlineData("소윤", "female")]
+    [InlineData("시은", "female")]
+    [InlineData("예린", "female")]
+    [InlineData("예원", "female")]
+    [InlineData("소율", "female")]
+    public void GenerationFit_PeakEnd2020_Pinned(string name, string gender)
+    {
+        Assert.Equal("perfect", GenerationNameData.AnalyzeGenerationFit(name, 2025, gender).FitLevel);
+        foreach (var y in new[] { 2026, 2027 })
+        {
+            var fit = GenerationNameData.AnalyzeGenerationFit(name, y, gender);
+            Assert.Equal("mild_mismatch", fit.FitLevel);
+            Assert.Equal("older", fit.Direction);
+        }
+        // 끝 2020 인 항목이 정확히 이 일곱이다(새로 끝 2020 항목을 넣거나 고치면 이 목록도 함께 본다)
+        var peakEnd2020 = GenerationNameData.Entries.Where(e => e.PeakEnd == 2020).Select(e => e.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "소윤", "소율", "시은", "시후", "예린", "예원", "준우" }.OrderBy(n => n, StringComparer.Ordinal).ToArray(), peakEnd2020);
     }
 
     /// <summary>성별을 본다 — 지우: 여 항목 2008~2022(+5 → 2027), 남 항목 2008~2025(열림). 2029년생 여자 지우는 예스러운, 남자 지우는 perfect.</summary>

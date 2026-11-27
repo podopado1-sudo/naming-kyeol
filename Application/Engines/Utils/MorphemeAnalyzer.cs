@@ -12,9 +12,10 @@ namespace NameForm.Application.Engines.Utils;
 /// <list type="bullet">
 /// <item>모든 문자열 비교는 서수(<see cref="StringComparison.Ordinal"/>)다. 옛 StartsWith·IndexOf 는 현재 문화권(ICU) 비교라
 ///   완성형 한글을 자모로 풀어 '정'이 '저'로, '한'이 '하'로 시작한다고 봤다(최정우 → '최저', 박한결 → '박하다').</item>
-/// <item>성 글자만으로는 걸리지 않는다. 낱말이 성 안에만 있으면 세지 않고, 성과 이름 경계에 걸친 낱말은 세 음절 이상이거나
-///   성+이름 전체가 그 두 음절 낱말일 때만 센다(<see cref="CountsAt"/>). 옛 규칙은 '어미'를 이름 어디서나, 어근을 성 글자에서 찾아
-///   허지은·허다인·추다은이 '동사/형용사 형태', 허지우·추지호가 '어근+지'로 걸렸다.</item>
+/// <item>성 글자만으로는 걸리지 않는다. 규칙이 지어 내는 꼴(부정 어근 + 어미·해/지/되/한/할, 특정 두 음절 패턴)은 이름 안에 있을 때만 센다 —
+///   성과 이름 경계의 감점은 성+이름 낱말 표(<see cref="SurnameNameNegativePatterns"/>)와 AestheticEngine 의 여러 음절 낱말 목록(<see cref="CountsAt"/> 규칙)으로만.
+///   옛 규칙은 '어미'를 이름 어디서나, 어근을 성 글자에서 찾아 허지은·허다인·추다은이 '동사/형용사 형태', 허지우·추지호가 '어근+지'로 걸렸고,
+///   첫 수정 뒤에도 외자 이름은 성+이름 전체가 지어 낸 두 음절 꼴과 같다고 허은·허인·추인·추은·허다 −30·허지 −25(김씨 0)였다(11/27 검토).</item>
 /// <item>성+이름 첫 글자 접두 표(<see cref="SurnameNameNegativePatterns"/>)는 이름이 그 낱말을 실제로 이룰 때만 잡는다(사용자 결정 11/27 '추천대로'):
 ///   세 음절 이상 꼴(박하다·이상하·이상한·최하위·권태롭)로 시작하거나, 두 음절 낱말 자체(최악·권태·강제)와 성+이름 전체가 같을 때.
 ///   옛 규칙은 첫 두 글자만 봐 박하늘·박하준('박하'는 박하 풀), 이상현·이상민, 최하윤, 권태윤, 유해진, 오만석 같은 흔한 이름을 잡았다.</item>
@@ -152,11 +153,11 @@ public static class MorphemeAnalyzer
     /// <summary>탐지 종류 — AestheticEngine 이 종류마다 감점 크기를 정한다.</summary>
     public enum HitKind
     {
-        /// <summary>부정적 어근 바로 뒤 동사/형용사 어미(허한·추하다 …) — 옛 '동사/형용사_형태'</summary>
+        /// <summary>이름 안 부정적 어근 바로 뒤 동사/형용사 어미(이름 '추한'·'허하다' …) — 옛 '동사/형용사_형태'</summary>
         VerbOrAdjectiveForm,
-        /// <summary>부정적 어근 바로 뒤 해·지·되·한·할 — 옛 '부정적_형태소_조합'</summary>
+        /// <summary>이름 안 부정적 어근 바로 뒤 해·지·되·한·할 — 옛 '부정적_형태소_조합'</summary>
         NegativeMorphemeCombination,
-        /// <summary>특정 두 음절 패턴(허해·추광·허추·추해)</summary>
+        /// <summary>이름 안 특정 두 음절 패턴(허해·추광·허추·추해)</summary>
         SpecificPattern,
         /// <summary>성+이름이 부정적 낱말을 이룸(박하다·이상한·최하위 …) — 옛 '성명조합_부정연상'</summary>
         SurnameName,
@@ -172,7 +173,8 @@ public static class MorphemeAnalyzer
     /// <summary>
     /// 성+이름 안 자리 [start, start+length) 의 낱말을 셀지 — 성 안에만 있으면 세지 않는다(성 글자 자체의 연상은 이름 탓이 아니다).
     /// 이름 안에 있으면 센다. 성과 이름 경계에 걸치면 세 음절 이상 낱말이거나 성+이름 전체가 그 낱말일 때만 센다 —
-    /// 두 음절 낱말은 '성 + 이름 첫 글자' 접두일 뿐이라(허지·박하·강제 + 윤) 이름이 그 낱말을 이룬다고 보지 않는다(사용자 결정 11/27).
+    /// 두 음절 낱말은 '성 + 이름 첫 글자' 접두일 뿐이라(허약·고난·도주 + 윤) 이름이 그 낱말을 이룬다고 보지 않는다(사용자 결정 11/27).
+    /// 낱말 목록(부정 용언·구 — 실제 낱말)에만 쓴다. 규칙이 지어 내는 형태소 꼴은 경계에서 아예 세지 않는다(<see cref="FindNegativeMorphemes"/>).
     /// </summary>
     public static bool CountsAt(int fullLength, int surnameLength, int start, int length)
     {
@@ -223,7 +225,8 @@ public static class MorphemeAnalyzer
 
     /// <summary>
     /// 성(lastName — 없으면 빈 문자열)과 이름(name)의 부정 형태소 탐지 — 걸린 자리와 함께 돌려준다.
-    /// 같은 자리가 여러 규칙에 걸릴 수 있다(허한 = 어근+어미·어근+한) — 겹침 정리는 부르는 쪽(AestheticEngine)이 한다.
+    /// 같은 자리가 여러 규칙에 걸릴 수 있다(이름 속 '추한' = 어근+어미·어근+한) — 겹침 정리는 부르는 쪽(AestheticEngine)이 한다.
+    /// 1~3(지어 낸 꼴)은 이름 안에서만, 4(성+이름 낱말 표)만 성과 이름 경계에서 찾는다.
     /// </summary>
     public static List<MorphemeHit> FindNegativeMorphemes(string? lastName, string name)
     {
@@ -233,10 +236,14 @@ public static class MorphemeAnalyzer
         var full = surname + name;
         int s = surname.Length;
 
+        // 1~3 은 규칙이 지어 낸 꼴(부정 어근 + 어미·해/지/되/한/할, 특정 두 음절 패턴)이지 낱말 목록이 아니다 — 이름 안에 있을 때만 센다.
+        // 성과 이름 경계에 걸친 꼴은 성 글자 + 이름 글자를 이어 붙였을 뿐이라(허 + 은 → '허은', 허 + 다 → '허다'(許多), 허 + 이다 → '허이다')
+        // 세지 않는다. 경계의 실제 낱말은 4(성+이름 낱말 표 — 허한·추한·허약·허하다)와 AestheticEngine 의 낱말 목록(허하다·허해진·추해진·허해·추해)이 잡는다
+        // (조율자 지시 '성+이름 경계는 SurnameNameNegativePatterns·여러 음절 낱말로만', 11/27 검토 지적 — 옛: 허은·허인·추인·추은·허다 −30, 허지 −25, 허이다·추이다 −30).
         void AddWord(HitKind kind, string word, string evoked, string label)
         {
             foreach (var at in OrdinalIndexes(full, word))
-                if (CountsAt(full.Length, s, at, word.Length))
+                if (at >= s)
                     hits.Add(new MorphemeHit(kind, word, evoked, at, word.Length, label));
         }
 
