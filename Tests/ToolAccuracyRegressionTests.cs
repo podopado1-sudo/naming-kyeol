@@ -205,13 +205,13 @@ public class ToolAccuracyRegressionTests
     [InlineData("룡도")] // → 용도
     [InlineData("리민")] // → 이민
     [InlineData("련도")] // → 연도
-    // BT-2 생활어 보강 (방자 放恣·서녀 庶女 / 분자·서적·도중·교민)
+    // BT-2 생활어 보강 (방자 放恣·서녀 庶女 / 분자·서적·도중).
+    // 교민은 2026-11-27 검토로 뺐다 — 출생 통계 실명 112명이라 중립 낱말 표의 기준(실명 10명 미만) 밖이고 이름으로 쓰인다(GenerationPoolGateTests.CommonRejectReason_HandCases)
     [InlineData("방자")]
     [InlineData("서녀")]
     [InlineData("분자")]
     [InlineData("서적")]
     [InlineData("도중")]
-    [InlineData("교민")]
     public void RequiredChar_IsExcludedName_BlocksEverydayWordsInBothSpellings(string name)
     {
         Assert.True(RequiredCharEngine.IsExcludedName("김", name), name);
@@ -379,21 +379,28 @@ public class ToolAccuracyRegressionTests
     }
 
     [Theory]
-    [InlineData("김", "2021-05-05", "none", "neutral")] // 하한이 실제로 81위 아래를 자르는 조건(동점 없음)
-    [InlineData("이", "2020-10-10", "none", "Neutral")]
-    [InlineData("남궁", "2022-01-10", "none", "Soft")]
+    // 성별 요청 행 — 김·여·중립·2021-05-05 는 끝 자리 풀의 점수 하한(80위 점수 4230)이 실제로 81위 아래 비두음 독음(보·황·매 4225, 춘·추 4065)을 자르는 조건이다
+    // (BE-F1 실측 조건 — 2026-11-27 검토 때 같은 계산을 다시 해 확인: 이 행만 4~5개를 자르고, 아래 다른 행과 성별 무관 행은 자르는 것 0).
+    [InlineData("김", "2021-05-05", "female", "neutral", 5)]
+    [InlineData("이", "2020-10-10", "Male", "Neutral", 20)]
+    [InlineData("남궁", "2022-01-10", "Female", "Soft", 5)]
+    // 성별 무관 행
+    [InlineData("김", "2021-05-05", "none", "neutral", 30)]
+    [InlineData("이", "2020-10-10", "none", "Neutral", 30)]
+    [InlineData("남궁", "2022-01-10", "none", "Soft", 30)]
     public async Task RequiredChar_LastPosition_StillReturnsEnoughCandidates(
-        string lastName, string date, string gender, string tone)
+        string lastName, string date, string gender, string tone, int min)
     {
-        // 위치=끝은 이 풀만 쓴다 — 하한·생활어 보강 뒤에도 한 화면은 남아야 한다.
-        // 2026-11-27 완성 이름 품질 검사(어색한 짝 음절·생성 전용 낱말 — 철도·태도·제도·국수 …)를 더한 뒤 기준을 40 → 30 으로 낮췄다:
-        // '개수를 채우려 하위 이름을 넣지 않는다'(조율 결정). 실측(성별 무관) 최소는 이·도 35, 나머지 43~50.
-        // 성별을 고른 요청은 이름 단위 성별 검사로 더 줄어든다(여아·도 1·준 1, 남아·자 0) — 아래 RequiredChar_LastPosition_GenderedRequest_DropsOppositeGenderNames
+        // 위치=끝은 이 풀만 쓴다 — 하한·생활어 보강 뒤에도 결과가 남아야 한다.
+        // 2026-11-27 완성 이름 품질 검사(어색한 짝 음절·생성 전용 낱말 — 철도·태도·제도·국수 …)를 더한 뒤 성별 무관 기준을 40 → 30 으로 낮췄다:
+        // '개수를 채우려 하위 이름을 넣지 않는다'(조율 결정). 실측(성별 무관, 같은 날 검토의 낱말 표 보강 뒤) 최소는 이·도 33, 나머지 40~50.
+        // 성별을 고른 요청은 이름 단위 성별 검사로 더 줄어든다 — 실명이 아니면 짝 음절(첫 음절) 통계로 본다(고른 끝 음절 통계로 보던 1차 수정은
+        // 여아·준 1·도 1, 남아·자 0 이었다). 고친 뒤 실측 최소: 여아 준 5~6(끝 음절 준이 남자 쪽이라 여자 쪽 짝 음절만)·도 10~14·수 12~15, 남아 도·지 26~28.
         var engine = new RequiredCharEngine(_saju);
         foreach (var ch in new[] { "수", "자", "도", "민", "서", "린", "준", "지" })
         {
             var cands = await engine.GenerateCandidatesAsync(lastName, ch, "last", DateTime.Parse(date), gender, tone);
-            Assert.True(cands.Count >= 30, $"{lastName}·{ch}·끝: {cands.Count}개");
+            Assert.True(cands.Count >= min, $"{lastName}·{ch}·끝·{gender}: {cands.Count}개");
             Assert.All(cands, c => Assert.Equal("last", c.Position));
         }
     }
@@ -405,8 +412,9 @@ public class ToolAccuracyRegressionTests
     public async Task RequiredChar_LastPosition_GenderedRequest_DropsOppositeGenderNames(
         string lastName, string date, string gender, string tone)
     {
-        // 성별을 고르면 요청 성별과 반대로 뚜렷이 기우는 이름(standard 탭 GenderNote 와 같은 판정 — 출생 통계 70% 이상)을 내지 않는다.
-        // 기대값은 엔진 판정 함수가 아니라 출생 통계 원자료로 따로 센다: 이름 전체 20명 이상이면 그 비율, 아니면 끝 음절 300명 이상 비율.
+        // 성별을 고르면 요청 성별과 반대로 뚜렷이 기우는 이름(출생 통계 70% 이상 — standard 탭 GenderNote 와 같은 문턱)을 내지 않는다.
+        // 기대값은 엔진 판정 함수가 아니라 출생 통계 원자료로 따로 센다: 이름 전체 20명 이상이면 그 비율, 아니면 짝 음절 — 끝 자리 모드라
+        // 사용자가 고른 끝 음절이 아니라 첫 음절 — 300명 이상 비율(2026-11-27 검토: 끝 음절로 보면 고른 음절의 성별 결이 결과 전체를 지웠다).
         var engine = new RequiredCharEngine(_saju);
         bool female = gender.Equals("female", StringComparison.OrdinalIgnoreCase);
         foreach (var ch in new[] { "수", "자", "도", "민", "서", "린", "준", "지" })
@@ -416,7 +424,7 @@ public class ToolAccuracyRegressionTests
             {
                 double? femaleRatio = NameGenderData.NameCounts(c.Name) is { } n
                     ? (double)n.f / (n.m + n.f)
-                    : NameGenderData.FemaleRatioForLastSyllable(c.Name[1..]);
+                    : NameGenderData.FemaleRatioForFirstSyllable(c.Name[..1]);
                 if (femaleRatio == null) continue;
                 double opposite = female ? 1 - femaleRatio.Value : femaleRatio.Value;
                 Assert.True(opposite < 0.70, $"{lastName}·{ch}·{gender}: {c.Name} 반대 성별 {opposite:P0}");

@@ -91,8 +91,46 @@ public class GenerationPoolGateTests
     [InlineData("이", "원서", null)]
     [InlineData("이", "서한", null)]
     [InlineData("김", "서윤", null)]
+    // 2026-11-27 검토 — 넓힌 표가 스스로 든 범주에서 새던 것(필수 글자 X아·X수·X서, 쌍둥이 호우, 기본 추천 기미)
+    [InlineData("김", "태아", "word-name")]  // 아이를 가리키는 말(실명 23)
+    [InlineData("김", "아기", "word-name")]
+    [InlineData("김", "아사", "word-name")]  // 餓死
+    [InlineData("김", "비수", "word-name")]  // 匕首
+    [InlineData("김", "자수", "word-name")]  // 自首
+    [InlineData("김", "조서", "word-name")]  // 調書
+    [InlineData("김", "치아", "word-name")]
+    [InlineData("이", "호우", "word-name")]  // 豪雨 — 날씨 낱말, 실명 16
+    [InlineData("김", "홍수", "word-name")]  // 洪水 — 실명 19
+    [InlineData("김", "온수", "word-name")]
+    [InlineData("김", "교수", "word-name")]
+    [InlineData("김", "애수", "word-name")]
+    [InlineData("김", "서사", "word-name")]
+    [InlineData("강", "기미", "word-name")]
+    [InlineData("김", "자아", "word-name")]
+    [InlineData("김", "서민", "word-name")]  // 옛 중립 표(실명 21) → '낱말로 먼저 읽히는 말' 줄
+    [InlineData("김", "동안", "word-name")]  // 실명 23
+    [InlineData("김", "연도", "word-name")]  // 실명 15 — 같은 줄로 옮김
+    [InlineData("김", "정보", "word-name")]  // 실명 12
+    // 옛 중립 표에 있던 교민(실명 112)은 이름으로 쓰여 이제 거르지 않는다 — 선수 16·향수 11·필수 16 과 같은 판단
+    [InlineData("김", "교민", null)]
+    [InlineData("김", "필수", null)]
     public void CommonRejectReason_HandCases(string lastName, string name, string? expected)
         => Assert.Equal(expected, NamingPrinciples.CommonRejectReason(lastName, name));
+
+    [Fact]
+    public void GeneratedEverydayNouns_AllUnderTenRealNames()
+    {
+        // 중립 표의 기준(주석·커밋 설명): 출생 통계 실명 10명 미만. 통계 파일은 10명 이상인 이름만 싣는다 — 실려 있으면 기준 밖이다.
+        // 실명 10명 이상인데 낱말로 먼저 읽히는 말은 GeneratedNegativeOrKinshipWords 끝 줄에 근거와 함께 둔다(우천·서민·동안·연도·정보·호우·홍수)
+        Assert.True(NameGenderData.HasData, "data/name-gender-stats.json 이 있어야 한다");
+        var overTen = ForbiddenWordData.GeneratedEverydayNouns
+            .Where(w => NameGenderData.NameCounts(w, minTotal: 10) is not null)
+            .Select(w => $"{w}({NameGenderData.NameCounts(w, 10)!.Value.m + NameGenderData.NameCounts(w, 10)!.Value.f})")
+            .ToList();
+        Assert.True(overTen.Count == 0, "실명 10명 이상: " + string.Join(" ", overTen));
+        Assert.All(new[] { "서민", "동안", "연도", "정보" }, w => Assert.Contains(w, ForbiddenWordData.GeneratedNegativeOrKinshipWords));
+        Assert.DoesNotContain("교민", ForbiddenWordData.GeneratedEverydayNouns);
+    }
 
     [Fact]
     public void CommonRejectReason_FixedSyllable_SkipsItsDueumButStillChecksDueumSpelling()
@@ -363,6 +401,52 @@ public class GenerationPoolGateTests
     }
 
     [Theory]
+    // 2026-11-27 검토 — 끝 자리 모드에서 실명이 아닌 이름의 성별을 끝 음절(= 사용자가 고른 음절) 통계로 보던 것이 결과 전체를 지웠다
+    // (김·끝: 봄 + 남아 0 · 烈 + 여아 0 · 자 + 남아 0 · 도 + 여아 1 · 준 + 여아 1 · 호 + 여아 3 · 린 + 남아 3 · 지 + 남아 4, 기점은 모두 50).
+    // 이제 실명은 이름 전체 통계, 실명이 아니면 짝 음절(첫 음절) 통계로 본다 — 고른 음절의 두음·'자'·어색함을 보지 않는 것과 같은 원칙.
+    // 기대값은 엔진 판정 함수가 아니라 출생 통계 원자료로 따로 센다. 최소 개수는 고친 뒤 실측(봄 남 43 · 烈 여 19 · 자 남 24 · 도 여 11 · 준 여 10 · 호 여 12 · 린 남 33 · 지 남 23 —
+    // 같은 검토의 낱말 표 보강 뒤)의 아래. 성별 무관은 모두 27~50
+    [InlineData("봄", null, "male", 20)]
+    [InlineData("", "烈", "female", 10)]
+    [InlineData("자", null, "male", 20)]
+    [InlineData("도", null, "female", 8)]
+    [InlineData("준", null, "female", 5)]
+    [InlineData("호", null, "female", 8)]
+    [InlineData("린", null, "male", 20)]
+    [InlineData("지", null, "male", 20)]
+    public async Task RequiredChar_LastMode_GenderJudgedByPartnerSyllable(string ch, string? hanja, string gender, int min)
+    {
+        var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync("김", ch, "last", Birth, gender, "neutral", hanja);
+        Assert.True(cands.Count >= min, $"김·{ch}{hanja}·끝·{gender}: {cands.Count}개");
+        foreach (var c in cands)
+        {
+            double? female = NameGenderData.NameCounts(c.Name) is { } n
+                ? (double)n.f / (n.m + n.f)
+                : NameGenderData.FemaleRatioForFirstSyllable(c.Name[..1]);
+            if (female == null) continue;
+            double opposite = gender == "female" ? 1 - female.Value : female.Value;
+            Assert.True(opposite < 0.70, $"{c.Name}: {gender} 요청에 반대 성별 {opposite:P0}");
+        }
+    }
+
+    [Fact]
+    public void LeansOppositeGender_FixedLastSyllable_UsesPartnerFirstSyllable()
+    {
+        // 봄 끝 음절 통계는 여자 쪽 — 옛 판정은 실명이 아닌 'X봄' 을 남아 요청에서 모두 걸렀다. 짝 음절이 남자 쪽이면 남는다
+        Assert.True(NameGenderData.HasData);
+        var lastBom = NameGenderData.FemaleRatioForLastSyllable("봄");
+        Assert.True(lastBom is null || lastBom >= 0.70, $"전제: 봄 끝 음절 여 {lastBom}");
+        const string name = "철봄";
+        Assert.Null(NameGenderData.NameCounts(name));                                        // 실명 아님
+        Assert.True(NameGenderData.FemaleRatioForFirstSyllable("철") < 0.30);                // 철 첫 음절 남자 쪽
+        Assert.False(NamingPrinciples.LeansOppositeGender(name, "male", fixedIndex: 1));
+        Assert.True(NamingPrinciples.LeansOppositeGender(name, "female", fixedIndex: 1));
+        // 고른 음절이 없거나 첫 자리면 옛 판정(GenderLeanLabel — 끝 음절)과 같다
+        Assert.Equal(NamingPrinciples.GenderLeanLabel("윤철", "female") != null, NamingPrinciples.LeansOppositeGender("윤철", "female"));
+        Assert.Equal(NamingPrinciples.GenderLeanLabel("서봄", "male") != null, NamingPrinciples.LeansOppositeGender("서봄", "male", fixedIndex: 0));
+    }
+
+    [Theory]
     [InlineData("烈", "렬", "열")]
     [InlineData("來", "래", "내")]
     [InlineData("樂", "락", "낙")]
@@ -392,6 +476,8 @@ public class GenerationPoolGateTests
     [InlineData("烈")]
     [InlineData("來")]
     [InlineData("樂")]
+    [InlineData("李")] // 리/이 — 첫 자리 이, 끝 자리 리
+    [InlineData("柳")]
     public async Task RequiredChar_HanjaMode_SpellsReadingByPosition(string hanja)
     {
         var h = HanjaData.FindByCharacter(hanja)!;
@@ -416,6 +502,76 @@ public class GenerationPoolGateTests
                 Assert.True(HanjaInput.ReadsAs(h, c.Name[c.Position == "first" ? 0 : 1]), c.Name);
                 Assert.Equal(c.Name[c.Position == "first" ? 0 : 1].ToString(), c.RequiredChar);
             }
+        }
+    }
+
+    [Theory]
+    // 글자 칸 + 항렬자 — 넣은 글자가 대표 본음·두음 짝 밖의 독음이면 그 글자를 두 자리 모두 그대로 쓴다(2026-11-27 검토 — 1차 수정은 대표 본음으로 덮어써
+    // '행' + 行 50개가 모두 '항X'·'X항', '경' + 更 이 '갱', '열' + 說 이 '설', '김' + 金 이 '금'이었다. /search 필수 글자 탭은 두 칸을 함께 보낸다)
+    [InlineData("行", "행", "항")]
+    [InlineData("更", "경", "갱")]
+    [InlineData("樂", "요", "낙락")]
+    [InlineData("說", "열", "설")]
+    [InlineData("金", "김", "금")]
+    public async Task RequiredChar_HanjaWithOtherReading_UsesTypedSyllable(string hanja, string ch, string representative)
+    {
+        var h = HanjaData.FindByCharacter(hanja)!;
+        Assert.True(HanjaInput.ReadsAs(h, ch[0]));                     // 전제: 컨트롤러가 받는 입력(400 아님)
+        Assert.Contains(h.Reading, representative);                      // 전제: 사전 대표 독음은 다른 소리
+        foreach (var ln in new[] { "이", "허" })
+        foreach (var pos in new[] { "first", "last", "any" })
+        {
+            var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync(ln, ch, pos, Birth, "none", "neutral", requiredHanja: hanja);
+            Assert.NotEmpty(cands);
+            foreach (var c in cands)
+            {
+                int at = c.Position == "first" ? 0 : 1;
+                Assert.Equal(ch[0], c.Name[at]);
+                Assert.Equal(ch, c.RequiredChar);
+                Assert.Equal(hanja, c.FixedHanja);
+                Assert.DoesNotContain(c.Name[1 - at], representative);   // 짝 글자도 같은 한자의 다른 독음이 아니다(行行)
+            }
+        }
+    }
+
+    [Fact]
+    public async Task RequiredChar_HanjaWithForbiddenReading_SameAsGlyphMode()
+    {
+        // '악' + 樂 — '악'은 한 글자 금칙어(惡 연상)라 글자만 넣어도 0개다. 기점(5d7dfff)도 넣은 글자를 그대로 써서 0개였다.
+        // 1차 수정은 대표 본음으로 덮어써 낙X·X락을 냈다(넣은 소리가 아닌 이름) — 이제 글자 모드와 같다
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var pos in new[] { "first", "last", "any" })
+        {
+            var withHanja = await engine.GenerateCandidatesAsync("김", "악", pos, Birth, "none", "neutral", requiredHanja: "樂");
+            var glyph = await engine.GenerateCandidatesAsync("김", "악", pos, Birth, "none", "neutral");
+            Assert.Equal(glyph.Select(c => c.Name), withHanja.Select(c => c.Name));
+            Assert.DoesNotContain(withHanja, c => c.Name.Contains('낙') || c.Name.Contains('락'));
+        }
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("악"));
+    }
+
+    [Theory]
+    // 넣은 글자가 본음·두음 짝이면 한자만 넣은 것과 같다 — 첫 자리 두음 꼴, 끝 자리 본음(렬·률은 모음·ㄴ 받침 뒤 열·율). 烈 + 렬·烈 + 열은 1차 수정 그대로
+    [InlineData("烈", "렬")]
+    [InlineData("烈", "열")]
+    [InlineData("來", "래")]
+    [InlineData("來", "내")]
+    [InlineData("樂", "락")]
+    [InlineData("樂", "낙")]
+    [InlineData("李", "리")]
+    [InlineData("李", "이")]
+    [InlineData("柳", "류")]
+    [InlineData("律", "율")]
+    public async Task RequiredChar_HanjaWithPairReading_SameAsHanjaOnly(string hanja, string ch)
+    {
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var ln in new[] { "김", "허" })
+        foreach (var pos in new[] { "first", "last", "any" })
+        {
+            var only = await engine.GenerateCandidatesAsync(ln, "", pos, Birth, "none", "neutral", requiredHanja: hanja);
+            var typed = await engine.GenerateCandidatesAsync(ln, ch, pos, Birth, "none", "neutral", requiredHanja: hanja);
+            Assert.NotEmpty(typed);
+            Assert.Equal(only.Select(c => c.Name + c.RequiredChar), typed.Select(c => c.Name + c.RequiredChar));
         }
     }
 

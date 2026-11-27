@@ -44,7 +44,8 @@ public class RequiredCharEngine : IRequiredCharEngine
     {
         requiredChar = requiredChar?.Trim() ?? string.Empty;
 
-        // 항렬자(한자) 우선 — 한자가 있으면 자리마다 쓸 독음을 한자에서 정한다(ReadingFormsOf — 첫 자리 두음 꼴, 끝 자리 본음).
+        // 항렬자(한자) 우선 — 한자가 있으면 자리마다 쓸 독음을 한자와 글자 칸에서 정한다(ReadingFormsOf — 첫 자리 두음 꼴, 끝 자리 본음.
+        // 글자 칸이 대표 본음·두음 짝 밖의 독음이면 두 자리 모두 그 글자 — 行 + 행 = 행X·X행).
         // 옛 코드는 사전 대표 독음 하나(烈 렬·來 내)를 두 자리에 똑같이 써 '렬호'(→ 열호)·'윤내'(→ 윤래)가 나왔고,
         // 글자 칸이 있으면 독음이 맞는지 보지 않아 /search 의 '준' + 民 이 '김유준 · 있을 유 + 백성 민'이 됐다(2026-11-27 required-char-hanja-reading).
         HanjaData.HanjaInfo? fixedHanja = null;
@@ -59,7 +60,8 @@ public class RequiredCharEngine : IRequiredCharEngine
                 var problem = RequiredReadingProblem(requiredChar, hi);
                 if (problem != null) throw new ArgumentException(problem);
                 fixedHanja = hi;
-                forms = ReadingFormsOf(hi);
+                // 글자 칸이 있으면 그 독음이 기준이다(2026-11-27 검토 — 옛 1차 수정은 대표 본음으로 덮어써 '행' + 行 이 50개 모두 '항X'였다)
+                forms = ReadingFormsOf(hi, requiredChar);
             }
             else
             {
@@ -69,7 +71,7 @@ public class RequiredCharEngine : IRequiredCharEngine
 
         if (forms == null && string.IsNullOrWhiteSpace(requiredChar))
             return new List<RequiredCharCandidate>();
-        // 첫 자리에 쓰는 필수 음절 — 항렬자는 두음 꼴(烈 → 열), 글자 모드는 사용자가 넣은 그대로(리·류도 사용자가 고른 표기)
+        // 첫 자리에 쓰는 필수 음절 — 항렬자는 두음 꼴(烈 → 열, 李 + 리 → 이), 글자 모드는 사용자가 넣은 그대로(리·류도 사용자가 고른 표기)
         var leadSyllable = forms?.Lead ?? requiredChar;
         // 짝 글자 풀에서 뺄 독음 — 필수 음절과 같은 소리(렬렬·열열)
         var requiredSounds = forms?.AllSyllables ?? new HashSet<string>(StringComparer.Ordinal) { requiredChar };
@@ -181,6 +183,9 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// </summary>
     public sealed record RequiredHanjaForms(string Lead, string Base, HashSet<string> AllSyllables)
     {
+        /// <summary>본음·두음 꼴 짝(烈 렬/열·來 래/내·樂 락/낙·李 리/이)에 드는 음절인가 — 짝이 없는 독음(民 민)은 그 하나.</summary>
+        public bool IsPairForm(string syllable) => syllable == Lead || syllable == Base;
+
         /// <summary>앞 음절 끝 글자 <paramref name="previous"/> 뒤에 올 필수 음절.</summary>
         public string TailAfter(char previous)
         {
@@ -208,6 +213,33 @@ public class RequiredCharEngine : IRequiredCharEngine
         var lead = baseReading.Length == 1 ? ApplyInitialDueum(baseReading[0]).ToString() : baseReading;
         var all = new HashSet<string>(StringComparer.Ordinal) { lead, baseReading };
         foreach (var r in readings) all.Add(r);
+        if (baseReading == "렬") all.Add("열");
+        if (baseReading == "률") all.Add("율");
+        return new RequiredHanjaForms(lead, baseReading, all);
+    }
+
+    /// <summary>
+    /// 글자 칸에 넣은 독음 <paramref name="chosen"/>(<see cref="HanjaInput.ReadsAs"/> 를 지난 글자)을 기준으로 한 자리별 꼴.
+    /// 넣은 글자가 대표 본음·두음 꼴 짝에 들면(烈 렬/열·來 래/내·樂 락/낙·李 리/이) 짝 없이 한자만 넣은 것과 같다 — 첫 자리 두음 꼴, 끝 자리 본음(렬·률은 <see cref="RequiredHanjaForms.TailAfter"/>).
+    /// 짝 밖의 다른 독음(行 행·更 경·樂 악·金 김·說 열)이면 그 독음이 본음이다 — 두음에 걸리지 않으니 두 자리 모두 그 글자다
+    /// (2026-11-27 검토 — 1차 수정은 대표 본음으로 덮어써 '행' + 行 50개가 모두 '항', '경' + 更 이 '갱', '악' + 樂 이 '낙·락'이었다).
+    /// 그 독음이 두음에 걸리는 본음의 두음 꼴로 들어왔으면(사전에 본음이 있을 때만) 그 본음이 짝이다. 비었으면 <see cref="ReadingFormsOf(HanjaData.HanjaInfo)"/>.
+    /// 짝 글자 풀에서 뺄 소리(<see cref="RequiredHanjaForms.AllSyllables"/>)는 그 한자의 모든 독음에 넣은 글자를 더한 것 — 行行(행항)처럼 같은 한자가 짝으로 붙지 않게.
+    /// </summary>
+    public static RequiredHanjaForms ReadingFormsOf(HanjaData.HanjaInfo hanja, string? chosen)
+    {
+        var forms = ReadingFormsOf(hanja);
+        var ch = chosen?.Trim() ?? string.Empty;
+        if (ch.Length != 1 || forms.IsPairForm(ch)) return forms;
+        var readings = new[] { hanja.Reading }.Concat(hanja.AlternateReadings ?? new List<string>())
+            .Where(r => !string.IsNullOrEmpty(r) && r.Length == 1)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var baseReading = readings.FirstOrDefault(r =>
+                ViolatesInitialDueum(r[0]) && ApplyInitialDueum(r[0]).ToString() == ch)
+            ?? ch;
+        var lead = ApplyInitialDueum(baseReading[0]).ToString();
+        var all = new HashSet<string>(forms.AllSyllables, StringComparer.Ordinal) { ch, lead, baseReading };
         if (baseReading == "렬") all.Add("열");
         if (baseReading == "률") all.Add("율");
         return new RequiredHanjaForms(lead, baseReading, all);

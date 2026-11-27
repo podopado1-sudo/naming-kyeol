@@ -642,7 +642,8 @@ public static class NamingPrinciples
 
     /// <summary>
     /// ③ 완성 이름 품질 — ② + 어색한 짝 음절(<see cref="HasAwkwardSyllable"/>) + 이름 단위 성별(요청 성별과 반대로 뚜렷이 기우는 이름 —
-    /// <see cref="GenderLeanLabel(string,string)"/>, 기본 추천 standard 탭의 GenderNote·부모 기반과 같은 판정. 여아 요청의 윤철·호철·강태).
+    /// <see cref="LeansOppositeGender"/>, 고른 음절이 없거나 첫 자리면 기본 추천 standard 탭의 GenderNote·부모 기반과 같은 판정(<see cref="GenderLeanLabel(string,string)"/>).
+    /// 여아 요청의 윤철·호철·강태).
     /// 개수를 채우려 걸린 이름을 되살리지 않는다(적으면 적게 — 2026-11-27 조율 결정).
     /// </summary>
     public static string? CompletedNameRejectReason(string? lastName, string name, string? gender, int fixedIndex = -1, bool allowSurnameStart = false)
@@ -650,7 +651,25 @@ public static class NamingPrinciples
         var reason = CommonRejectReason(lastName, name, fixedIndex, allowSurnameStart);
         if (reason != null) return reason;
         if (HasAwkwardSyllable(name, fixedIndex)) return "awkward-syllable";
-        if (gender is "male" or "female" && GenderLeanLabel(name, gender) != null) return "opposite-gender";
+        if (gender is "male" or "female" && LeansOppositeGender(name, gender, fixedIndex)) return "opposite-gender";
         return null;
+    }
+
+    /// <summary>
+    /// 완성 이름이 요청 성별과 반대로 뚜렷이 기우는가 — 실명(출생 20명 이상)이면 이름 전체 통계, 아니면 짝 음절의 그 자리 통계(출생 300명 이상, 70% 기준 —
+    /// <see cref="GenderLeanLabel(string,string)"/> 과 같은 문턱). 짝 음절 = 고른 음절(<paramref name="fixedIndex"/>) 밖의 음절:
+    /// 고른 음절이 없거나 첫 자리면 끝 음절(GenderLeanLabel 과 같다), 고른 음절이 끝 자리면 첫 음절 통계로 본다.
+    /// 옛 판정(늘 끝 음절)은 필수 글자 '끝' 모드에서 사용자가 고른 음절의 성별 결만 봐서 결과 전체를 지웠다(김·끝: 봄 + 남아 0개·烈 + 여아 0개·자 + 남아 0개 —
+    /// 2026-11-27 검토). 고른 음절의 두음·'자'·어색함을 보지 않는 것과 같은 원칙이다 — 그 글자를 넣으라는 것이 요청이다.
+    /// </summary>
+    public static bool LeansOppositeGender(string name, string gender, int fixedIndex = -1)
+    {
+        if (gender is not ("male" or "female") || string.IsNullOrEmpty(name) || name.Length != 2) return false;
+        if (fixedIndex != 1 || NameGenderData.NameCounts(name) != null || ManualGenderLean.ContainsKey(name))
+            return GenderLeanLabel(name, gender) != null;
+        var femaleRatio = NameGenderData.FemaleRatioForFirstSyllable(name[..1]);
+        if (femaleRatio == null) return false;
+        double opposite = gender == "female" ? 1.0 - femaleRatio.Value : femaleRatio.Value;
+        return opposite >= LabelThreshold;
     }
 }
