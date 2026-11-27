@@ -16,7 +16,7 @@ namespace NameForm.Tests;
 public class RateLimitClientIpIntegrationTests : IClassFixture<RateLimitAppFactory>
 {
     private const int GlobalLimit = 60;     // Program.cs 전역 정책 — IP당 분당 60회
-    private const int ExpensiveLimit = 20;  // "expensive" 정책 — IP당 분당 20회
+    private const int ExpensiveLimit = ExpensiveRateLimits.PerMinute;  // "expensive" 정책 — IP당 분당 20회(Program.cs 와 같은 상수)
 
     private const string RenderProxy = "10.21.157.68";
     private const string AnyPath = "/__ratelimit-check";                          // 엔드포인트 없음 — 전역 리미터만 거친다

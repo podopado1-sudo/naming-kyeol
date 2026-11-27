@@ -515,8 +515,12 @@ builder.Services.AddSwaggerGen();
 
 // ── Rate Limiting (봇/스크래퍼/스팸 호출 방어) ─────────────────────────
 //
-// 기본 정책: IP당 분당 60회, 시간당 600회 (사람이 쓰기엔 충분, 봇은 차단)
-// 비싼 정책("expensive"): 추천/평가/분석 API 등 CPU 큰 작업 — 분당 20회, 시간당 200회
+// 기본 정책(전역): IP당 분당 60회(고정 창 1분) — 사람이 쓰기엔 충분, 봇은 차단
+// 비싼 정책("expensive"): 추천/평가/분석 API 등 CPU 큰 작업 — IP당 분당 20회(미끄럼 창 1분, 10초 조각 6개)
+//   + IP당 동시 4개(넘으면 4개까지 줄 서서 기다리고, 그보다 많으면 429) — 2026-11-27 api-surface-hardening
+// ⚠️ 시간 단위 창은 없다 — 옛 주석('시간당 600회·200회 이중 제한')은 구현과 달랐다(한 IP 가 시간당 1,200회까지 비싼 요청 가능).
+//    시간 창(PartitionedRateLimiter.CreateChained / RateLimiter.CreateChained)을 더할지는 운영자 결정 — 로컬 런타임 검증도 같은 리미터를 받는다.
+//    동시 상한은 Render Free(512MB)에서 한 IP 의 동시 요청이 메모리를 겹쳐 쓰는 것을 막는다
 //
 // 사용법:
 //   - 컨트롤러/액션에 [EnableRateLimiting("expensive")] 부여
@@ -551,18 +555,27 @@ builder.Services.AddRateLimiter(options =>
         });
     });
 
-    // "expensive" 정책 — 비싼 API용. IP당 분당 20회 + 시간당 200회 (이중 제한)
+    // "expensive" 정책 — 비싼 API용. IP당 동시 4개(줄 4개) + IP당 분당 20회(미끄럼 창). 두 제한을 한 파티션의 사슬로 묶는다.
+    // 순서가 뜻이 있다: 동시 상한을 먼저 — 리미터 미들웨어는 먼저 즉시 시도(AttemptAcquire)하고 안 되면 기다리기(AcquireAsync)로 다시 얻는데,
+    // 창을 앞에 두면 줄을 서는 요청이 창 허가를 두 번 쓴다(창 허가는 돌려받지 않는다). 동시 허가는 놓으면 돌아온다
     options.AddPolicy("expensive", httpContext =>
     {
         var ip = RateLimitPartitionKey.For(httpContext);
-        return RateLimitPartition.GetSlidingWindowLimiter(ip, _ => new SlidingWindowRateLimiterOptions
-        {
-            PermitLimit = 20,
-            Window = TimeSpan.FromMinutes(1),
-            SegmentsPerWindow = 6,
-            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-            QueueLimit = 0,
-        });
+        return RateLimitPartition.Get(ip, _ => RateLimiter.CreateChained(
+            new ConcurrencyLimiter(new ConcurrencyLimiterOptions
+            {
+                PermitLimit = ExpensiveRateLimits.Concurrent,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = ExpensiveRateLimits.ConcurrentQueue,
+            }),
+            new SlidingWindowRateLimiter(new SlidingWindowRateLimiterOptions
+            {
+                PermitLimit = ExpensiveRateLimits.PerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0,
+            })));
     });
 });
 
@@ -816,8 +829,12 @@ if (app.Environment.IsDevelopment())
     app.UseDeveloperExceptionPage();
 }
 
-app.UseSwagger();
-app.UseSwaggerUI();
+// Swagger UI·swagger.json 은 개발 환경에서만 — 운영에서는 모든 엔드포인트 구조가 인증 없이 공개됐다(2026-11-27 api-surface-hardening, 운영 /swagger 는 404)
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseSerilogRequestLogging();
 app.UseHttpsRedirection();
@@ -842,3 +859,16 @@ finally
 
 // 통합 테스트(WebApplicationFactory<Program>)가 실제 파이프라인을 띄울 수 있게 공개한다.
 public partial class Program { }
+
+/// <summary>"expensive" 리미터 값 — 통합 테스트가 같은 값을 읽는다(RateLimitClientIpIntegrationTests)</summary>
+public static class ExpensiveRateLimits
+{
+    /// <summary>IP당 분당 요청 수(미끄럼 창 1분)</summary>
+    public const int PerMinute = 20;
+
+    /// <summary>IP당 동시에 계산하는 요청 수</summary>
+    public const int Concurrent = 4;
+
+    /// <summary>동시 상한을 넘은 요청이 줄 서서 기다릴 수 있는 수 — 넘으면 429</summary>
+    public const int ConcurrentQueue = 4;
+}

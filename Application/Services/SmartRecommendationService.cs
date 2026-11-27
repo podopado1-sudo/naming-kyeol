@@ -1,4 +1,5 @@
-using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
 using NameForm.Application.Engines.Utils;
@@ -20,6 +21,9 @@ public class SmartRecommendationService : ISmartRecommendationService
     private readonly IRequiredCharEngine _requiredCharEngine;
     private readonly IDualNameEngine _dualNameEngine;
 
+    // 엔진 실패를 남긴다(2026-11-27 smart-swallows-engine-errors) — 옛 RunSafeAsync 는 catch(Exception){} 라 탭이 통째로 빠져도 서버에 기록이 없었다
+    private readonly ILogger<SmartRecommendationService> _logger;
+
     public SmartRecommendationService(
         IRecommendationService recommendationService,
         IPureKoreanNameEngine pureKoreanEngine,
@@ -29,7 +33,8 @@ public class SmartRecommendationService : ISmartRecommendationService
         IParentBasedNamingEngine parentBasedEngine,
         ITwinNameService twinNameService,
         IRequiredCharEngine requiredCharEngine,
-        IDualNameEngine dualNameEngine)
+        IDualNameEngine dualNameEngine,
+        ILogger<SmartRecommendationService>? logger = null)
     {
         _recommendationService = recommendationService;
         _pureKoreanEngine = pureKoreanEngine;
@@ -40,16 +45,16 @@ public class SmartRecommendationService : ISmartRecommendationService
         _twinNameService = twinNameService;
         _requiredCharEngine = requiredCharEngine;
         _dualNameEngine = dualNameEngine;
+        _logger = logger ?? NullLogger<SmartRecommendationService>.Instance;
     }
 
     public async Task<SmartRecommendationResponseDto> GenerateSmartRecommendationsAsync(
         SmartRecommendationRequestDto request)
     {
-        // 1. BirthDate 파싱
-        if (!DateTime.TryParseExact(request.BirthDate, "yyyy-MM-dd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var birthDate))
+        // 1. BirthDate 파싱 — 엄격 yyyy-MM-dd(BirthInput). 입력 검증 예외라 컨트롤러가 400 으로 돌려준다(범위는 컨트롤러가 먼저 본다)
+        if (!BirthInput.TryParseDate(request.BirthDate, out var birthDate))
         {
-            throw new ArgumentException("생년월일은 YYYY-MM-DD 형식이어야 합니다.");
+            throw new InputValidationException("생년월일은 YYYY-MM-DD 형식이어야 합니다.");
         }
 
         var lastName = request.LastName;
@@ -71,7 +76,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         var tasks = new List<Task>();
 
         // [항상 실행] Task A: Standard 추천
-        tasks.Add(RunSafeAsync(async () =>
+        tasks.Add(RunSafeAsync("standard", async () =>
         {
             // 부모 성·이름·키워드는 standard 요청에 넘기지 않는다(2026-10-28 — 정책 결정 전까지 옛 standard·TopPick 유지).
             // RecommendationService 는 부모 성·키워드가 있으면 부모 후보를 standard 랭킹에 합친다. 옛 /search 는 부모 칸 값을 이름으로만 보내
@@ -114,7 +119,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [항상 실행] Task B: PureKorean
         if (request.IncludePureKorean)
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("pure-korean", async () =>
             {
                 var candidates = await _pureKoreanEngine.GenerateCandidatesAsync(lastName, gender, tone, 10);
                 var names = candidates.Select(c => new SmartNameCandidateDto
@@ -133,7 +138,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [항상 실행] Task C: Creative
         if (request.IncludeCreative)
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("creative", async () =>
             {
                 var candidates = await _creativeEngine.GenerateCandidatesAsync(lastName, gender, tone, 10);
                 var names = candidates.Select(c => new SmartNameCandidateDto
@@ -150,14 +155,18 @@ public class SmartRecommendationService : ISmartRecommendationService
             }));
         }
 
-        // [조건부] ThreeSyllable — 3종 (pure-korean, hanja, mixed 각 5개)
+        // [조건부] ThreeSyllable — 3종 (pure-korean, hanja, mixed 각 5개). 세 결과는 유형 자리(threeSyllableParts)에 따로 두고, 다 끝난 뒤
+        // 유형 순서로 이어 Score 내림차순(안정)으로 한 번 정렬해 넣는다(MergeThreeSyllable — three-syllable-tab-order). 옛 코드는 완료 순서대로 5개씩
+        // 이어 붙여 탭의 #6·#11 이 #1 보다 점수가 높았다(rt-core/CF-13 — 김 2025-03-02: #1 76 … #6 80)
+        var threeTypes = new[] { "pure-korean", "hanja", "mixed" };
+        var threeSyllableParts = new List<SmartNameCandidateDto>?[threeTypes.Length];
         if (request.IncludeThreeSyllable)
         {
-            var threeTypes = new[] { "pure-korean", "hanja", "mixed" };
-            foreach (var nameType in threeTypes)
+            for (int typeIndex = 0; typeIndex < threeTypes.Length; typeIndex++)
             {
-                var capturedType = nameType;
-                tasks.Add(RunSafeAsync(async () =>
+                var capturedType = threeTypes[typeIndex];
+                var capturedIndex = typeIndex;
+                tasks.Add(RunSafeAsync($"three-syllable:{capturedType}", async () =>
                 {
                     var candidates = await _threeSyllableEngine.GenerateCandidatesAsync(
                         lastName, gender, tone, capturedType, 5);
@@ -178,7 +187,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                         }).ToList()
                     }).ToList();
 
-                    AddCategory(categoryResults, lockObj, "three-syllable", "3글자 이름", "ThreeSyllableEngine", names);
+                    threeSyllableParts[capturedIndex] = names; // 자리마다 작업 하나만 쓴다
                 }));
             }
         }
@@ -186,16 +195,15 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [조건부] 부모 정보 있음 → ParentBased
         if (HasParentInfo(request))
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("parent-based", async () =>
             {
                 // 성 칸 없이 성 포함 전체 이름('김민수')을 보낸 옛 /search 꼴(배포 전 캐시 포함)은 프런트 splitParentName 과 같은 규칙으로 나눈다 —
                 // 지금 화면은 나눠 보내므로 성 칸이 있어 그대로 지난다
                 var (fatherSurname, fatherName) = ParentNameSplit.SplitIfFullName(request.FatherSurname, request.FatherName);
                 var (motherSurname, motherName) = ParentNameSplit.SplitIfFullName(request.MotherSurname, request.MotherName);
                 // 출생 시각까지 넘겨 부모 이름 뜻 잇기 카드 한자 = 같은 조건의 /evaluate 배정
-                TimeSpan? parentBirthTime = null;
-                if (!string.IsNullOrEmpty(request.BirthTime) && TimeSpan.TryParse(request.BirthTime, out var parsedParentBirthTime))
-                    parentBirthTime = parsedParentBirthTime;
+                // 엄격 파서(HH:mm·HH:mm:ss) — 형식이 틀린 값은 컨트롤러가 먼저 400 으로 막는다
+                var parentBirthTime = BirthInput.ParseOptionalTime(request.BirthTime);
                 var candidates = await _parentBasedEngine.GenerateCandidatesAsync(
                     lastName,
                     fatherSurname,
@@ -226,7 +234,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [조건부] IsTwin → TwinName
         if (request.IsTwin)
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("twin", async () =>
             {
                 var twinRequest = new TwinNameRequestDto
                 {
@@ -269,7 +277,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [조건부] RequiredChar 또는 RequiredHanja 있음 → RequiredChar/항렬자
         if (!string.IsNullOrWhiteSpace(request.RequiredChar) || !string.IsNullOrWhiteSpace(request.RequiredHanja))
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("required-char", async () =>
             {
                 var position = request.RequiredCharPosition ?? "any";
                 var candidates = await _requiredCharEngine.GenerateCandidatesAsync(
@@ -297,15 +305,10 @@ public class SmartRecommendationService : ISmartRecommendationService
         // [조건부] PreferredEnglishName 있음 → DualName
         if (!string.IsNullOrWhiteSpace(request.PreferredEnglishName))
         {
-            tasks.Add(RunSafeAsync(async () =>
+            tasks.Add(RunSafeAsync("dual-name", async () =>
             {
                 // 출생 시각도 넘긴다 — standard 탭(위 Task A)과 같은 용신 배정이라 같은 이름은 두 탭에서 같은 한자다(2026-10-28)
-                TimeSpan? birthTime = null;
-                if (!string.IsNullOrEmpty(request.BirthTime) &&
-                    TimeSpan.TryParse(request.BirthTime, out var parsedBirthTime))
-                {
-                    birthTime = parsedBirthTime;
-                }
+                var birthTime = BirthInput.ParseOptionalTime(request.BirthTime);
                 var candidates = await _dualNameEngine.GenerateDualNamesAsync(
                     lastName, request.PreferredEnglishName, birthDate, gender, tone, birthTime);
                 // 카드 한자는 Hanja 필드로(SmartResult 가 세리프로 그린다 — 비어 있으면 한글 이름으로 대신 그렸다). 옛 카드는 한자 글자를
@@ -342,6 +345,10 @@ public class SmartRecommendationService : ISmartRecommendationService
 
         // 4. 병렬 실행
         await Task.WhenAll(tasks);
+
+        // 4-1. 3글자 탭 — 유형 순서로 잇고(같은 FullName 은 앞의 것) 점수 내림차순 안정 정렬
+        var threeSyllableNames = MergeThreeSyllable(threeSyllableParts);
+        AddCategory(categoryResults, lockObj, "three-syllable", "3글자 이름", "ThreeSyllableEngine", threeSyllableNames);
 
         // 5. 빈 카테고리 제거, TotalCount 계산
         var filteredCategories = categoryResults
@@ -447,18 +454,37 @@ public class SmartRecommendationService : ISmartRecommendationService
     }
 
     /// <summary>
-    /// 개별 엔진 실패 시 다른 엔진은 계속 실행되도록 안전하게 래핑
+    /// 개별 엔진 실패 시 다른 엔진은 계속 실행되도록 안전하게 래핑 — 사용자 응답은 그대로 부분 결과(그 탭만 빠진다)이고,
+    /// 실패는 카테고리 이름과 예외로 오류 로그에 남긴다(옛 catch(Exception){} 는 아무것도 남기지 않아 한자 이름 탭이 말없이 사라져도 몰랐다 —
+    /// 2026-11-27 smart-swallows-engine-errors). 로그 템플릿에 입력값(성·생년월일)을 넣지 않는다.
     /// </summary>
-    private static async Task RunSafeAsync(Func<Task> action)
+    private async Task RunSafeAsync(string category, Func<Task> action)
     {
         try
         {
             await action();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 개별 엔진 실패는 무시 — 다른 엔진 결과는 계속 수집
+            _logger.LogError(ex, "스마트 추천 카테고리 실패 — 이 탭은 응답에서 빠진다: {Category}", category);
         }
+    }
+
+    /// <summary>
+    /// 3글자 탭 — 유형 순서(순우리말 → 한자 → 혼합, 비거나 실패한 유형은 건너뜀)로 잇고 같은 FullName 은 앞의 것만 두고,
+    /// Score 내림차순으로 안정 정렬한다(점수가 같으면 유형 순서·엔진 순서 그대로). 탭의 #N 이 점수 순위와 같아진다.
+    /// </summary>
+    public static List<SmartNameCandidateDto> MergeThreeSyllable(IEnumerable<List<SmartNameCandidateDto>?> parts)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var merged = new List<SmartNameCandidateDto>();
+        foreach (var part in parts)
+        {
+            if (part == null) continue;
+            foreach (var n in part)
+                if (seen.Add(n.FullName)) merged.Add(n);
+        }
+        return merged.OrderByDescending(n => n.Score ?? double.MinValue).ToList();
     }
 
     /// <summary>

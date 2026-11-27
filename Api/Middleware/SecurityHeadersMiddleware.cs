@@ -4,7 +4,7 @@ namespace NameForm.Api.Middleware;
 /// HTTP 보안 헤더 미들웨어
 ///
 /// 브라우저에 보안 정책을 명시해 XSS / Clickjacking / MIME sniffing / 정보 누설 등 일반 공격 표면을 차단.
-/// API 응답 + Swagger UI 모두에 적용된다.
+/// API 응답 + Swagger UI(개발 환경에서만 열린다 — Program.cs) 모두에 적용된다.
 ///
 /// 적용 헤더:
 /// - X-Content-Type-Options: MIME sniffing 차단
@@ -34,13 +34,14 @@ public class SecurityHeadersMiddleware
         headers["X-Content-Type-Options"] = "nosniff";
         headers["X-Frame-Options"] = "DENY";
         headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
-        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()";
+        // 폐지된 interest-cohort(FLoC)는 뺐다 — 프런트 next.config.ts 와 같다(2026-11-27, 이 응답을 문서로 열면 콘솔 경고가 났다)
+        headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
         headers["X-XSS-Protection"] = "0"; // CSP로 대체 (구버전 브라우저에서 비활성화 권장)
 
         // API 응답은 데이터 전용 — 가장 엄격한 CSP
-        // Swagger UI 경로는 예외 (인라인 스크립트 필요)
+        // Swagger UI 경로는 예외 (인라인 스크립트 필요) — Swagger 는 개발 환경에서만 열리므로 운영에서는 /swagger 도 가장 엄격한 CSP 다
         var path = context.Request.Path.Value ?? "";
-        var isSwagger = path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase);
+        var isSwagger = !_isProduction && path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase);
 
         if (!isSwagger)
         {
