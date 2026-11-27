@@ -59,6 +59,12 @@ test("/name 미학 점수 카드가 값으로 부호·색을 정한다", () => {
 test("/evaluate 가점·감점 행(미학·조화 성별 보너스·감점)이 값으로 부호를 정한다", () => {
   const bar = read("src", "components", "design", "EvalPrimitives.tsx");
   assert.match(bar, /bonus\s*\?\s*formatSignedPoints\(value\)/);
+  // 색도 값으로(2026-11-27 런타임 검증 — '성씨 리듬 보정 -10'·'감점 -20' 이 다른 행과 같은 글자색이었다): 가감 행은 signedPointsClass,
+  // 인라인 글자색은 가감 행이 아닐 때만(인라인 색이 클래스를 이긴다). 만점 없는 행은 빈 트랙을 그리지 않는다
+  assert.match(bar, /className=\{bonus \? signedPointsClass\(value\) : undefined\}/);
+  assert.match(bar, /color: bonus \? undefined : "var\(--color-text\)"/);
+  assert.match(bar, /background: max > 0 \? "rgba\(43,43,43,0\.06\)" : "transparent"/);
+  assert.match(bar, /\.eval-score-bar__track\[aria-hidden="true"\] \{ display: none; \}/);
 
   const result = read("src", "app", "evaluate", "EvaluateResult.tsx");
   for (const row of [

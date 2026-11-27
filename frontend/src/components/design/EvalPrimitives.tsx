@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { FIVE_EL } from "./DetailPrimitives";
 import { SectionHead } from "./DetailPrimitives";
 import { isCautionNote } from "@/lib/note-polarity";
-import { formatSignedPoints } from "@/lib/signed-points";
+import { formatSignedPoints, signedPointsClass } from "@/lib/signed-points";
 
 // ============================================================
 // ElementChip — 5요소 chip (FIVE_EL 토큰)
@@ -114,11 +114,14 @@ export function ScoreBar({
           </span>
         )}
       </div>
+      {/* 가감 행(만점 없음 — 성씨 리듬 보정·톤·성별 보너스·감점)은 막대가 없어 빈 회색 트랙이 0% 막대처럼 보였다(2026-11-27 런타임 검증) —
+          칸 자리는 두고 트랙은 그리지 않는다 */}
       <div
         className="eval-score-bar__track"
+        aria-hidden={max > 0 ? undefined : true}
         style={{
           height: 12,
-          background: "rgba(43,43,43,0.06)",
+          background: max > 0 ? "rgba(43,43,43,0.06)" : "transparent",
           borderRadius: 6,
           overflow: "hidden",
           position: "relative",
@@ -137,18 +140,20 @@ export function ScoreBar({
           />
         )}
       </div>
+      {/* 가점·감점 행은 부호와 색을 값으로 — /name 미학 점수 카드와 같은 규칙(lib/signed-points.ts: 가점 teal · 감점 amber-warm-700).
+          옛 화면은 '-10'·'-20' 도 다른 행과 같은 글자색이었다(2026-11-27 런타임 검증) */}
       <div
+        className={bonus ? signedPointsClass(value) : undefined}
         style={{
           fontFamily: "Inter",
           fontVariantNumeric: "tabular-nums",
           fontSize: 13,
           fontWeight: 600,
-          color: "var(--color-text)",
+          color: bonus ? undefined : "var(--color-text)",
           textAlign: "right",
           letterSpacing: "-0.01em",
         }}
       >
-        {/* 가점·감점 행 부호는 값으로 — /name 미학 점수 카드와 같은 규칙(lib/signed-points.ts) */}
         {bonus
           ? formatSignedPoints(value)
           : max > 0
@@ -281,5 +286,7 @@ const EVAL_BAR_CSS = `
       row-gap: 6px;
     }
     .eval-score-bar__track { grid-column: 1 / -1; grid-row: 2; }
+    /* 가감 행(만점 없음)은 막대 줄이 비어 있어 접힌 둘째 줄을 두지 않는다 */
+    .eval-score-bar__track[aria-hidden="true"] { display: none; }
   }
 `;

@@ -1136,7 +1136,10 @@ function ParentHero({
         <b style={{ fontWeight: 600, color: "var(--color-text)" }}>
           {modelLabel}
         </b>
-        에 따라 부모님의 이름·서사를 분석했어요
+        {/* 부모 이름 없이 키워드만 넣은 요청에 '부모님의 이름·서사를 분석했어요'가 붙었다(2026-11-27 런타임 검증) — 넣은 것만 말한다 */}
+        {data.requestSummary.parents.father || data.requestSummary.parents.mother
+          ? "에 따라 부모님의 이름·서사를 분석했어요"
+          : "에 따라 넣은 키워드를 이름에 담았어요"}
       </p>
       <FamilyMappingBanner data={data} top={top} />
     </div>

@@ -600,7 +600,9 @@ function RareTopPickCard({
         position: "relative",
       }}
     >
+      {/* 인쇄에서는 카드 안 첫 줄로(globals.css data-print-inline-tag) — 카드 위에 걸친 채로는 쪽 경계에서 반으로 잘렸다(2026-11-27 런타임 검증) */}
       <div
+        data-print-inline-tag
         style={{
           position: "absolute",
           top: -10,

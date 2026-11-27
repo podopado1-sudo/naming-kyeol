@@ -127,3 +127,22 @@ test("최대 100개 — 한자 조합을 더해도 그대로", () => {
   assert.equal(saved().length, 100);
   assert.equal(saved()[0].fullName, "이름104");
 });
+
+test("추천 카드의 서버 꼴('海*' — 끝 자동 칸)도 /evaluate 주소 꼴('海')과 같은 키 — 같은 이름이 두 번 저장되지 않는다", () => {
+  const SEA = U(0x6d77);
+  // /search Top Pick 이 서버 evaluateHanja 그대로 저장 → /evaluate 가 주소 꼴로 다시 저장(2026-11-27 런타임 검증 재현)
+  addFavorite({ ...base, fullName: "허해선", lastName: "허", name: "해선", hanja: `${SEA}*` });
+  assert.equal(saved()[0].hanja, SEA, "저장도 주소 꼴로");
+  assert.equal(isFavorite("허해선", "2025-03-02", SEA), true);
+  addFavorite({ ...base, fullName: "허해선", lastName: "허", name: "해선", hanja: SEA });
+  assert.equal(saved().length, 1);
+  assert.equal(favoriteKey({ fullName: "허해선", birthDate: "2025-03-02", hanja: `${SEA}*` }), favoriteKey({ fullName: "허해선", birthDate: "2025-03-02", hanja: SEA }));
+  // 옛 저장분(끝에 '*'가 남은 것)도 같은 키로 읽혀 지울 수 있다
+  store.set(STORAGE_KEY, JSON.stringify([{ fullName: "허해선", lastName: "허", name: "해선", birthDate: "2025-03-02", hanja: `${SEA}*`, savedAt: "2026-11-27T00:00:00.000Z" }]));
+  assert.equal(isFavorite("허해선", "2025-03-02", SEA), true);
+  removeFavorite("허해선", "2025-03-02", SEA);
+  assert.equal(saved().length, 0);
+  // 전부 자동('**')이면 한자 없는 키와 같다. 앞쪽 자동('*智')은 그대로 둔다(자리가 다른 조합)
+  assert.equal(favoriteKey({ fullName: "허해선", hanja: "**" }), "허해선|");
+  assert.equal(favoriteKey({ fullName: "김영지", hanja: `*${U(0x667a)}` }), `김영지||*${U(0x667a)}|`);
+});

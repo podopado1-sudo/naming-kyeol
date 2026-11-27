@@ -95,7 +95,18 @@ function writeAll(items: FavoriteName[]): boolean {
  */
 function makeKey(fullName: string, birthDate?: string, hanja?: string, lastHanja?: string): string {
   const base = `${fullName}|${birthDate ?? ""}`;
-  return hanja || lastHanja ? `${base}|${hanja ?? ""}|${lastHanja ?? ""}` : base;
+  const h = trimAutoTail(hanja);
+  const lh = trimAutoTail(lastHanja);
+  return h || lh ? `${base}|${h}|${lh}` : base;
+}
+
+/**
+ * 끝의 자동 칸(`*`)을 뗀 꼴 — /evaluate 주소 꼴(lib/hanja-pick canonicalHanja 의 '끝의 * 생략')과 같게.
+ * 서버 추천 카드의 evaluateHanja 는 '海*'(전체 길이)라 그대로 키로 쓰면 /evaluate 가 저장한 '海' 와 다른 키가 되어
+ * 같은 이름이 두 번 저장됐다(2026-11-27 런타임 검증 — /search 허 + '바다' Top Pick). 옛 저장분('海*')도 이 꼴로 읽혀 같은 키가 된다
+ */
+function trimAutoTail(hanja?: string): string {
+  return (hanja ?? "").replace(/\*+$/u, "");
 }
 
 /** 저장 항목의 키(위 규칙) — 목록 화면이 React key·'제거' 대상으로 쓴다 */
@@ -128,7 +139,10 @@ export function addFavorite(fav: Omit<FavoriteName, "savedAt">): boolean {
   const items = readAll();
   const k = favoriteKey(fav);
   if (items.some(f => favoriteKey(f) === k)) return true;
-  items.unshift({ ...fav, savedAt: new Date().toISOString() });
+  // 한자는 주소 꼴로 저장한다(끝의 '*' 생략, 다 자동이면 필드 없음) — '다시 보기' 링크·목록 표시가 /evaluate 와 같은 꼴
+  const hanja = trimAutoTail(fav.hanja) || undefined;
+  const lastHanja = trimAutoTail(fav.lastHanja) || undefined;
+  items.unshift({ ...fav, hanja, lastHanja, savedAt: new Date().toISOString() });
   return writeAll(items.slice(0, FAVORITES_LIMIT));
 }
 
