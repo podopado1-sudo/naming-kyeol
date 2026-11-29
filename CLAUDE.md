@@ -296,7 +296,7 @@ D:\MyDev\NameForm\
   (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
   낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프로 다시 볼 것
 - **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
-  `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 허 + 바다는 0장)
+  `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 하한보다 낮은 키워드 후보뿐이면 0장. 11/27 덤프의 허 + 바다(해선 48)가 그 예였지만 성 경계 감점 정리 뒤로는 허해선 85 가 1위라 예가 아니다)
 - **필수 글자**: any 모드 캡 없음(자리마다 35 뒤 점수순 50). 항렬자 독음은 `ReadingFormsOf`(烈 첫 자리 열·끝 렬/열, 來 내/래, 樂 낙/락 — 글자 칸을 함께 넣으면 그 독음이 기준), 본음이 한 글자 금칙어인
   두음 꼴(年 + 연)은 끝 자리도 넣은 꼴(`RequiredHanjaForms.TailUsesLead`). 글자 칸이 그 한자의 독음이 아니면 한국어 400(/required-char·/smart — `RequiredReadingProblem`). 고른 음절이 끝 자리이고 실명이 아니면 짝 음절 통계로 성별
 - **희귀 성씨(결정: 출생일을 쓴다)**: 발음 조화(성씨 끝소리 ↔ 이름 첫소리 규칙 표 `JointRule` — 이름 첫소리가 바뀌면 딱딱함, 성씨 받침만 바뀌면 부드러움 · 음령오행 · 성씨 ↔ 이름 첫 글자 모음 소리 ·
