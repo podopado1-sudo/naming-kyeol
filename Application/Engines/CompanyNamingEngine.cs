@@ -520,6 +520,12 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// <summary>원형을 재료로 쓰는 가장 긴 키워드 — 3음절 + 한 음절 어미(담·솔·뜰 …) = 4음절이 상호 최대 길이다</summary>
     private const int MaxLiteralKeywordLength = 3;
 
+    /// <summary>설명 문장의 '표기(뜻)' — 뜻이 비었거나 표기와 같은 말(빛 '빛')이면 표기만.</summary>
+    private static string WithGloss(CompanyNamePart part)
+        => string.IsNullOrEmpty(part.Meaning) || string.Equals(part.Meaning, part.Symbol, StringComparison.Ordinal)
+            ? part.Symbol
+            : $"{part.Symbol}({part.Meaning})";
+
     /// <summary>
     /// 키워드를 이름에 넣을 수 있는 어근으로 다듬는다. 한글이 아니면 null.
     ///
@@ -1439,13 +1445,14 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         // 조사는 괄호 앞 말의 소리로 고른다 — 고정하면 '溫(따뜻함)를'·'채(집채)을'·'-on를'처럼
         // 고유 후보 절반이 틀렸다(2026-10-21 감사 51%). 한자는 독음, 영문 어미는 한글 음차 기준.
         var tail = c.Parts[1];
+        // 뜻이 표기와 같은 말(빛 '빛'·길 '길'·처음 '처음')은 괄호를 붙이지 않는다 — 옛 문장 '길(길)을 이었어요'·'처음(처음) + 담(…)'(2026-12-01, 1127 런타임 검증)
         var composition = keywordRoot != null
-            ? $"담고 싶은 말 '{keywordRoot}'{KoreanUtils.EulReul(keywordRoot)} 앞에 그대로 두고 {tail.Symbol}({tail.Meaning}){KoreanUtils.EulReul(tail.Symbol)} 이었어요."
+            ? $"담고 싶은 말 '{keywordRoot}'{KoreanUtils.EulReul(keywordRoot)} 앞에 그대로 두고 {WithGloss(tail)}{KoreanUtils.EulReul(tail.Symbol)} 이었어요."
             : c.Style switch
         {
-            "hanja" => $"{c.Parts[0].Symbol}({c.Parts[0].Meaning}) + {tail.Symbol}({tail.Meaning}){KoreanUtils.EulReul(tail.Reading)} 붙여 만든 상호예요.",
-            "pure-korean" => $"{c.Parts[0].Symbol}({c.Parts[0].Meaning}) + {tail.Symbol}({tail.Meaning}){KoreanUtils.EulReul(tail.Symbol)} 이은 순우리말 합성어예요.",
-            _ => $"라틴 어근 {c.Parts[0].Symbol}({c.Parts[0].Meaning})에 어미 {tail.Symbol}{KoreanUtils.EulReul(RomanizationUtils.ToHangul(tail.Symbol))} 붙인 조어예요.",
+            "hanja" => $"{WithGloss(c.Parts[0])} + {WithGloss(tail)}{KoreanUtils.EulReul(tail.Reading)} 붙여 만든 상호예요.",
+            "pure-korean" => $"{WithGloss(c.Parts[0])} + {WithGloss(tail)}{KoreanUtils.EulReul(tail.Symbol)} 이은 순우리말 합성어예요.",
+            _ => $"라틴 어근 {WithGloss(c.Parts[0])}에 어미 {tail.Symbol}{KoreanUtils.EulReul(RomanizationUtils.ToHangul(tail.Symbol))} 붙인 조어예요.",
         };
         c.Reasons.Add(composition);
 

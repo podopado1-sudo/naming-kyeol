@@ -65,8 +65,8 @@ public class AestheticEngine : IAestheticEngine
         "복", "부", "귀", "남", "재", "성", "대", "왕"
     };
 
-    // 생활어 충돌 단어
-    private readonly HashSet<string> _collisionWords = new()
+    // 생활어 충돌 단어(static — CommonWordCollisionOf 가 엔진 인스턴스 없이 같은 목록을 본다)
+    private static readonly HashSet<string> CollisionWords = new(StringComparer.Ordinal)
     {
         "사과", "바나나", "자동차", "방석", "방과", "의자", "책상"
     };
@@ -619,18 +619,21 @@ public class AestheticEngine : IAestheticEngine
     /// 생활어 충돌 체크 — 이름이 생활어와 같거나 두 글자 이상 생활어를 품을 때만(사과·방석). 2026-11-27 common-word-collision-substring:
     /// 옛 규칙은 '생활어가 이름을 품는 것'(word.Contains(name))도 충돌로 봐 외자 석·상·자·동·차·나와 '나나'(바나나)·'자동'(자동차)이 −5 를 받았다.
     /// </summary>
-    private bool IsCollisionWithCommonWord(string name)
+    private bool IsCollisionWithCommonWord(string name) => CommonWordCollisionOf(name) != null;
+
+    /// <summary>
+    /// 미학 '생활어와 충돌' 감점에 걸린 낱말(없으면 null) — 감점과 같은 판정. ExplanationEngine 의 '참고할 점'이 미학 표와 같은 낱말을 말하게 쓴다(2026-12-01).
+    /// 여럿이 걸리면 긴 낱말, 같으면 서수 순 첫 낱말(HashSet 열거 순서와 무관하게).
+    /// </summary>
+    public static string? CommonWordCollisionOf(string? name)
     {
-        if (string.IsNullOrEmpty(name)) return false;
-        foreach (var word in _collisionWords)
-        {
-            if (string.Equals(name, word, StringComparison.Ordinal)
+        if (string.IsNullOrEmpty(name)) return null;
+        return CollisionWords
+            .Where(word => string.Equals(name, word, StringComparison.Ordinal)
                 || (word.Length >= 2 && name.Contains(word, StringComparison.Ordinal)))
-            {
-                return true;
-            }
-        }
-        return false;
+            .OrderByDescending(word => word.Length)
+            .ThenBy(word => word, StringComparer.Ordinal)
+            .FirstOrDefault();
     }
 
     // ========== 부정 연상 감점 (2026-11-27 — 한 번에 모아 겹친 것은 한 번만, 센 것마다 노트) ==========
@@ -816,7 +819,8 @@ public class AestheticEngine : IAestheticEngine
         {
             if (fullLength == 3) { bonus += 10; reasons.Add("복성 + 외자 이름(세 글자)"); }
             else if (fullLength == 4) { bonus += 5; reasons.Add("복성 + 두 글자 이름(네 글자)"); }
-            else if (fullLength >= 5) { bonus -= 10; reasons.Add($"복성 + {firstName.Length}글자 이름({fullLength}글자 — 길어서 감점)"); }
+            // 수는 다른 줄('두 글자 이름(네 글자)')처럼 한글 수사로 — 옛 줄만 '3글자 이름(5글자 …)'이라 같은 표에서 표기가 섞였다(2026-12-01)
+            else if (fullLength >= 5) { bonus -= 10; reasons.Add($"복성 + {CountWord(firstName.Length)} 글자 이름({CountWord(fullLength)} 글자 — 길어서 감점)"); }
 
             if (surnameInfo.HasFinalConsonant && firstName.Length > 0)
             {
@@ -838,6 +842,14 @@ public class AestheticEngine : IAestheticEngine
             notes.Add($"성씨 리듬 보정 {(bonus > 0 ? "+" : "")}{bonus} — {string.Join(" · ", reasons)}");
         return bonus;
     }
+
+    /// <summary>글자 수를 세는 말(한 글자·두 글자 … 열 글자). 그보다 크면 숫자 — 이름 입력은 그렇게 길지 않다.</summary>
+    internal static string CountWord(int n) => n switch
+    {
+        1 => "한", 2 => "두", 3 => "세", 4 => "네", 5 => "다섯",
+        6 => "여섯", 7 => "일곱", 8 => "여덟", 9 => "아홉", 10 => "열",
+        _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <summary>
     /// 패턴 매칭 (간단한 와일드카드 지원) — 글자 그대로(서수) 견준다. 옛 StartsWith·EndsWith 는 문화권 비교라 '추*' 가 충현·충민('충'이 'ㅊㅜ'로 시작)에,

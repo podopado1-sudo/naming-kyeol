@@ -269,6 +269,31 @@ public class ExplanationEngine : IExplanationEngine
             }
         }
 
+        // 부정 연상 — 미학 표 '부정 연상 감점' 노트와 같은 판정(AestheticEngine.EvaluateNegativePatterns)이 센 항목 모두.
+        // 옛 참고할 점은 위의 성+이름 낱말만 봐서 김망호('망' 음절)·김고독('고독') 같은 이름 안 연상이 미학 표에만 있었다(2026-12-01).
+        // 성과 이름 경계에 걸친 항목은 위 줄(성+이름 낱말 표 — 박하다·이상한)이 같은 자리를 말한 것만 뺀다. 그 표 밖의 경계 낱말
+        // (부정 용언·구 — 허 + 해진 '허해진'·추 + 해진 '추해진')은 위 줄이 말하지 않아 옛 '경계는 위 줄이 말한다'에서 빠졌다(2026-12-01 반박 검토).
+        int surnameLength = lastName?.Length ?? 0;
+        var surnameWordSpans = string.IsNullOrEmpty(lastName)
+            ? new List<(int Start, int End)>()
+            : MorphemeAnalyzer.FindNegativeMorphemes(lastName, name)
+                .Where(h => h.Kind == MorphemeAnalyzer.HitKind.SurnameName)
+                .Select(h => (h.Start, End: h.Start + h.Length))
+                .ToList();
+        foreach (var hit in AestheticEngine.EvaluateNegativePatterns(lastName, name).Counted)
+        {
+            if (hit.Start < surnameLength
+                && surnameWordSpans.Any(span => hit.Start < span.End && span.Start < hit.Start + hit.Length))
+                continue;
+            cautions.Add(hit.Note.Replace("부정 연상 감점 — ", "부정 연상 — ", StringComparison.Ordinal));
+        }
+
+        // 생활어 충돌 — 미학 표 '생활어와 충돌' 감점과 같은 판정·같은 낱말(김사과)
+        if (AestheticEngine.CommonWordCollisionOf(name) is { } commonWord)
+            cautions.Add(commonWord == name
+                ? $"생활어 충돌 — 이름이 낱말 '{commonWord}'{KoreanUtils.GwaWa(commonWord)} 같음"
+                : $"생활어 충돌 — 이름 속 낱말 '{commonWord}'");
+
         // 세대 감각 (출생 세대와 또래 감각 차이)
         if (generationFit?.FitLevel == "strong_mismatch")
             cautions.Add($"세대 감각 — {generationFit.Description}");
@@ -392,7 +417,7 @@ public class ExplanationEngine : IExplanationEngine
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // MeaningEvidence — 한자 정보 + 카테고리 조합
+    // MeaningEvidence — 음절마다 한자(독음, 그 독음의 훈)
     // ═══════════════════════════════════════════════════════════════
 
     private static string BuildMeaningEvidence(string name, IReadOnlyList<HanjaInfo?>? preselected = null, bool allowFallback = true)
@@ -445,25 +470,17 @@ public class ExplanationEngine : IExplanationEngine
         if (reps.Count == 0) return string.Empty;
 
         var hanjaParts = new List<string>();
-        var categories = new List<string>();
         foreach (var (rep, syllable) in reps)
         {
             // 괄호 안 독음·훈은 이름 음절 기준 — 대표 독음(rep.Reading)·첫 훈으로 쓰면 지훈의 煇가 '煇(훈, 빛날 휘)'로 나갔다
             // (2026-10-26 B7 — API-2). 훈 선택은 /name 카드·dump-combo-glosses 와 같은 HanjaData.GlossForReading.
             hanjaParts.Add($"{rep.Character}({syllable}, {HanjaData.GlossForReading(rep.Meaning, syllable)})");
-            if (!string.IsNullOrEmpty(rep.Category)) categories.Add(rep.Category);
         }
 
-        var hanjaText = string.Join(" + ", hanjaParts);
-
-        // 카테고리 조합 명시
-        if (categories.Count >= 2 && categories.Distinct().Count() >= 2)
-        {
-            var cats = string.Join(" + ", categories.Distinct());
-            return $"{hanjaText} — {cats} 카테고리 조합";
-        }
-
-        return hanjaText;
+        // 옛 꼬리 '— 자연 + 덕목 카테고리 조합'은 뺐다(2026-12-01 이름 품질 묶음 결정표 meaning.reasonLine): 자동 분류(hanja_category_mapping)가
+        // 津 '나루'를 덕목·曦 '햇빛'을 개념·有 를 자연으로 적는 등 사실과 달랐고, 생성 결과 덤프의 추천 근거 줄 17,202개에 그대로 나갔다
+        // ('… — 기타 + 덕목 카테고리 조합'). 점수의 의미 카테고리 가점(AestheticEngine·NamePoolEngine)은 그대로다.
+        return string.Join(" + ", hanjaParts);
     }
 
     // ═══════════════════════════════════════════════════════════════

@@ -380,6 +380,9 @@ public class ToolAccuracyRegressionTests
     [Theory]
     // 성별 요청 행 — 김·여·중립·2021-05-05 는 끝 자리 풀의 점수 하한(80위 점수 4230)이 실제로 81위 아래 비두음 독음(보·황·매 4225, 춘·추 4065)을 자르는 조건이다
     // (BE-F1 실측 조건 — 2026-11-27 검토 때 같은 계산을 다시 해 확인: 이 행만 4~5개를 자르고, 아래 다른 행과 성별 무관 행은 자르는 것 0).
+    // 2026-12-01 weak 微(작을 미) 뒤 한때 이 행의 준이 4개였다(미준이 빠짐 — 음절을 양보한 대표 글자의 점수로 줄 세워 미가 80위 밖).
+    //   반박 검토 뒤 음절은 약자 포함 최고점으로 줄 세우고 보이는 글자만 양보해(RequiredCharEngine.RankByReading) 다시 5개(안준·미준·향준·사준·주준, 미준 = 薇),
+    //   80위 점수 4230·잘리는 보·황·매 4225·춘·추 4065 는 그대로다.
     [InlineData("김", "2021-05-05", "female", "neutral", 5)]
     [InlineData("이", "2020-10-10", "Male", "Neutral", 20)]
     [InlineData("남궁", "2022-01-10", "Female", "Soft", 5)]
@@ -621,9 +624,9 @@ public class ToolAccuracyRegressionTests
     {
         var engine = new ExplanationEngine();
         var weakPick = new[] { HanjaData.FindByCharacter("雅"), HanjaData.FindByCharacter("菻") };
-        var goodPick = new[] { HanjaData.FindByCharacter("瑞"), HanjaData.FindByCharacter("硏") };
+        var goodPick = new[] { HanjaData.FindByCharacter("瑞"), HanjaData.FindByCharacter("蓮") }; // 硏 은 2026-12-01 weak — 같은 연 줄 빈출 蓮
         Assert.All(weakPick.Concat(goodPick), h => Assert.NotNull(h));
-        // 전제(사례표): 菻은 weak, 瑞·硏은 인명 빈출이고 weak 아님
+        // 전제(사례표): 菻은 weak, 瑞·蓮은 인명 빈출이고 weak 아님
         Assert.True(HanjaData.IsWeakGivenNameHanja("菻"));
         Assert.True(goodPick.All(h => HanjaData.IsCommonNameHanja(h!.Character) && !HanjaData.IsWeakGivenNameHanja(h.Character)));
 

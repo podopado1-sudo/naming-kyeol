@@ -945,4 +945,65 @@ public class WeakGivenNameHanjaTests
             Assert.All(combos, c => Assert.Contains(c.First, new[] { Cp(0x5C71), Cp(0x73CA) }));
         }
     }
+
+    // ===== 2026-12-01 이름 품질 묶음 — 생성 결과 덤프 심사의 weak 후보 15자 + 두더지 4라운드 15자(근거는 HanjaData.cs 같은 날 블록) =====
+
+    [Theory]
+    // 결정표 후보(빈출): 由 津 硏 童 微 器
+    [InlineData(0x7531)] [InlineData(0x6D25)] [InlineData(0x784F)] [InlineData(0x7AE5)] [InlineData(0x5FAE)] [InlineData(0x5668)]
+    // 결정표 후보(빈출 아님): 涯 避 寺 姉 婽 磨 蹕 乼 嵃
+    [InlineData(0x6DAF)] [InlineData(0x907F)] [InlineData(0x5BFA)] [InlineData(0x59C9)] [InlineData(0x5A7D)] [InlineData(0x78E8)]
+    [InlineData(0x8E55)] [InlineData(0x4E7C)] [InlineData(0x5D43)]
+    // 두더지 2~4라운드: 震 齧 唫 睚 射 姊 郾 / 獅 姒 鄢 噤 渫 磑 / 麝 漄
+    [InlineData(0x9707)] [InlineData(0x9F67)] [InlineData(0x552B)] [InlineData(0x775A)] [InlineData(0x5C04)] [InlineData(0x59CA)] [InlineData(0x90FE)]
+    [InlineData(0x7345)] [InlineData(0x59D2)] [InlineData(0x9122)] [InlineData(0x5664)] [InlineData(0x6E2B)] [InlineData(0x78D1)]
+    [InlineData(0x9E9D)] [InlineData(0x6F04)]
+    public void NameQuality20261201_IsWeak(int codepoint)
+    {
+        Assert.True(HanjaData.IsWeakGivenNameHanja(Cp(codepoint)));
+        Assert.False(HanjaData.IsForbiddenNameHanja(Cp(codepoint)));
+    }
+
+    [Fact]
+    public void NameQuality20261201_Li_StaysNotWeak()
+    {
+        // 李(오얏 리 — 이름 자리)는 시험만 하고 넣지 않았다: /name 1순위 91명이 바뀌고 利 '날카로울 리'가 75→265쌍으로 늘었다(대체 글자의 보이는 훈이 더 약함)
+        Assert.False(HanjaData.IsWeakGivenNameHanja(Cp(0x674E)));
+    }
+
+    [Theory]
+    [InlineData("유진", 0x6D25)] // 津 — 옛 1순위 柔津
+    [InlineData("진우", 0x6D25)] // 津 — 옛 1순위 津宇
+    [InlineData("기현", 0x5668)] // 器 — 옛 1순위 器賢
+    [InlineData("애린", 0x6DAF)] // 涯 — 옛 1순위 涯璘
+    [InlineData("애린", 0x6F04)] // 漄 — 涯 가 빠진 뒤 4순위로 올라온 이체(같은 훈 '물가')
+    [InlineData("마리", 0x78E8)] // 磨 — 옛 1순위 磨理
+    [InlineData("줄리", 0x4E7C)] // 乼 — 옛 1순위 乼李
+    [InlineData("미설", 0x9F67)] // 齧 '물' — 微 가 빠진 칸에 올라온 글자(2라운드)
+    [InlineData("미설", 0x6E2B)] // 渫 '파낼' — 齧 다음 순번(3라운드)
+    [InlineData("금미", 0x552B)] // 唫 '입다물'
+    [InlineData("금미", 0x5664)] // 噤 '입다물'
+    [InlineData("미애", 0x78D1)] // 磑 '맷돌'
+    public void NameQuality20261201_SelectCombos_DropsReported(string name, int codepoint)
+    {
+        foreach (var g in new[] { "male", "female", "none" })
+        {
+            var combos = HanjaSelector.SelectCombos(name, g, 4);
+            Assert.NotEmpty(combos);
+            Assert.DoesNotContain(combos, c => c.First == Cp(codepoint) || c.Second == Cp(codepoint));
+        }
+    }
+
+    [Theory]
+    [InlineData("애", 0x6DAF)] // 필수 글자 짝 '애' 7,223줄이 모두 涯 '물가'였다
+    [InlineData("기", 0x5668)] // 짝 '기' 9,608줄 器 '그릇'
+    [InlineData("진", 0x6D25)] // 짝 '진' 12,157줄 津 '나루'
+    [InlineData("진", 0x9707)] // 津 뒤 표시 1순위로 올라온 震 '우레'(2라운드)
+    public void NameQuality20261201_OrderForDisplay_WeakNotFirst(string reading, int codepoint)
+    {
+        // 필수 글자의 짝 한자 표시(OrderForDisplay)는 약자를 뒤로 보낸다 — 대안이 있는 음절이라 첫 칸에 오지 않는다
+        var first = HanjaSelector.OrderForDisplay(HanjaData.FindByReading(reading)).First();
+        Assert.NotEqual(Cp(codepoint), first.Character);
+        Assert.False(HanjaData.IsWeakGivenNameHanja(first.Character));
+    }
 }

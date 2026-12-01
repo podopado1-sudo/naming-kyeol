@@ -90,4 +90,20 @@ public class HanjaGlossOverrideTests
         Assert.Equal("숭상할 상", first);
         Assert.Contains("오히려 상", info.Meaning);
     }
+
+    [Theory]
+    // 2026-12-01 이름 품질 묶음 — 사전에 있는 훈을 앞으로(尙·潤 선례). 옛 첫 훈은 그대로 남는다.
+    [InlineData("允", "진실로 윤", "맏 윤")]   // 允: 지윤·아윤·가윤 1순위, 쌍둥이 두 아이 모두 允(맏이 둘)
+    [InlineData("兌", "기쁠 태", "바꿀 태")]   // 兌: 태윤·태희·태양 1순위, 김 Top Pick 태유 兌由
+    [InlineData("原", "근원 원", "언덕 원")]   // 原: 여원·려원 1순위, Top Pick 原珠·原周
+    public void Override_RepresentativeGloss_2026_12_01(string ch, string expectedFirst, string preserved)
+    {
+        var info = HanjaData.FindByCharacter(ch);
+        Assert.NotNull(info);
+        var first = info!.Meaning.Split(',', '/', ';', '·')[0].Trim();
+        Assert.Equal(expectedFirst, first);
+        Assert.Contains(preserved, info.Meaning);
+        // 이름 음절의 훈(GlossForReading)도 새 대표 훈 — 카드·의미 메모·뜻 줄이 쓰는 값
+        Assert.Equal(expectedFirst, HanjaData.GlossForReading(info.Meaning, expectedFirst[^1].ToString()));
+    }
 }

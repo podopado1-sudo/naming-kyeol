@@ -899,7 +899,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             {
                 new("은", "조은", "좋은", "neutral", "soft"),
                 new("아", "조아", "좋아, 밝은", "female", "soft"),
-                new("율", "조율", "조율하다, 조화롭다", "neutral", "neutral"),
+                new("율", "조율", "조화롭게 어우러지는", "neutral", "neutral"), // 옛 풀이 '조율하다, 조화롭다' — 사전 뜻풀이 그대로(2026-12-01 이름 품질 묶음)
                 new("해", "조해", "아침 바다", "neutral", "neutral"),
             },
             ["김"] = new()
@@ -912,7 +912,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             ["박"] = new()
             {
                 new("하", "박하", "박하(민트), 상쾌한", "neutral", "soft"),
-                new("달", "박달", "박달나무, 단군 신화", "neutral", "strong"),
+                new("달", "박달", "박달나무처럼 단단하고 굳센", "neutral", "strong"), // 옛 풀이 '박달나무, 단군 신화'(2026-12-01)
                 new("새", "박새", "순박한 새", "neutral", "soft"),
                 new("솔", "박솔", "순수한 소나무", "neutral", "neutral"),
             },
@@ -1294,7 +1294,7 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             },
             ["은"] = new()
             {
-                new("빛", "은빛", "은빛", "neutral", "soft"),
+                new("빛", "은빛", "은빛처럼 맑고 고운", "neutral", "soft"), // 옛 풀이 '은빛' — 낱말 그대로(2026-12-01)
                 new("결", "은결", "은빛으로 반짝이는 물결", "neutral", "soft"), // 은결 — 옛 풀이 '은은한 결'(2026-11-27)
                 new("하", "은하", "은하수", "neutral", "neutral"),
             },

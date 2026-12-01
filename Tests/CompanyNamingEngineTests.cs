@@ -895,9 +895,12 @@ public class CompanyNamingEngineTests
                 var tail = c.Parts[1];
                 var (_, _, lastFinal) = KoreanUtils.Decompose(c.Name[^1]);
                 var particle = lastFinal.Length > 0 ? "을" : "를";
+                // 뜻이 표기와 같은 말(빛 '빛')은 괄호 없이(2026-12-01 — 옛 '길(길)을')
                 var marker = c.Style == "english"
                     ? $"어미 {tail.Symbol}{particle} "
-                    : $"{tail.Symbol}({tail.Meaning}){particle} ";
+                    : tail.Meaning == tail.Symbol || string.IsNullOrEmpty(tail.Meaning)
+                        ? $"{tail.Symbol}{particle} "
+                        : $"{tail.Symbol}({tail.Meaning}){particle} ";
 
                 Assert.True(c.Reasons[0].Contains(marker, StringComparison.Ordinal),
                     $"{c.Name}: \"{c.Reasons[0]}\" — 기대 \"{marker.Trim()}\"");
