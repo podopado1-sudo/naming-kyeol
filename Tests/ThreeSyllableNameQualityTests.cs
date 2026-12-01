@@ -118,18 +118,46 @@ public class ThreeSyllableNameQualityTests
     [InlineData("윤도현")] [InlineData("예지원")] [InlineData("이서연")] [InlineData("현우진")]
     // 성 + 이름 꼴(11/27 목록의 예 — 한자 절을 다시 쓰며 뺐다)
     [InlineData("민지혜")] [InlineData("도현우")] [InlineData("서현우")]
+    // 같은 꼴을 덤프 격자의 희귀 성으로 다시 넣었던 것(예 + 나연·성훈, 은 + 채린·찬우 — 같은 날 반박 검토, /smart 3글자 한자 줄의 약 25%)
+    [InlineData("예나연")] [InlineData("예성훈")] [InlineData("은채린")] [InlineData("은찬우")]
     public void Curated_DeletedNames_Absent(string name)
     {
         Assert.DoesNotContain(CuratedFile(), e => e.Name == name);
     }
 
     [Fact]
+    public void Curated_HanjaSection_NoDumpGridSurnamePlusRealName()
+    {
+        // 결정표 three.hanjaSectionRewrite: '성 한 글자 + 실명 100명 이상' 꼴(예준서·도현우)은 빼거나 다른 3음절로. 첫 절 재작성은 흔한 성 65개로만 걸러
+        // 덤프 격자의 희귀 성(예·은)으로 같은 꼴을 다시 넣었다(예나연·예성훈·은채린·은찬우 — 노 + 예X 는 '노예' 경계까지). 성 목록 = dump-gen 격자 89성(흔한 65 + 희귀·복성 24),
+        // 실명 수 = 출생 통계 원문(남 + 여). 표본: 해나은(해는 격자 밖)·효주아(효는 성이 아님)는 지나간다
+        var grid = NameForm.Api.Tools.GenerationDump.AllSurnames.Where(s => s.Length == 1).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(82, grid.Count); // 89성 중 복성 7개를 뺀 외자 성
+        var hits = CuratedFile().Where(e => e.NameType == "hanja" && e.Name.Length == 3)
+            .Where(e => grid.Contains(e.Name[..1]) && Births(e.Name[1..]) is { } b && b.m + b.f >= 100)
+            .Select(e => $"{e.Name}({e.Name[..1]} + {e.Name[1..]} {Births(e.Name[1..])!.Value.m + Births(e.Name[1..])!.Value.f}명)")
+            .ToList();
+        Assert.True(hits.Count == 0, string.Join("\n", hits));
+        // 판정이 실제로 그 꼴을 잡는다 — 옛 이름 손 사례(예 + 나연 8,567·은 + 채린 6,942)
+        Assert.Contains("예", grid);
+        Assert.Contains("은", grid);
+        Assert.True(Births("나연") is { } n && n.m + n.f >= 100 && Births("채린") is { } c && c.m + c.f >= 100);
+    }
+
+    /// <summary>
+    /// 한자 열 없이 mixed 로 남겨 둔 옛 혼합 6개(json schema.nameType 의 예외) — 순우리말로 옮기면 혼합 탭이 조합 폴백으로 차서(구현 때 잰 값 — 혼합 폴백 줄 367 → 1,862)
+    /// 한자 열이 있는 새 혼합 이름을 쓸 때까지 둔다. 이 밖의 혼합은 한자 열이 있어야 한다
+    /// </summary>
+    private static readonly string[] HanjaLessMixed = { "별이슬", "솔하늘", "한이룸", "솔이슬", "새벽솔", "도담해" };
+
+    [Fact]
     public void Curated_HanjaColumn_MatchesTypeAndReadings()
     {
-        // 한자 유형 = 세 음절 모두 한자, 혼합 = 한자 음절과 '-'(한글) 섞임, 순우리말 = 열 없음.
+        // 한자 유형 = 세 음절 모두 한자, 혼합 = 한자 음절과 '-'(한글) 섞임(예외 6개만 열 없음), 순우리말 = 열 없음.
         // 한자는 사전에 있고 그 음절로 읽히며(FindByReading), 불용·뜻 없는 글자·약자가 아니다
         var problems = new List<string>();
         var hanjaCount = 0;
+        var hanjaLessMixedSeen = new List<string>();
         foreach (var e in CuratedFile().Where(e => e.Name.Length == 3))
         {
             if (e.NameType == "pure-korean")
@@ -140,6 +168,8 @@ public class ThreeSyllableNameQualityTests
             if (e.Hanja == null)
             {
                 if (e.NameType == "hanja") problems.Add($"{e.Name}: 한자 유형인데 한자 열 없음");
+                else if (!HanjaLessMixed.Contains(e.Name)) problems.Add($"{e.Name}: 혼합인데 한자 열 없음(예외 6개 밖)");
+                else hanjaLessMixedSeen.Add(e.Name);
                 continue;
             }
             var marks = e.Hanja.EnumerateRunes().Select(r => r.ToString()).ToList();
@@ -160,6 +190,8 @@ public class ThreeSyllableNameQualityTests
         }
         Assert.True(problems.Count == 0, string.Join("\n", problems));
         Assert.True(hanjaCount >= 60, $"한자 열 글자 {hanjaCount}개 — 한자 절이 비었다");
+        // 예외 목록이 낡지 않게 — 여섯 모두 아직 한자 열 없는 혼합이다(옮기거나 열을 넣으면 목록과 json schema 줄을 함께 고친다)
+        Assert.Equal(HanjaLessMixed.OrderBy(x => x, StringComparer.Ordinal), hanjaLessMixedSeen.OrderBy(x => x, StringComparer.Ordinal));
     }
 
     [Fact]
@@ -249,9 +281,25 @@ public class ThreeSyllableNameQualityTests
     // 조합 폴백
     // ═══════════════════════════════════════════════════════════════
 
-    /// <summary>손으로 고른 낱말 창(폴백 이름 안 두 음절) — 11/27 런타임 검증(태국·세태)과 2026-12-01 격자 덤프의 부정·형벌 낱말</summary>
+    /// <summary>
+    /// 손으로 고른 낱말 창(폴백 이름 안 두 음절) — 11/27 런타임 검증(태국·세태)과 2026-12-01 격자 덤프의 부정·형벌·사물 낱말. 엔진 표(FallbackWindowWords)를
+    /// 읽지 않고 따로 적은 목록이다 — 엔진 표에서 한 낱말을 빼면(루주 — 하루주 90줄) 아래 격자 검사가 그 낱말의 폴백 이름을 잡는다(같은 날 반박 검토: 옛 목록 17개는 엔진 표 33개의 일부였다)
+    /// </summary>
     private static readonly string[] HandWindowWords =
-        { "태국", "세태", "수형", "태형", "유형", "승하", "소복", "요승", "형태", "시중", "요철", "희소", "누수", "소아", "빈소", "태아", "형수" };
+    {
+        // 나라 이름·세상 형편
+        "태국", "세태", "정세", "운세",
+        // 형벌·죽음·상(喪)
+        "수형", "태형", "유형", "승하", "소복", "빈소",
+        // 부정·나쁜 뜻으로 먼저 읽히는 말
+        "요승", "소인", "리기", "운우", "요동", "요철",
+        // 사물·일상 낱말로 먼저 읽히는 말
+        "형태", "시중", "원시", "원소", "건수", "승리", "태세", "운하", "동태", "재건", "중유", "루주", "벽지", "희소", "소중", "경리", "태동",
+        // 공용 표 쪽 사례(누수·소아·태아·형수)
+        "누수", "소아", "태아", "형수",
+        // 말끝
+        "세요",
+    };
 
     private static bool GenderToneOk(HanjaData.HanjaInfo h, string gender, string tone) =>
         !(gender == "male" && h.GenderPref == HanjaData.GenderPreference.Female)
@@ -334,6 +382,10 @@ public class ThreeSyllableNameQualityTests
         Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("요태국")); // 11/27
         Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("원세태"));
         Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("희소아"));  // 소아(공용 표)
+        // 격자에서 잰 사례(엔진 손 표) — 하루 + 주 = '루주'(90줄), 새벽 + 지 = '벽지', 채운 + 하 = '운하'
+        Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("하루주"));
+        Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("새벽지"));
+        Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("채운하"));
         Assert.Equal("sentence-ending", ThreeSyllableEngine.FallbackRejectReason("하국요"));
         Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason("보라빛"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("누리주"));
@@ -356,6 +408,37 @@ public class ThreeSyllableNameQualityTests
         Assert.False(HanjaData.IsWeakGivenNameHanja("彬"));
         Assert.Equal(new[] { "彬" }, ThreeSyllableEngine.YieldWeakToAlternatives(new() { bin, bin2 }).Select(h => h.Character));
         Assert.Equal(new[] { "嬪" }, ThreeSyllableEngine.YieldWeakToAlternatives(new() { bin }).Select(h => h.Character));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 음운 노트(3글자 엔진만 싣는다 — 결정표 three.engine T4)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public void PhonologyNotes_AreReferenceSentences_NotPraise()
+    {
+        // 옛 문구: "받침 뒤에 'ㄹ' 초성이 이어져 세련되고 이국적인 느낌이 있어요"(박라온은 실제 [방나온] — 비음화를 칭찬으로 적었다),
+        // "'ㅏ' 모음이 세 번 연속되어 또렷한 리듬감이 있어요". 기대 문장은 손으로 적었다
+        var raon = KoreanUtils.DescribePhonology("박라온").Single(n => n.Id == "r_initial_after_final");
+        Assert.Equal("받침 뒤의 'ㄹ'이 [ㄴ]으로 소리 나 적은 글자와 발음이 달라져요", raon.Message);
+        var ara = KoreanUtils.DescribePhonology("강아라").Single(n => n.Id == "same_vowel_three_streak");
+        Assert.Equal("'ㅏ' 모음이 세 번 이어져 같은 소리가 되풀이돼요", ara.Message);
+    }
+
+    [Fact]
+    public async Task Engine_PhonologyNotes_HaveNoPraiseWords()
+    {
+        // 3글자 엔진 출력(성 × 성별 × 유형)의 음운 노트에 옛 칭찬 낱말이 남지 않는다 — 라온하·아라별처럼 노트가 붙는 이름이 표본에 든다
+        var engine = new ThreeSyllableEngine();
+        var notes = new List<string>();
+        foreach (var s in new[] { "박", "정", "강", "장", "김" })
+            foreach (var g in new[] { "male", "female", "none" })
+                foreach (var type in new[] { "pure-korean", "hanja", "mixed" })
+                    foreach (var c in await engine.GenerateCandidatesAsync(s, g, "neutral", type, 30))
+                        notes.AddRange(c.PhonologyNotes.Select(n => n.Message));
+        Assert.Contains(notes, m => m.Contains("[ㄴ]", StringComparison.Ordinal));
+        Assert.Contains(notes, m => m.Contains("세 번 이어져", StringComparison.Ordinal));
+        Assert.DoesNotContain(notes, m => m.Contains("이국", StringComparison.Ordinal) || m.Contains("세련", StringComparison.Ordinal) || m.Contains("리듬감", StringComparison.Ordinal));
     }
 
     private static string RepoRoot([CallerFilePath] string thisFile = "")

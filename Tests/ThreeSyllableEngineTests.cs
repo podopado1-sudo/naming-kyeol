@@ -279,7 +279,7 @@ public class ThreeSyllableEngineTests
         // 2026-12-01 한자 절을 손으로 다시 씀(성 + 이름 꼴 서연빈·하윤서 … 삭제)
         var hanjaCurated = new HashSet<string>
         {
-            "해나은", "효주아", "예나연", "은채린", "담희연", "희서영"
+            "해나은", "효주아", "혜나린", "영은하", "담희연", "희서영"
         };
 
         var hasCurated = candidates.Any(c => hanjaCurated.Contains(c.Name));

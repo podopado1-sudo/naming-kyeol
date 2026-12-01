@@ -5,11 +5,11 @@
   "schema": {
     "name": "3글자 이름 (성씨 제외)",
     "meaning": "이름의 뜻 풀이 — 낱말 나열이 아니라 한 문장(꾸밈말)",
-    "nameType": "pure-korean | hanja | mixed — 한자가 한 음절도 없으면 pure-korean",
+    "nameType": "pure-korean | hanja | mixed — 한자가 한 음절도 없으면 pure-korean. 예외: 옛 혼합 6개(별이슬·솔하늘·한이룸·솔이슬·새벽솔·도담해)는 한자 열 없이 mixed 로 남겨 두었다 — 순우리말로 옮기면 혼합 탭이 조합 폴백으로 차서, 한자 열이 있는 새 혼합 이름을 쓸 때까지(Tests/ThreeSyllableNameQualityTests 가 이 여섯만 허용)",
     "gender": "male | female | neutral — 앞 두 글자·뒤 두 글자가 출생 통계(2008~2019, 20명 이상)에서 같은 쪽으로 70% 넘게 기울면 그 성별(Tests/ThreeSyllableNameQualityTests 가 대조)",
     "tone": "soft | strong | neutral",
     "baseScore": "큐레이션 기본 점수 (0~100)",
-    "hanja": "음절마다 한자 한 글자 또는 '-'(한글 음절) — 한자 유형은 세 음절 모두, 혼합 유형은 한자 음절만, 순우리말 유형은 없음"
+    "hanja": "음절마다 한자 한 글자 또는 '-'(한글 음절) — 한자 유형은 세 음절 모두, 혼합 유형은 한자 음절만(위 예외 6개는 열 없음), 순우리말 유형은 없음"
   },
   "entries": [
     { "name": "여울결", "meaning": "여울물이 흐르는 맑은 결", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 85 },
@@ -68,8 +68,8 @@
 
     { "name": "해나은", "hanja": "海娜恩", "meaning": "바다처럼 너른 마음에 아름다운 은혜를 품은", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 84 },
     { "name": "효주아", "hanja": "曉珠雅", "meaning": "새벽빛을 머금은 구슬처럼 맑은", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 83 },
-    { "name": "예나연", "hanja": "藝娜姸", "meaning": "재주를 갖추고 곱고 아름답게 자라는", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 83 },
-    { "name": "은채린", "hanja": "恩彩璘", "meaning": "은혜로운 빛깔이 옥처럼 맑게 빛나는", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 82 },
+    { "name": "혜나린", "hanja": "惠娜璘", "meaning": "은혜로운 마음씨에 아리땁고 옥빛처럼 맑은", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 83 },
+    { "name": "영은하", "hanja": "英銀河", "meaning": "꽃처럼 피어나 은하수처럼 맑게 빛나는", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 82 },
     { "name": "혜윤아", "hanja": "慧潤娥", "meaning": "슬기롭고 마음이 넉넉하며 고운", "nameType": "hanja", "gender": "female", "tone": "neutral", "baseScore": 83 },
     { "name": "담희연", "hanja": "潭熙姸", "meaning": "깊은 못처럼 맑게 빛나는 고운", "nameType": "hanja", "gender": "female", "tone": "soft", "baseScore": 81 },
     { "name": "다혜린", "hanja": "多慧璘", "meaning": "슬기가 넉넉하고 옥빛처럼 맑은", "nameType": "hanja", "gender": "female", "tone": "neutral", "baseScore": 82 },
@@ -89,9 +89,9 @@
     { "name": "준호연", "hanja": "俊浩然", "meaning": "뛰어나고 호연지기를 품은", "nameType": "hanja", "gender": "male", "tone": "strong", "baseScore": 82 },
     { "name": "태윤호", "hanja": "泰潤昊", "meaning": "하늘처럼 크고 넉넉한 마음을 지닌", "nameType": "hanja", "gender": "male", "tone": "strong", "baseScore": 81 },
     { "name": "규민혁", "hanja": "奎敏赫", "meaning": "별처럼 영민하고 환히 빛나는", "nameType": "hanja", "gender": "male", "tone": "strong", "baseScore": 81 },
-    { "name": "예성훈", "hanja": "睿成勳", "meaning": "슬기롭게 뜻을 이루어 공을 세우는", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 81 },
+    { "name": "영민호", "hanja": "英敏浩", "meaning": "빼어나고 영민하며 너른 마음을 지닌", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 81 },
     { "name": "찬우진", "hanja": "燦宇眞", "meaning": "참된 빛으로 온 누리를 밝히는", "nameType": "hanja", "gender": "male", "tone": "strong", "baseScore": 80 },
-    { "name": "은찬우", "hanja": "恩燦佑", "meaning": "받은 은혜를 빛내며 남을 돕는", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 80 },
+    { "name": "준우현", "hanja": "俊宇賢", "meaning": "뛰어나고 너른 품에 어진 마음을 지닌", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 80 },
     { "name": "재민우", "hanja": "才敏祐", "meaning": "재주와 슬기를 갖추어 남을 돕는", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 80 },
     { "name": "수혁준", "hanja": "秀赫俊", "meaning": "재주가 빼어나고 환히 빛나는", "nameType": "hanja", "gender": "male", "tone": "strong", "baseScore": 80 },
     { "name": "태현수", "hanja": "泰賢秀", "meaning": "크고 어질며 빼어난", "nameType": "hanja", "gender": "male", "tone": "neutral", "baseScore": 80 },
