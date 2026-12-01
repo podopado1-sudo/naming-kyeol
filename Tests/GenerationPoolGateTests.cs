@@ -520,10 +520,15 @@ public class GenerationPoolGateTests
     [Fact]
     public async Task ThreeSyllable_NameStartingWithSurname_IsDropped()
     {
-        var kim = await new ThreeSyllableEngine().GenerateCandidatesAsync("김", "none", "neutral", "hanja", 50);
-        var lee = await new ThreeSyllableEngine().GenerateCandidatesAsync("이", "none", "neutral", "hanja", 50);
-        Assert.Contains(kim, c => c.Name[0] == '이');      // 전제: 이서연 같은 큐레이션이 있다
-        Assert.DoesNotContain(lee, c => c.Name[0] == '이');
+        // 2026-12-01 한자 절을 다시 쓰며 성 + 이름 꼴(이서연·예나연)이 빠져, 성과 같은 첫 글자는 성 '하' + 하늘X(순우리말 큐레이션·혼합 하늘빈)로 본다 —
+        // 하늘빛·하늘결·하늘빈은 성 + 실명 꼴이 아니라 남는 이름이다
+        foreach (var type in new[] { "pure-korean", "mixed" })
+        {
+            var kim = await new ThreeSyllableEngine().GenerateCandidatesAsync("김", "none", "neutral", type, 50);
+            var ha = await new ThreeSyllableEngine().GenerateCandidatesAsync("하", "none", "neutral", type, 50);
+            Assert.Contains(kim, c => c.Name[0] == '하');      // 전제: 하늘빛·하늘빈 같은 큐레이션이 있다
+            Assert.DoesNotContain(ha, c => c.Name[0] == '하');
+        }
     }
 
     [Fact]

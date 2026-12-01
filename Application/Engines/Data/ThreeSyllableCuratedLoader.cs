@@ -128,4 +128,12 @@ public class CuratedThreeSyllableEntry
 
     [JsonPropertyName("baseScore")]
     public double BaseScore { get; set; } = 80;
+
+    /// <summary>
+    /// 음절마다의 한자 — 이름과 같은 길이, 한자 한 글자 또는 '-'(그 음절은 한글). 한자 유형은 세 음절 모두 한자, 혼합 유형은 한자 음절만,
+    /// 순우리말 유형은 비워 둔다(null). 엔진이 조각(Components)을 '海(해)'·'하늘' 꼴로 나누는 근거다(2026-12-01 — 옛 조각은 앞 두 음절 + 끝 음절을
+    /// 기계적으로 잘라 한자 근거가 화면에 없었다).
+    /// </summary>
+    [JsonPropertyName("hanja")]
+    public string? Hanja { get; set; }
 }

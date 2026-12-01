@@ -56,8 +56,9 @@
   옛 화면은 둘 다 `{names,totalCount}` 로 읽어 결과를 한 번도 그리지 못했다(처음부터). `lib/specialty-candidates.ts` 가 /search 탭과 같은 규칙으로 옮기고, /search 탭 칩도
   `normalizeSpecialtyTags` 로 같은 꼴(영문 코드 칩 → 한글, 점수 이름표 '발음', 순우리말 성별 칩 없음). '상세 보기'·저장은 `SmartNameCandidate.evaluateHanja`(주소 꼴)를
   /evaluate 에 싣는다 — 순우리말 음절 '-', 엔진 한자 조각 '主(주)' 는 그 한자, 서버가 '-'를 접는 음절(색인에 없음·autoEmpty — 바·봄·몰)은 '*'
-  (서버 `hanjaSummary.nameHanja` 와 같은 꼴이어야 즐겨찾기 키가 하나다 — 색인 `public/data/hanja-pick/v1/index.json` 을 import). 한자 조각이 없는 3글자 큐레이션 후보는 싣지 않는다
-  (서버 `BuildCuratedComponents` 가 앞 두 음절 + 끝 음절로 기계적으로 잘라 솔이슬 → 솔이 + 슬)
+  (서버 `hanjaSummary.nameHanja` 와 같은 꼴이어야 즐겨찾기 키가 하나다 — 색인 `public/data/hanja-pick/v1/index.json` 을 import). 3글자 큐레이션은 2026-12-01 부터
+  서버 `BuildCuratedComponents` 가 데이터의 한자 열로 조각을 만들어(해나은 → 海(해)·娜(나)·恩(은), 하늘빈 → 하늘 + 彬(빈) → '--彬') 한자·혼합 60개 중 54개가 한자를 싣는다.
+  한자 열 없이 남긴 옛 혼합 6개(별이슬·솔이슬 …)만 앞 두 음절 + 끝 음절로 기계적으로 잘라(솔이슬 → 솔이 + 슬) 어느 음절이 한글인지 몰라 싣지 않는다
 - **2026-11-27 버그 목록 프런트 81건 수정에서 정한 약속** (목록·묶음은 저장소 밖 tmp/handoff-2026-11-26/research/버그목록-1127.md, 묶음별 테스트 `tests/fix1127-<묶음>.test.mjs`):
   - **입력 검사는 `lib/name-input.ts`** — `cleanNameInput`(NFC + 앞뒤 공백)·`nameInputProblem`(빈 칸·낱자모·가운데 공백·한글 아님·길이)·`nameInputMessage`(조사 맞춤)·
     `SURNAME_MAX_LENGTH`(2, 복성). 성·이름 칸을 새로 만들면 이것으로 다듬고 막는다(실제 성씨 사전은 보지 않는다 — 희귀 성씨 도구가 있다). 서버도 같은 규칙·같은 문장(`Application/Engines/Utils/NameInput.cs` — 서버 묶음 BE-3).
@@ -124,7 +125,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-01 three 갈래 뒤 864개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -323,7 +324,7 @@ D:\MyDev\NameForm\
   창의 = ① + `WordNameRejectReason`. 이중 이름 = 영어 이름을 넣지 않은 기본 목록만 `DualNameEngine.DefaultListRejectReason`(낱말 표·부정 동음은 원형만 — 음역은 두음이 없다(로사 ↛ 노사),
   '조지' 음역 예외, `ChosenNameSurnameRejectReason` = ① 에서 이름 안 한 글자 금칙어만 뺀 것(소피아·피터), 끝 '-자'(로자), 출생 통계 20명 이상 이름의 반대 성별(남아 해리)) —
   사용자가 넣은 영어 이름은 거르지 않는다(Mia → 미아 그대로, 주의 줄은 DTO·화면 칸이 없어 아직 없음). 부모 기반 = `QualityRejectReason` 이 `WordNameRejectReason`·`SurnameWordRejectReason`(요청 성별)을
-  부르고 엔진 표 `WordLikeRealNames`(흔한 실명 10개)를 더 본다. 순우리말·3글자 큐레이션은 ① 뿐이다(낱말 표·부정 동음은 이 갈래에서 걸지 않았다).
+  부르고 엔진 표 `WordLikeRealNames`(흔한 실명 10개)를 더 본다. 3글자 큐레이션 = ① + 낱말 표·부정 동음(`ThreeSyllableEngine.WordNameReason`, 원형·두음 꼴 — 지금 데이터로는 걸리는 것이 없다), 3글자 조합 폴백 = ② + `FallbackRejectReason`(두 음절 창 낱말·'-요' 끝·반대 성별·보라빛). 순우리말은 ① 뿐이다(순우리말 갈래를 합치며 고친다).
   필수 글자에서 사용자가 고른 자리(fixedIndex)는 두음·'-자'/'-숙'·어색함·그 음절이 앞부분인 성 경계(이 + 별 '이별')를 보지 않는다. 성명 전체 표는 그래도 막는다(이 + '호'를 골라도 이호선 하나만 빠진다).
   그 음절 하나가 한 글자 금칙어인 것은 **화·병이 든 실명(출생 10명 이상)일 때만** 보지 않는다(`NamingPrinciples.ForbiddenExemptIndex` — 규칙은 여기 한 곳, 필수 글자 엔진의 앞 거르기 `IsExcludedName` 도
   같은 함수. 2026-12-01 required.Q1). 면제 음절 = 공용 금칙어의 한 글자 낱말 가운데 첫·끝 어느 자리든 출생 300건 이상(`IsExemptForbiddenSyllable` — 지금 화·병뿐, 년·개·피·침·독은 아니다).
@@ -353,7 +354,21 @@ D:\MyDev\NameForm\
 - **희귀 성씨(결정: 출생일을 쓴다)**: 발음 조화(성씨 끝소리 ↔ 이름 첫소리 규칙 표 `JointRule` — 이름 첫소리가 바뀌면 딱딱함, 성씨 받침만 바뀌면 부드러움 · 음령오행 · 성씨 ↔ 이름 첫 글자 모음 소리 ·
   초성 다양성 · 리듬 · 이름다움 · 받침)로 앞쪽 후보(요청 × 4, 최소 120)를 고른 뒤 `IScoringService`(/evaluate 와 같은 종합)로 다시 줄 세운다. 응답 FinalScore·AestheticScore·BirthHarmonyScore·Hanja·
   `HanjaOptionsBySyllable`(첫 칸 = 배정 한자). '발음 분석' 문장·카드 근거·점수가 같은 표를 쓴다. /search 는 희귀 성씨일 때만 엔진을 부른다. 같은 소리 부류 성씨(편-범·빈-필·용-옹)는 8~9개 겹침이 남는다(모델 한계 — 테스트 주석)
-- **그 밖의 엔진**: 3글자 = 큐레이션 먼저, 조합 폴백은 뒤(같은 첫 음절 2개까지 선호). 창의 = 성씨와 이어 읽으면 낱말이 되는 검수 표 `VerifiedSurnameWords`(47개)에 3자리 먼저.
+- **3글자(`ThreeSyllableEngine` — 2026-12-01 이름 품질 묶음)**: 큐레이션 먼저, 조합 폴백은 뒤(같은 첫 음절 2개까지 선호 — 거르기가 아니라 순서).
+  큐레이션 `data/three-syllable-curated.json`(122개 — 순우리말 62·한자 40·혼합 20)은 손으로 고른 이름이다: '-이' 애칭형·구절·유명인·남의 전체 이름 없음, 한자 절은 첫 음절이
+  dump-gen 격자 89성이면서 뒤 두 글자가 실명 100명 이상인 꼴(예 + 나연·은 + 채린)이 없다(`ThreeSyllableNameQualityTests` — 성씨 대표 한자 표의 희귀 성(해·태·시·승·수·온·담·아) + 실명 꼴 14개는 남아 있다, 사용자 결정 대기),
+  성별 태그 = 앞 두 글자·뒤 두 글자 출생 통계(20명 이상)가 같은 쪽으로 70% 이상이면 그 성별·갈리면 neutral, 뜻은 한 문장, `hanja` 열 = 음절마다 한자 또는 '-'.
+  조각(`BuildCuratedComponents`)은 한자 열로 만든다(해나은 → 海(해)·娜(나)·恩(은), 하늘빈 → 하늘 + 彬(빈)) — 한자 열 없이 mixed 로 남긴 옛 혼합 6개(별이슬·솔하늘·한이룸·솔이슬·새벽솔·도담해)만
+  옛 규칙(앞 두 음절 + 끝 음절)이다(json schema 줄과 테스트가 이 여섯만 허용 — 순우리말로 옮기면 혼합 탭이 폴백으로 차서 새 혼합 이름을 쓸 때까지).
+  관문은 경로마다 다르다: 큐레이션 = `SurnameRejectReason` + 이름 전체 낱말·부정 동음(`WordNameReason` — 원형·두음 꼴, 지금 표에는 3음절 낱말이 없어 걸리는 것이 없다) + 엔진 금칙어·생활어 + 음운 하드필터 + 성명 부정 연상.
+  한자 조합 폴백 = `CommonRejectReason` + `FallbackRejectReason`(+ 같은 최종 거르기). 순우리말·혼합 폴백 = `FallbackRejectReason` + 큐레이션과 같은 최종 거르기(`CommonRejectReason` 아님 —
+  두음·끝 '-자'·한 글자 생활어 규칙은 걸지 않는다). `FallbackRejectReason`: 두 음절 창이 낱말(공용 생성 전용 낱말 표·부정 동음·생활어 + 엔진 손 표 `FallbackWindowWords` 33개 — 태국·세태·수형·승하·루주 …),
+  말끝 '-요', 보라빛·바다빛(비표준 표기), 앞뒤 두 글자가 모두 요청과 반대 성별로 기우는 조합(인태하 여아). 폴백 재료: 약자 양보(`YieldWeakToAlternatives` — 嬪·主·虎), 접두 '온누'·접미 '님' 없음,
+  혼합에서 2음절 순우리말 + '아' 없음, 뜻은 그 독음의 훈 하나(`GlossOf` = `HanjaData.GlossForReading`, '(고어)' 주석 없음). 음운 노트(`KoreanUtils.DescribePhonology` — 이 엔진만 싣는다)는
+  칭찬이 아니라 참고 문장이다(`data/phonology-joint.json`·`phonology-vowel-harmony.json` explanationHint — 받침 뒤 'ㄹ' = [ㄴ] 소리, 같은 모음 세 번). 30개(화면 최대)는 늘 채우지만
+  API 최대 50개 요청은 모자랄 수 있다 — 순우리말 남아·부드러움은 34~44개(최대 16개 모자람), 여아·강함 한 성에서 49개('-이' 큐레이션·접미 '님'·접두 '온누'를 빼서 —
+  2026-12-01 넓은 격자 89성 × 성별 3 × 톤 3 × 유형 3 × 50개. 화면은 30개·/smart 는 15개라 영향 없음)
+- **그 밖의 엔진**: 창의 = 성씨와 이어 읽으면 낱말이 되는 검수 표 `VerifiedSurnameWords`(47개)에 3자리 먼저.
   상호 = 어미 없는 3음절 키워드는 통째로, 4음절 이상은 '길어서 넣지 못했어요', 뗀 키워드 안내는 뗀 까닭대로(꾸미는 말·명사형·조사). 부모 기반 키워드는 쉼표·가운뎃점·빗금으로 나눠 낱말마다 번갈아,
   뜻으로 담지 못한 낱말은 첫 키워드 카드 설명 끝에 알린다(정식 안내 칸은 없음). 쌍둥이 = 같은 세트 하나·한 이름 두 세트까지. /search 3글자 탭은 점수 순(병렬 완료 순서와 무관)
 
@@ -1302,7 +1317,8 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   체감은 작다고 봄 — 재지 않았다). 운영 확인은 배포 뒤(가짜 값으로): 도구 화면 HTML 에 로더 없음, /guide → '이름 평가' 가 새 문서, 응답 헤더 Referrer-Policy strict-origin,
   광고 요청 url·ref 에 쿼리 없음. 광고 화면의 스크립트가 Navigation API(`navigation.entries()`)로 같은 사이트 이전 기록 주소를 읽는 것은 막지 못한다(브라우저 기능 — 애드센스가
   그렇게 한다는 근거는 없다). 순우리말 엔진 사전의 genderFit 이 출생 통계와 어긋나는 이름이 있어(이삭 female — /name/이삭 남 823·여 27, 도담·빛가람) 화면 칩에서는 뺐지만
-  성별 거르기에는 그대로 쓰인다(이름 품질 작업). 3글자 큐레이션 조각은 기계적 2 + 1 이라 평가 링크에 한자를 싣지 않는다(데이터에 음절별 한글·한자 표시가 생기면 싣는다)
+  성별 거르기에는 그대로 쓰인다(이름 품질 작업). 3글자 큐레이션은 2026-12-01 한자 열이 생겨 한자·혼합 60개 중 54개가 평가 링크에 한자를 싣는다 — 한자 열 없이
+  mixed 로 남긴 옛 혼합 6개(별이슬·솔하늘·한이룸·솔이슬·새벽솔·도담해)는 '혼합' 칩이 붙지만 한자 자리·평가 링크 한자가 없다(새 혼합 이름을 쓰거나 순우리말로 옮길 때까지)
 - ~~**한자 목록 동점 정렬이 빌드 로캘을 따른다**~~ (2026-11-26 해결 — `lib/hanja-seo.ts` `compareByCoreGradeStrokes` 의 마지막 기준을 `new Intl.Collator("en")` 으로 고정, 운영 출력 무변):
   옛 로캘 없는 `a.localeCompare(b)`(2026-06-13 aa6a183 부터)는 이 PC 의 Node(기본 ko-KR — 한자를 독음 순)와 Vercel(en 순)이 같은 순위 글자를 다르게 놓아, 로컬 빌드와 운영이
   독음 쪽 카드 순서 261/489·ItemList 256(15쪽은 구성까지 — 수 臹/須)·글자 상세 '함께 쓰기 좋은 오행' 대표 글자와 같은 음 상위 12(8,404/9,016쪽)에서 달랐다(3파 운영 검증).
