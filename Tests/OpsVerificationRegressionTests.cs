@@ -1271,7 +1271,7 @@ public class OpsVerificationRegressionTests
     [InlineData("휘찬", "male", 0, 0x8F1D)]   // 輝燦 — 輝 빛날 휘 (燦 과 함께 옛 −4)
     [InlineData("동균", "male", 1, 0x5747)]   // 東均 — 均 고를 균
     [InlineData("학준", "male", 0, 0x9DB4)]   // 鶴俊 — 鶴 학 학 (옛 '잘 맞음'+'맞지 않음' 동시)
-    [InlineData("줄리", "female", 0, 0x4E7C)] // 乼李 — 乼 줄칼 줄 (개방 대기 — 여자 이름에서 풀린 유일한 사례)
+    [InlineData("줄리", "female", 0, 0x8301)] // 茁李 — 茁 싹 줄(같은 오버라이드 묶음). 옛 1순위 乼李 의 乼 줄칼 줄은 2026-12-01 weak (개방 대기 — 여자 이름에서 풀린 유일한 사례)
     public async Task Gender_OverriddenHanja_PopularNames_NoMismatch(string name, string gender, int syllable, int codepoint)
     {
         var path = Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json");
