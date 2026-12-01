@@ -141,8 +141,10 @@ public class SpecialtyEngineFix1127Tests
             Assert.True(o <= 9, $"{gender}/{tone} {surnames[i]}-{surnames[j]}: 같은 10개");
             if (o >= 8) high.Add($"{surnames[i]}-{surnames[j]}:{o}");
         }
+        // 2026-12-01 이름 품질 묶음의 '낱말로 먼저 읽히는 말' 줄(지하·시정·주민·원주 — 실명이지만 낱말)이 두 성에서 갈리던 앞쪽 후보를 빼
+        // 반-필(male/strong — 지하·시정이 빠짐)·용-왕(female/soft — 주민·원주가 빠짐)이 7 → 8 이 됐다. 같은 10개가 아닌 것은 위에서 그대로 본다
         foreach (var (a, b) in new[] { ("반", "필"), ("김", "금"), ("봉", "반"), ("용", "왕") })
-            Assert.True(Overlap(a, b) <= 7, $"{gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
+            Assert.True(Overlap(a, b) <= 8, $"{gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
         Assert.True(high.Count <= 6, $"{gender}/{tone} 8개 이상 겹치는 쌍 {high.Count}: {string.Join(" ", high)}");
     }
 

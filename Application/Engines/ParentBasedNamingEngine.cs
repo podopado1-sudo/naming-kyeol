@@ -19,7 +19,7 @@ namespace NameForm.Application.Engines;
 ///  surname-meaning  아이 성씨와 이어 읽히는 글자·성씨 대표 한자의 뜻 — 부모 이름·키워드가 모두 없을 때(API 전용, 웹 폼은 하나를 필수로 받는다),
 ///                   그리고 아래 예비 경로를 다 거쳐도 5개 미만일 때
 /// '한 글자'는 실명 통계(RealNamePartners — 출생신고 2008~2019, 20명 이상)에서 고른다. 옛 원천은 사전 삽입 순서 앞 5·10·15자였다.
-/// 모든 후보는 공통 품질 거르기(<see cref="QualityRejectReason(string,string,IReadOnlyCollection{string},IReadOnlyCollection{string})"/>)를 지난다.
+/// 모든 후보는 공통 품질 거르기(<see cref="QualityRejectReason(string,string,IReadOnlyCollection{string},IReadOnlyCollection{string},string)"/>)를 지난다.
 /// 성별을 고른 요청에서 반대 성별로 뚜렷이 기우는 실명(NamingPrinciples.GenderLeanLabel — 남아 + '은지'·'수민')은 본 목록에 넣지 않고
 /// 마지막 예비 목록으로만 둔다(2026-10-28 검증 — 부모 글자 조합·키워드 이름이 성별을 보지 않아 남아 요청 배너의 68% 가 여자 이름이었다).
 /// 결과가 5개 미만이면 예비 경로를 차례로 붙인다: ① 부모 이름 모든 글자 + 실명 짝 글자(앞·뒤 두 자리) ② 실명 통계에 없는 부모 글자 조합
@@ -258,7 +258,8 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         ["노래"] = new[] { "誇" },        // '노래할 구'(드문 독음 — 첫 훈 '자랑할 과')
         ["덕"] = new[] { "得" },          // '덕 덕'(德 통가 — 첫 훈 '얻을 득')
         ["빛"] = new[] { "色", "橫" },    // 色 '빛 색' = 빛깔, 橫 '빛 광'(드문 독음 — 첫 훈 '가로 횡')
-        ["밝다"] = new[] { "洞", "聰" },  // 洞 '밝을 통'(드문 독음 — 첫 훈 '골 동'), 聰 '귀 밝을 총'(귀가 밝다 — 빛과 다른 뜻)
+        ["밝다"] = new[] { "洞", "聰", "哲" },  // 洞 '밝을 통'(드문 독음 — 첫 훈 '골 동'), 聰 '귀 밝을 총'(귀가 밝다 — 빛과 다른 뜻),
+                                               // 哲 '밝을 철'(사리에 밝다 — 聰 선례, 2026-12-01: 키워드 '빛' 성별 무관 1~4위가 철호·철현·철희·철환, 여자 실명 0)
         ["산"] = new[] { "嵌" },          // '산 모양 잠'(드문 독음 — 첫 훈 '산골짜기 감')
         ["아침"] = new[] { "調" },        // '아침 주'(드문 독음 — 첫 훈 '고를 조')
         ["옥"] = new[] { "王" },          // '옥 옥'(드문 독음 — 첫 훈 '임금 왕')
@@ -271,16 +272,16 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         ["싹"] = new[] { "茗" },          // '차 싹 명'(찻잎 — 봄의 '싹'과 다른 뜻)
     };
 
-    // 실명 통계에 20명 이상 있지만 생활 낱말로 읽히는 이름(서민 21명 — 민수/서연의 둘째 카드였다, 격자 378건). 공용 생활어 목록
-    // (ForbiddenWordData)은 다른 엔진과 함께 쓰므로 부모 엔진(과 standard 합류) 거르기에만 둔다. 하루·누리·아름·하늘·사랑처럼 이름으로 흔히 쓰는 순우리말 낱말은 두지 않는다.
-    // 2차 검증 뒤 더한 것(격자·키워드·현실 출력 이름 덤프를 사람이 검수 — 괄호는 실명 수): 병·흩어짐·풀림으로 읽히는 이환 罹患(469)·이산 離散(260)·이완 弛緩(153),
-    // 한자어 명사 진리(155)·경리(47 — 박 + 경리 = 소설가 이름)·현직(31)·시월(20)·성경(338)·경성(46)·찬양(234)·동해(449)·서해(64)·대양(52)·소중(89)·희소 稀少(42 — 한소희
-    // 어머니 + 딸의 첫 카드)·천하 天下(21)·해지 解止(42)와 소망형 추상명사 은총(788)·환희(2,221)·신비(414)·영광(971)·영웅(796)
+    // 실명 통계에 20명 이상 있지만 생활 낱말·소망형 추상명사로 읽히는 이름 가운데 흔한 실명(350명 넘음)이라 이 엔진(과 standard 합류) 거르기에만 두는 것
+    // (2차 검증 뒤 격자·키워드·현실 출력 이름 덤프를 사람이 검수 — 괄호는 실명 수): 병으로 읽히는 이환 罹患(469), 동해(449), 소망형 추상명사 은총(788)·환희(2,221)·
+    // 신비(414)·영광(971)·영웅(796), 그리고 처음부터 있던 우리(1,943)·승리(1,185)·하라(1,179). 공용 표로 옮기면 필수 글자·희귀 성씨·창의·순우리말(우리)에서도
+    // 빠져(승리 희귀 성씨 1위 37/54호출, 이환 창의 4위) 사용자 결정으로 넘겼다. 하루·누리·아름·하늘·사랑처럼 이름으로 흔히 쓰는 순우리말 낱말은 두지 않는다.
+    // 2026-12-01 이름 품질 묶음: 실명 350명 이하인 나머지 30개(서민·총명·지양·양자·태풍·복음·세상·용기·성실·행운·행복·보석·예술·단풍·장군·이산·이완·진리·경리·현직·
+    // 시월·성경·경성·찬양·서해·대양·소중·희소·천하·해지)는 공용 '낱말로 먼저 읽히는 말' 줄(ForbiddenWordData.GeneratedNegativeOrKinshipWords)로 옮겼다 —
+    // 아래 QualityRejectReason 이 그 표를 WordNameRejectReason 으로 본다
     private static readonly HashSet<string> WordLikeRealNames = new()
     {
-        "서민", "우리", "승리", "하라", "총명", "지양", "양자", "태풍", "복음", "세상", "용기", "성실", "행운", "행복", "보석", "예술", "단풍", "장군",
-        "이환", "이산", "이완", "진리", "경리", "현직", "시월", "성경", "경성", "찬양", "동해", "서해", "대양", "소중", "희소", "천하", "해지",
-        "은총", "환희", "신비", "영광", "영웅",
+        "환희", "우리", "승리", "하라", "영광", "영웅", "은총", "이환", "동해", "신비",
     };
 
     // 훈 조각 "연꽃 련(연)" → 훈 '연꽃', 독음 '련', 두음 꼴 '연'
@@ -552,21 +553,24 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
     ///    같은 음절 반복 금지(민민·박박)
     ///  - 부모 이름·부모 전체 이름과 같으면 금지(아이 전체 이름 = 부모 전체 이름 포함)
     ///  - 공용 ForbiddenWordData 3종: 금칙어(이름 안, 그리고 성과 이름 경계에 걸친 것 — 천 + 민X = 천민; 성 글자 안에만 있는 금칙어는 성 탓이라 보지 않는다),
-    ///    생활어 충돌, 부정 동음 이름, 그리고 이 엔진만의 낱말 이름 표(실명이어도 생활 낱말로 읽히는 서민·승리·우리 — WordLikeRealNames)
+    ///    생활어 충돌, 부정 동음 이름, 그리고 이 엔진만의 낱말 이름 표(실명이어도 소망형·낱말로 읽히는 흔한 실명 환희·승리·우리 — WordLikeRealNames 10개)
+    ///  - 성 경계 손 표·성명 전체 표(NamingPrinciples.SurnameWordRejectReason — 김 + 정은 = 김정은(어머니 은정 뒤집기 1위였다)·노 + 예X '노예', 2026-12-01)
     ///  - 끝 음절이 '자'인 이름(영자·경자·순자·명자 — 옛 세대 '-자(子)' 여자 이름 꼴, 정자는 精子 동음. '사랑'의 慈 '사랑 자'가 짝 글자 둘째 자리로
     ///    상위 10에 올렸다 — '세대 중립' 원칙)
+    ///  - 생성 전용 낱말 이름(NamingPrinciples.WordNameRejectReason — 원형과 두음 꼴, 2026-12-01: 미수·정성·수재·경영·수양·유사·소요·미로·서민·경리)
     ///  - AestheticEngine 부정 음절 감점 > 0, 성+이름 부정 패턴 감점이 성 하나만의 감점보다 크면 금지(허씨 같은 성 자체의 동음 감점은 이름 탓이 아니다)
     ///  - 음절마다 이름에 쓸 수 있는 한자가 있어야 한다(HanjaSelector.HasUsableHanja)
     /// </summary>
+    /// <param name="gender">요청 성별 — 성별 한정 성명(여아의 남성미)에만 쓴다. 모르면 null</param>
     public static string? QualityRejectReason(
         string name, string lastName,
-        IReadOnlyCollection<string> parentGivenNames, IReadOnlyCollection<string> parentFullNames)
-        => QualityRejectReason(name, lastName, parentGivenNames, parentFullNames, HanjaSelector.HasUsableHanja);
+        IReadOnlyCollection<string> parentGivenNames, IReadOnlyCollection<string> parentFullNames, string? gender = null)
+        => QualityRejectReason(name, lastName, parentGivenNames, parentFullNames, HanjaSelector.HasUsableHanja, gender);
 
     private static string? QualityRejectReason(
         string name, string lastName,
         IReadOnlyCollection<string> parentGivenNames, IReadOnlyCollection<string> parentFullNames,
-        Func<string, bool> hasUsableHanja)
+        Func<string, bool> hasUsableHanja, string? gender)
     {
         if (string.IsNullOrEmpty(name) || name.Length != 2) return "length";
         if (!name.All(IsHangulSyllable)) return "hangul";
@@ -580,9 +584,15 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         if (WordLikeRealNames.Contains(name)) return "word-name";
         if (name[1] == '자') return "old-generation";
         if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
+        // 생성 전용 낱말 표(원형과 두음 꼴) — 공용 관문과 같은 표(2026-12-01). 부정 동음은 바로 위에서 이미 봤다
+        if (NamingPrinciples.WordNameRejectReason(name) != null) return "word-name";
         if (AestheticEngine.NegativeSyllablePenalty(name) > 0) return "negative-syllable";
         if (surname.Length > 0 && AestheticEngine.FullNamePatternPenalty(surname + name) > AestheticEngine.FullNamePatternPenalty(surname))
             return "negative-full-name";
+        // 성 경계·성명 전체 손 표 — 생성 경로 공용 관문(NamingPrinciples.SurnameRejectReason)과 같은 판정(2026-12-01). 미학 접두 표가 먼저 잡는
+        // 이상한·박하다는 위의 negative-full-name 으로 남는다
+        var surnameWord = NamingPrinciples.SurnameWordRejectReason(surname, name, gender: gender);
+        if (surnameWord != null) return surnameWord;
         if (!hasUsableHanja(name[..1]) || !hasUsableHanja(name[1..])) return "no-hanja";
         return null;
     }
@@ -1478,7 +1488,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
 
         /// <summary>공통 품질 거르기 + 선점 확인</summary>
         public bool Accept(string name)
-            => !Seen.Contains(name) && QualityRejectReason(name, LastName, ParentGivens, ParentFulls, Usable) == null;
+            => !Seen.Contains(name) && QualityRejectReason(name, LastName, ParentGivens, ParentFulls, Usable, Gender) == null;
 
         /// <summary>성별을 고른 요청에서 반대 성별로 뚜렷이 기우는 이름인지(NamingPrinciples.GenderLeanLabel — standard 탭 GenderNote 와 같은 판정)</summary>
         public bool LeansOpposite(string name) => NamingPrinciples.GenderLeanLabel(name, Gender) != null;

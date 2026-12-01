@@ -973,7 +973,7 @@ function SearchBody({
                     <Label htmlFor="englishName">영어 이름</Label>
                     <Input
                       id="englishName"
-                      placeholder="예: Daniel"
+                      placeholder="예: Noah"
                       value={englishName}
                       onChange={(e) => setEnglishName(e.target.value)}
                       maxLength={ENGLISH_NAME_MAX}

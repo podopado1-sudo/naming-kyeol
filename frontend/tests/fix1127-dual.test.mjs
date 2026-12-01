@@ -5,7 +5,8 @@
 //                                머리 문장·0건 안내가 기본 목록(겹치는 영어 이름·성별 무관이면 남녀 섞임)과 맞는다(검토 반영)
 //   dual-dead-controls           '○○으로 결정하기 ✓'·카드 선택·'다른 연결 방식'·'↻ 연결 방식 바꾸기'·'↻ 새로 생성'을 지우고
 //                                '← 조건 수정'은 onRegenerate 단추 하나, footer 는 /about·/contact
-//   dual-placeholder-no-results  영어 이름 예시(placeholder)는 실제로 후보가 나오는 이름 — 서버 데이터로 확인
+//   dual-placeholder-no-results  영어 이름 예시(placeholder)는 실제로 후보가 나오는 이름 — 서버 데이터로 확인.
+//                                /dual-name 칸뿐 아니라 /search·홈 Hero 의 영어 이름 칸, 입력 오류 문장의 '(예: …)'도(2026-12-01 — Daniel·Ethan 이 0건이 됐다)
 //   labels-dual                  라벨 htmlFor ↔ 칸 id (select 포함)
 //   dual-mobile-overflow         폼 격자·매핑 배너가 휴대폰 폭에서 한 열
 //
@@ -34,6 +35,9 @@ const CARD_CODE = stripComments(CARD);
 const MAP = JSON.parse(readUrl("../../data/english_korean_names.json"));
 const PICK_INDEX = JSON.parse(readUrl("../public/data/hanja-pick/v1/index.json"));
 const ENGINE = readUrl("../../Application/Engines/DualNameEngine.cs");
+const FORBIDDEN_DATA = stripComments(readUrl("../../Application/Engines/Data/ForbiddenWordData.cs"));
+const BOUNDARY_DATA = stripComments(readUrl("../../Application/Engines/Data/SurnameBoundaryData.cs"));
+const GENDER_NAMES = JSON.parse(readUrl("../../data/name-gender-stats.json")).names;
 
 /** DualNameEngine.ForbiddenWords — 엔진 파일에서 그대로 읽는다(목록을 테스트에 베끼지 않게) */
 const ENGINE_FORBIDDEN = (() => {
@@ -41,6 +45,71 @@ const ENGINE_FORBIDDEN = (() => {
   assert.ok(m, "DualNameEngine.ForbiddenWords 를 찾지 못했다 — 엔진 파일이 바뀌었으면 이 테스트를 다시 볼 것");
   return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
 })();
+
+/** C# 소스의 `이름 = new…{ … };` 안 문자열 목록(주석은 위에서 걷었다) */
+function csStrings(src, declRe, what) {
+  const m = declRe.exec(src);
+  assert.ok(m, `${what} 를 찾지 못했다 — 서버 파일이 바뀌었으면 이 테스트를 다시 볼 것`);
+  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+}
+const setDecl = (name) => new RegExp(`${name}\\s*=\\s*new\\(StringComparer\\.Ordinal\\)\\s*\\{([\\s\\S]*?)\\};`);
+
+// 이중 이름 기본 목록 관문(DualNameEngine.DefaultListRejectReason, 2026-12-01)이 읽는 서버 자료 — 목록을 테스트에 베끼지 않는다
+/** 공용 금칙어 ForbiddenWordData.ForbiddenWords(두 글자 이상만 — 이름 안·성 경계) */
+const SHARED_FORBIDDEN = csStrings(FORBIDDEN_DATA, setDecl("ForbiddenWords"), "ForbiddenWordData.ForbiddenWords");
+/** 생성 전용 낱말 표 둘 + 부정 동음 표 */
+const WORD_TABLE = new Set([
+  ...csStrings(FORBIDDEN_DATA, setDecl("GeneratedEverydayNouns"), "GeneratedEverydayNouns"),
+  ...csStrings(FORBIDDEN_DATA, setDecl("GeneratedNegativeOrKinshipWords"), "GeneratedNegativeOrKinshipWords"),
+  ...csStrings(FORBIDDEN_DATA, setDecl("NegativeHomophoneNames"), "NegativeHomophoneNames"),
+]);
+/** 낱말 표에 있어도 거르지 않는 음역(조지) */
+const TRANSLIT_EXCEPTIONS = new Set(csStrings(ENGINE, setDecl("TransliterationExceptions"), "DualNameEngine.TransliterationExceptions"));
+/** 막는 성 경계 (성, 이름 앞부분) — SurnameBoundaryData.SurnameBoundaryWords */
+const BOUNDARY_WORDS = (() => {
+  const m = /SurnameBoundaryWords\s*=\s*new BoundaryWord\[\]\s*\{([\s\S]*?)\};/.exec(BOUNDARY_DATA);
+  assert.ok(m, "SurnameBoundaryData.SurnameBoundaryWords 를 찾지 못했다");
+  return [...m[1].matchAll(/new\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)/g)].map((x) => ({ surname: x[1], prefix: x[2] }));
+})();
+/** 성명 전체 낱말(값 = 그 성별 요청에서만, null 이면 늘) — SurnameBoundaryData.FullNameWords */
+const FULL_NAME_WORDS = (() => {
+  const m = /FullNameWords\s*=\s*new Dictionary<string, string\?>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/.exec(BOUNDARY_DATA);
+  assert.ok(m, "SurnameBoundaryData.FullNameWords 를 찾지 못했다");
+  return new Map([...m[1].matchAll(/\["([^"]+)"\]\s*=\s*(?:null|"([^"]+)")/g)].map((x) => [x[1], x[2] ?? null]));
+})();
+/** 악명 인물과 같은 성명 — SurnameBoundaryData.FullNameBlock */
+const FULL_NAME_BLOCK = new Set(
+  csStrings(BOUNDARY_DATA, /FullNameBlock\s*=\s*new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/, "SurnameBoundaryData.FullNameBlock")
+);
+
+/**
+ * 영어 이름을 비운 기본 목록에서 서버가 이 한글 표기를 빼는가 — DualNameEngine.DefaultListRejectReason 을 서버 자료로 다시 센다:
+ * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(checkChildSurname: false — 두 글자 이상 금칙어 이름 안·성 경계,
+ * 악명 성명·성명 전체 낱말(성별 한정)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
+ */
+function defaultListRejected(surname, ko, gender) {
+  if (!TRANSLIT_EXCEPTIONS.has(ko) && WORD_TABLE.has(ko)) return true;
+  if (SHARED_FORBIDDEN.some((w) => w.length >= 2 && ko.includes(w))) return true;
+  const full = surname + ko;
+  for (const w of SHARED_FORBIDDEN) {
+    if (w.length < 2) continue;
+    for (let i = full.indexOf(w); i >= 0; i = full.indexOf(w, i + 1)) {
+      if (i < surname.length && i + w.length > surname.length) return true;
+    }
+  }
+  if (FULL_NAME_BLOCK.has(full)) return true;
+  if (FULL_NAME_WORDS.has(full) && [null, gender].includes(FULL_NAME_WORDS.get(full))) return true;
+  if (BOUNDARY_WORDS.some((b) => b.surname === surname && ko.startsWith(b.prefix))) return true;
+  if (ko.endsWith("자")) return true;
+  if ((gender === "male" || gender === "female") && ko.length === 2) {
+    const c = GENDER_NAMES[ko];
+    if (c && c.m + c.f >= 20) {
+      const female = c.f / (c.m + c.f);
+      if ((gender === "male" ? female : 1 - female) >= 0.7) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * 영어 이름을 넣었을 때 DualNameEngine 이 후보를 하나라도 내는가.
@@ -72,15 +141,17 @@ function koreanMakesCandidate(ko) {
 /**
  * 영어 이름을 비웠을 때 DualNameEngine 기본 분기가 내는 [영어 이름, 한글 표기] 목록.
  * EnglishKoreanNameMap.GetByGender — 'none' 이면 지도 전체(파일 순서), 아니면 그 성별 + gender 'none' 항목. 한글 표기마다
- * 성 + 이름 3~5음절만 CreateCandidate, 20개에서 멈춘다. 성씨 길이만 결과를 가른다(용신은 후보 유무를 바꾸지 않는다 — 위 주석)
+ * 성 + 이름 3~5음절만, 기본 목록 관문(defaultListRejected)을 지난 것만 CreateCandidate, 20개에서 멈춘다.
+ * 성씨(길이·성 경계·성명)와 성별이 결과를 가른다(용신은 후보 유무를 바꾸지 않는다 — 위 주석)
  */
-function defaultDualList(surnameLength, gender) {
+function defaultDualList(surname, gender) {
   const mappings = gender === "none" ? MAP : MAP.filter((m) => m.gender === gender || m.gender === "none");
   const out = [];
   for (const m of mappings) {
     for (const ko of m.korean) {
-      const total = surnameLength + ko.length;
+      const total = surname.length + ko.length;
       if (total < 3 || total > 5) continue;
+      if (defaultListRejected(surname, ko, gender)) continue;
       if (koreanMakesCandidate(ko)) {
         out.push({ english: m.english, korean: ko, gender: m.gender });
         if (out.length >= 20) return out;
@@ -89,7 +160,57 @@ function defaultDualList(surnameLength, gender) {
   }
   return out;
 }
-const DEFAULT_CASES = [1, 2].flatMap((len) => ["none", "male", "female"].map((g) => [len, g]));
+const DEFAULT_CASES = ["김", "남궁"].flatMap((surname) => ["none", "male", "female"].map((g) => [surname, g]));
+
+/**
+ * 서버가 실제로 준 기본 목록(성 김·2025-03-02·영어 이름 비움 — dump-gen 이중 이름 격자, 2026-12-01 gate 갈래 재덤프 · 김·이·박·최·허 같음).
+ * 백엔드 NameQualityGate1201Tests.DualDefaultList_Kim_MatchesFrontendSimulation 이 같은 목록을 엔진으로 고정한다 — 엔진을 고치면 둘을 함께 고칠 것
+ */
+const SERVER_KIM_DEFAULT = {
+  none: [
+    "Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언", "Ryan 리안", "Ian 이안", "Sean 시안", "Nathan 나단", "Eugene 유진",
+    "Aaron 아론", "Isaac 아이작", "Isaac 이삭", "Liam 리암", "Sophia 소피아", "Olivia 올리비아", "Hannah 한나", "Sarah 사라", "Naomi 나오미", "Maria 마리아",
+  ],
+  male: [
+    "Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언", "Ryan 리안", "Ian 이안", "Sean 시안", "Nathan 나단", "Aaron 아론",
+    "Isaac 아이작", "Isaac 이삭", "Liam 리암", "Adam 아담", "Anthony 안토니", "George 조지", "Jonathan 조나단", "Jonathan 요나단", "Matthew 마태",
+  ],
+  female: [
+    "Sophia 소피아", "Olivia 올리비아", "Hannah 한나", "Sarah 사라", "Naomi 나오미", "Maria 마리아", "Julia 줄리아", "Diana 다이아나", "Luna 루나", "Nina 니나",
+    "Rosa 로사", "Yuna 유나", "Hana 하나", "Rina 리나", "Sera 세라", "Nara 나라", "Sora 소라", "Irene 아이린", "Irene 이린", "Vivian 비비안",
+  ],
+};
+
+test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 — 성 김 성별 셋 전체, 거른 표기", () => {
+  for (const [gender, expected] of Object.entries(SERVER_KIM_DEFAULT)) {
+    assert.deepEqual(defaultDualList("김", gender).map((c) => `${c.english} ${c.korean}`), expected, `김·${gender}`);
+  }
+  // 거른 까닭별 손 사례(DualNameEngine.DefaultListRejectReason — 백엔드 DualDefaultList_RejectReason 과 같은 사례)
+  assert.equal(defaultListRejected("김", "미아", "female"), true, "미아(迷兒) — 낱말 표");
+  assert.equal(defaultListRejected("김", "로자", "female"), true, "로자 — 끝 '자'");
+  assert.equal(defaultListRejected("김", "로사", "female"), false, "로사 — 두음 꼴 노사는 보지 않는다(음역)");
+  assert.equal(defaultListRejected("김", "해리", "male"), true, "해리 — 남아 요청에 여 89%");
+  assert.equal(defaultListRejected("김", "해리", "female"), false, "해리 — 여아 요청");
+  assert.equal(defaultListRejected("김", "유진", "male"), true, "유진 — 남아 요청에 여 85%");
+  assert.equal(defaultListRejected("김", "유진", "none"), false, "유진 — 성별 무관은 성별을 보지 않는다");
+  assert.equal(defaultListRejected("김", "조지", "male"), false, "조지 — George 의 표준 음역 예외");
+  assert.equal(defaultListRejected("김", "소피아", "female"), false, "소피아 — 한 글자 금칙어 '피'는 음역에 대지 않는다");
+  // 서버 파일에서 읽은 표가 비지 않았는지 — 성 경계·성명 표는 성 김 목록에 걸리는 것이 없어 손 사례로 본다
+  assert.ok(WORD_TABLE.size > 1000 && SHARED_FORBIDDEN.length > 100, "낱말 표·공용 금칙어");
+  assert.ok(TRANSLIT_EXCEPTIONS.has("조지"), "음역 예외");
+  assert.equal(defaultListRejected("피", "해리", "female"), true, "피 + 해X — 막는 성 경계(피해)");
+  assert.equal(defaultListRejected("김", "정은", "none"), true, "김정은 — 악명 인물 성명");
+  assert.equal(defaultListRejected("남", "성미", "female"), true, "남성미 — 여아 요청의 성명 전체 낱말");
+  assert.equal(defaultListRejected("남", "성미", "none"), false, "남성미 — 성별 한정 항목은 그 성별만(성별 무관은 통과)");
+  assert.equal(defaultListRejected("천", "민아", "female"), true, "천 + 민X — 성 경계 금칙어(천민)");
+  // 지도에서 지운 표기(단열 斷熱·이단 異端)는 기본 목록에 없다
+  for (const surname of ["김", "남궁"]) {
+    for (const gender of ["none", "male", "female"]) {
+      const names = defaultDualList(surname, gender).map((c) => c.korean);
+      for (const gone of ["단열", "이단", "미아", "로자"]) assert.ok(!names.includes(gone), `${surname}·${gender}: ${gone}`);
+    }
+  }
+});
 
 test("후보 판정이 운영에서 확인한 사례와 맞는다 — Grace·Emily 0건, Philip·Noah·Hannah 있음", () => {
   // Grace(그레이스): 레·스가 사전 독음이 아니다 — 운영 'grace'+여 → 빈 배열(버그 목록 rt-specialty/SP-13)
@@ -101,6 +222,9 @@ test("후보 판정이 운영에서 확인한 사례와 맞는다 — Grace·Emi
   assert.equal(hasDualCandidate("Philip"), true, "Philip");
   assert.equal(hasDualCandidate("Noah"), true, "Noah");
   assert.equal(hasDualCandidate("Hannah"), true, "Hannah");
+  // 2026-12-01 지도에서 단열(斷熱)·이단(異端)을 지운 뒤 — 다니엘('엘')·이든('든')은 쓸 한자가 없다(백엔드 DualUserEnteredName_NotFiltered_AndEmptyResultHandled)
+  assert.equal(hasDualCandidate("Daniel"), false, "Daniel");
+  assert.equal(hasDualCandidate("Ethan"), false, "Ethan");
   // 지도에 없는 이름은 엔진이 직접 음역하지 않는다(GenerateDirectPhonetics 가 빈 목록)
   assert.equal(hasDualCandidate("Zzyzx"), false, "지도 밖 이름");
 });
@@ -116,6 +240,31 @@ test("영어 이름 칸의 예시는 모두 후보가 나오는 이름이다(예
     assert.ok(hasDualCandidate(name), `${name}: 후보가 없다`);
   }
   assert.doesNotMatch(PAGE_CODE, /Grace/, "Grace 를 예시로 권하지 않는다");
+});
+
+test("/search·홈 Hero 의 영어 이름 칸 예시와 입력 오류 문장의 '(예: …)'도 후보가 나오는 이름이다(Daniel·Ethan 은 0건)", () => {
+  // 같은 DualNameEngine 이 받는 칸이다 — /search '영어 이름 겸용'·홈 Hero '영어 이름(이중 이름 연결)' → preferredEnglishName.
+  // 2026-12-01 지도에서 Daniel '단열'(斷熱)·Ethan '이단'(異端)을 지우자 남은 다니엘('엘')·이든('든')에 쓸 한자가 없어 둘 다 0건이 됐다
+  const SEARCH = stripComments(readUrl("../src/app/search/page.tsx"));
+  const HERO = stripComments(readUrl("../src/components/design/Hero.tsx"));
+  const ENGLISH_NAME_LIB = stripComments(readUrl("../src/lib/english-name.ts"));
+  const examples = [];
+  const search = /id="englishName"[\s\S]{0,200}?placeholder="예: ([^"]+)"/.exec(SEARCH);
+  assert.ok(search, "/search 영어 이름 칸의 placeholder");
+  examples.push(["/search", search[1]]);
+  const hero = /id="hero-englishName"[\s\S]{0,300}?placeholder="예: ([^"]+)"/.exec(HERO);
+  assert.ok(hero, "Hero 영어 이름 칸의 placeholder");
+  examples.push(["Hero", hero[1]]);
+  const libExamples = [...ENGLISH_NAME_LIB.matchAll(/\(예: ([^)]+)\)/g)].map((x) => x[1]);
+  assert.ok(libExamples.length >= 2, "englishNameProblem 문장 둘(한글 입력·그 밖)의 예시");
+  for (const e of libExamples) examples.push(["english-name.ts", e]);
+  for (const [where, text] of examples) {
+    for (const name of text.split(/,\s*/).map((s) => s.trim()).filter(Boolean)) {
+      assert.ok(MAP.some((e) => e.english === name), `${where} ${name}: 지도(data/english_korean_names.json) 표기 그대로`);
+      assert.ok(hasDualCandidate(name), `${where} ${name}: 후보가 없다`);
+    }
+  }
+  for (const code of [SEARCH, HERO, ENGLISH_NAME_LIB]) assert.doesNotMatch(code, /예: (Daniel|Ethan)\b/, "0건 이름을 예시로 권하지 않는다");
 });
 
 // ------------------------------------------------------------
@@ -175,19 +324,21 @@ test("영어 이름을 비우면 첫 후보의 영어 이름으로 채우지 않
 });
 
 test("영어 이름을 비운 결과의 머리 문장은 참이다 — 같은 영어 이름이 한글 표기마다 두 장 나올 때만 그 예를 든다", () => {
-  // 기본 목록은 한글 표기마다 카드를 따로 낸다 — 지금 데이터에서는 성씨 길이 1·2 × 성별 셋 모두 겹치는 영어 이름이 있다
-  // (김 무관·남: Ryan 라이언·리안, Isaac 아이작·이삭 / 여: Rosa 로사·로자). 그래서 '카드마다 영어 이름이 달라요'는 거짓이었다
-  for (const [len, gender] of DEFAULT_CASES) {
-    const list = defaultDualList(len, gender);
-    assert.ok(list.length > 0, `성 ${len}자·${gender}: 기본 목록이 비지 않는다`);
+  // 기본 목록은 한글 표기마다 카드를 따로 낸다 — 지금 데이터에서는 성 김·남궁 × 성별 셋 모두 겹치는 영어 이름이 있다
+  // (김 무관·남: Ryan 라이언·리안, Isaac 아이작·이삭 / 여: Irene 아이린·이린 — 2026-12-01 로자가 기본 목록 관문에서 빠지기 전에는 Rosa 로사·로자).
+  // 그래서 '카드마다 영어 이름이 달라요'는 거짓이었다
+  for (const [surname, gender] of DEFAULT_CASES) {
+    const list = defaultDualList(surname, gender);
+    assert.ok(list.length > 0, `성 ${surname}·${gender}: 기본 목록이 비지 않는다`);
     const counts = new Map();
     for (const c of list) counts.set(c.english, (counts.get(c.english) ?? 0) + 1);
-    assert.ok([...counts.values()].some((n) => n > 1), `성 ${len}자·${gender}: 같은 영어 이름이 두 장 이상`);
+    assert.ok([...counts.values()].some((n) => n > 1), `성 ${surname}·${gender}: 같은 영어 이름이 두 장 이상`);
   }
   // 버그 재현(성 김·2025-03-02·성별 무관·영어 이름 비움)에서 서버가 준 첫 카드와 같다 — 시뮬레이션이 엔진과 어긋나지 않았는지
+  // (2026-11-27 운영은 Philip 필립 · Daniel 단열 · John 요한 … — 단열은 2026-12-01 지도에서 지웠다)
   assert.deepEqual(
-    defaultDualList(1, "none").slice(0, 5).map((c) => `${c.english} ${c.korean}`),
-    ["Philip 필립", "Daniel 단열", "John 요한", "Peter 피터", "Noah 노아"]
+    defaultDualList("김", "none").slice(0, 5).map((c) => `${c.english} ${c.korean}`),
+    ["Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언"]
   );
   assert.ok(!RESULT_CODE.includes("카드마다 영어 이름이 달라요"), "옛 거짓 문장");
   assert.match(RESULT_CODE, /영어 이름을 모았어요\. 카드마다 영어 이름을 함께 적었어요\./);
@@ -201,12 +352,12 @@ test("영어 이름을 비운 결과의 머리 문장은 참이다 — 같은 �
 });
 
 test("영어 이름 0건 안내의 '칸을 비워 두면 …'은 성별 무관이면 '성별에 맞는'이라고 하지 않는다", () => {
-  // 비운 기본 목록: 성별을 고르면 그 성별 영어 이름만, 무관이면 지도 전체(남녀가 섞인다 — 지금 남자 16·여자 4)
-  for (const len of [1, 2]) {
-    const none = new Set(defaultDualList(len, "none").map((c) => c.gender));
-    assert.ok(none.has("male") && none.has("female"), `성 ${len}자·무관: 남녀가 섞인 목록`);
+  // 비운 기본 목록: 성별을 고르면 그 성별 영어 이름만, 무관이면 지도 전체(남녀가 섞인다 — 성 김 지금 남자 14·여자 6, 2026-12-01 단열이 빠지기 전 16·4)
+  for (const surname of ["김", "남궁"]) {
+    const none = new Set(defaultDualList(surname, "none").map((c) => c.gender));
+    assert.ok(none.has("male") && none.has("female"), `성 ${surname}·무관: 남녀가 섞인 목록`);
     for (const g of ["male", "female"]) {
-      assert.ok(defaultDualList(len, g).every((c) => c.gender === g), `성 ${len}자·${g}: 그 성별 영어 이름만`);
+      assert.ok(defaultDualList(surname, g).every((c) => c.gender === g), `성 ${surname}·${g}: 그 성별 영어 이름만`);
     }
   }
   assert.match(

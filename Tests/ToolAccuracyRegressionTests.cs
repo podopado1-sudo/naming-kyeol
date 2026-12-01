@@ -203,8 +203,7 @@ public class ToolAccuracyRegressionTests
     // 두음 적용형이 생활어 목록에 걸리는 원음 표기 — 필수 글자를 첫 음절에 고른 경우에도 거른다
     [InlineData("련민")] // → 연민
     [InlineData("룡도")] // → 용도
-    [InlineData("리민")] // → 이민
-    [InlineData("련도")] // → 연도
+    [InlineData("련도")] // → 연도 (리민 → 이민은 실명 21명이라 2026-12-01 부터 지난다 — NameQualityGate1201Tests.DueumForm_OfRealName_IsNotAWordName)
     // BT-2 생활어 보강 (방자 放恣·서녀 庶女 / 분자·서적·도중).
     // 교민은 2026-11-27 검토로 뺐다 — 출생 통계 실명 112명이라 중립 낱말 표의 기준(실명 10명 미만) 밖이고 이름으로 쓰인다(GenerationPoolGateTests.CommonRejectReason_HandCases)
     [InlineData("방자")]

@@ -773,7 +773,7 @@ export function Hero({
                         id="hero-englishName"
                         value={englishName}
                         onChange={(e) => setEnglishName(e.target.value)}
-                        placeholder="예: Ethan"
+                        placeholder="예: Noah"
                         maxLength={ENGLISH_NAME_MAX}
                         autoComplete="off"
                         spellCheck={false}
