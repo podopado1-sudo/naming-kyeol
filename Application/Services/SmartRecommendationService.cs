@@ -422,17 +422,21 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// 단순 점수 비교가 부적절. standard(한자 이름) 카테고리 1위를 우선 채택하고,
     /// standard가 비어있을 때만 다른 카테고리 1위로 폴백한다.
     /// </summary>
-    private static TopPickDto? BuildTopPick(List<NameCategoryDto> categories)
+    public static TopPickDto? BuildTopPick(List<NameCategoryDto> categories)
     {
         // 1순위: standard 카테고리 최고점.
         // 단 반대 성별로 기우는 이름(GenderNote 있음)은 TopPick에서 제외 — 1위는
         // 요청 성별에 맞는 이름이어야 함. 전부 노트가 있으면 어쩔 수 없이 최고점 사용.
+        // 그다음 실명(출생 10명 이상 — RankerEngine.RealNameMinBirths)만(2026-12-01 이름 품질 묶음 K5): 11/30 덤프 Top Pick 654회 중 26회가 실명 0명
+        // (호지 浩知 19·호리 豪理 5·가리 婽理 2). 실명 후보가 없으면 지금처럼 최고점. standard 탭 순서(성별 노트 → 실명 우선 → 점수 — RankerEngine.RankOrder)와
+        // 같은 차례지만, 탭이 앞 줄에 두는 이중 이름 음역·부모 기반 후보도 여기서는 실명일 때만 앞선다.
         var standard = categories.FirstOrDefault(c => c.Type == "standard");
         if (standard != null)
         {
             var scored = standard.Names.Where(n => n.Score.HasValue);
             var topStandard = scored
                 .OrderByDescending(n => string.IsNullOrEmpty(n.GenderNote)) // 노트 없는 이름 우선
+                .ThenByDescending(n => IsRealName(n.Name))
                 .ThenByDescending(n => n.Score!.Value)
                 .FirstOrDefault();
             if (topStandard != null)
@@ -467,6 +471,10 @@ public class SmartRecommendationService : ISmartRecommendationService
 
         return null;
     }
+
+    /// <summary>Top Pick 의 실명 판정 — 출생 통계 <see cref="RankerEngine.RealNameMinBirths"/>명 이상(standard 탭 순위의 실명 우선과 같은 문턱).</summary>
+    private static bool IsRealName(string name)
+        => NameForm.Application.Engines.Data.NameGenderData.NameCounts(name, RankerEngine.RealNameMinBirths) != null;
 
     /// <summary>
     /// 개별 엔진 실패 시 다른 엔진은 계속 실행되도록 안전하게 래핑 — 사용자 응답은 그대로 부분 결과(그 탭만 빠진다)이고,
