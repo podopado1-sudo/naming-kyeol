@@ -98,6 +98,11 @@ dotnet run
 # 테스트 실행 (NameForm.slnx 경유 — 3,564개, 2026-11-27)
 dotnet test
 
+# 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
+# 운영과 같은 DI 등록(Program.cs NamingServiceRegistration.AddNamingServices)의 컨트롤러 메서드로 부른다(HTTP·리미터·DB·사용량 기록 없음, 전체 약 20초).
+# 출력 raw/<엔진>.jsonl(후보 한 줄 — 입력·탭·순위 + 응답 DTO 그대로)·names.json(이름별 등장·탭·최고 순위·성 예시·실명 수·여성 비·한자·뜻)·fullnames.json(성 경계)·summary.txt(호출·결과·시간·빈 결과·경고 로그)
+dotnet run -- dump-gen <출력폴더> [--quick]   # --quick = 격자 1/10, 격자·꼴은 Api/Tools/GenerationDump.cs 머리말
+
 # Swagger UI: https://localhost:5001/swagger
 # DB는 EF Core EnsureCreated()로 자동 생성됨
 ```
@@ -294,7 +299,7 @@ D:\MyDev\NameForm\
   생활어 충돌, 부정 동음, 생성 전용 낱말 표 `ForbiddenWordData.GeneratedNegativeOrKinshipWords·GeneratedEverydayNouns`(중립 낱말은 실명 10명 미만만 — 테스트가 고정), 끝 '-자', 어색한 짝 음절,
   요청 성별과 반대로 뚜렷이 기우는 이름 `GenderLeanLabel`). 생성 쪽 생활어 판정 `IsCollisionWithCommonWord` 는 미학 감점과 같은 규칙이고, 대신 고른 자리 밖 음절이 한 글자 생활어
   (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
-  낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프로 다시 볼 것
+  낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프(`dotnet run -- dump-gen <출력폴더>` — names.json·fullnames.json)로 다시 볼 것
 - **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
   `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 하한보다 낮은 키워드 후보뿐이면 0장. 11/27 덤프의 허 + 바다(해선 48)가 그 예였지만 성 경계 감점 정리 뒤로는 허해선 85 가 1위라 예가 아니다)
 - **필수 글자**: any 모드 캡 없음(자리마다 35 뒤 점수순 50). 항렬자 독음은 `ReadingFormsOf`(烈 첫 자리 열·끝 렬/열, 來 내/래, 樂 낙/락 — 글자 칸을 함께 넣으면 그 독음이 기준), 본음이 한 글자 금칙어인

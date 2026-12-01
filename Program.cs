@@ -475,6 +475,35 @@ if (args.Length >= 1 && args[0] == "dump-hanja-pick")
     return;
 }
 
+// 이름 품질 심사용 생성 결과 덤프(2026-12-01) — 지어낸 입력 격자로 운영 API 와 같은 컨트롤러 메서드(입력 검사·정규화 포함)를 부른다.
+//   dotnet run -- dump-gen <outdir> [--quick] [--only 엔진,…] [--parallel N]     (--quick = 격자 1/10, 시험용)
+// 엔진 9종: smart(/recommendations/smart — standard·pure-korean·three-syllable·creative·rare-surname 탭)·twin(/twin-names)·required-char·rare-surname·
+// parent-based·dual-name·three-syllable·pure-korean·creative. HTTP·리미터를 거치지 않고, 사용량은 기록하지 않는 대역, 추천 기록 저장소는 요청마다 메모리(DB 없음).
+// DI 는 운영과 같은 등록 함수(NamingServiceRegistration.AddNamingServices). 실제 사람 정보는 넣지 않는다(성·부모 이름·키워드 모두 지어낸 값).
+// 출력: <outdir>/raw/<엔진>.jsonl(후보 한 줄 — 입력·탭·순위·이름·한자·뜻·점수·근거·주의 + 응답 DTO 그대로), names.json(이름별 색인 — 등장 수·탭별 수·
+// 최고 순위·성 예시·요청 성별·실명 수·여성 비·한자·뜻 예시), fullnames.json(성 + 이름 — 성 경계 심사용), summary.txt(엔진별 호출·결과·시간·빈 결과·오류·경고 로그).
+// 격자·출력 꼴은 Api/Tools/GenerationDump.cs 머리말. 낱말 표(ForbiddenWordData)·공용 관문(NamingPrinciples)을 고친 뒤 다시 돌려 사람이 본다
+if (args.Length >= 1 && args[0] == "dump-gen")
+{
+    if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine("[dump-gen] 사용법: dotnet run -- dump-gen <출력폴더> [--quick] [--only 엔진,…] [--parallel N]");
+        return;
+    }
+    var genOptions = NameForm.Api.Tools.GenerationDump.ParseOptions(args.Skip(1).ToArray());
+    var genLogs = new NameForm.Api.Tools.CollectingLoggerProvider();
+    var genServices = new ServiceCollection();
+    genServices.AddLogging(b => b.ClearProviders().AddProvider(genLogs).SetMinimumLevel(LogLevel.Warning));
+    genServices.AddNamingServices();
+    genServices.AddScoped<IRecommendationRepository, InMemoryRecommendationRepository>(); // 요청(스코프)마다 새 메모리 — DB 를 쓰지 않는다
+    genServices.AddScoped<IUsageTracker, NameForm.Api.Tools.NoUsageTracker>();          // 사용량 기록 없음
+#pragma warning disable ASP0000 // 웹 호스트를 띄우지 않는 CLI 전용 컨테이너 — 앱 컨테이너의 싱글턴을 복제하는 경우가 아니다
+    using var genProvider = genServices.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+#pragma warning restore ASP0000
+    await NameForm.Api.Tools.GenerationDump.RunAsync(genProvider, genLogs, genOptions);
+    return;
+}
+
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(new ConfigurationBuilder()
         .AddJsonFile("appsettings.json", optional: true)
@@ -620,35 +649,10 @@ else
         options.UseSqlite(connectionString));
 }
 
-// Register services
-builder.Services.AddScoped<IRecommendationService, RecommendationService>();
+// Register services — 서비스·엔진 등록은 NamingServiceRegistration.AddNamingServices 하나(맨 아래)다. dump-gen 도 같은 함수로 조립해
+// 운영과 같은 결과를 낸다(2026-12-01). 여기에는 DB 를 쓰는 둘(추천 기록 저장소·사용량)만 따로 둔다
 builder.Services.AddScoped<IRecommendationRepository, EfRecommendationRepository>();
-
-// Register engines
-builder.Services.AddScoped<INamePoolEngine, NamePoolEngine>();
-builder.Services.AddScoped<IAestheticEngine, AestheticEngine>();
-builder.Services.AddScoped<IHarmonyEngine, HarmonyEngine>();
-builder.Services.AddScoped<IRankerEngine, RankerEngine>();
-builder.Services.AddScoped<IExplanationEngine, ExplanationEngine>();
-builder.Services.AddScoped<IParentBasedNamingEngine, ParentBasedNamingEngine>();
-builder.Services.AddScoped<IRarityScoringEngine, RarityScoringEngine>();
-builder.Services.AddScoped<INameReversalEngine, NameReversalEngine>();
-builder.Services.AddScoped<INameAnalysisService, NameAnalysisService>();
-builder.Services.AddScoped<ISajuCalculationService, SajuCalculationService>();
-builder.Services.AddScoped<IYongshinCalculationService, YongshinCalculationService>();
-builder.Services.AddScoped<ISajuElementsService, SajuElementsService>(); // 부족한 오행 찾기 /api/v1/saju/elements (2026-11)
-builder.Services.AddScoped<ITwinNameEngine, TwinNameEngine>();
-builder.Services.AddScoped<ITwinNameService, TwinNameService>();
-builder.Services.AddScoped<IDualNameEngine, DualNameEngine>();
-builder.Services.AddScoped<IRequiredCharEngine, RequiredCharEngine>();
-builder.Services.AddScoped<IPureKoreanNameEngine, PureKoreanNameEngine>();
-builder.Services.AddScoped<IRareSurnameEngine, RareSurnameEngine>();
-builder.Services.AddScoped<IThreeSyllableEngine, ThreeSyllableEngine>();
-builder.Services.AddScoped<ICreativeNamingEngine, CreativeNamingEngine>();
-builder.Services.AddScoped<ICompanyNamingEngine, CompanyNamingEngine>();
-builder.Services.AddScoped<ISmartRecommendationService, SmartRecommendationService>();
-builder.Services.AddScoped<INameEvaluationService, NameEvaluationService>();
-builder.Services.AddScoped<IScoringService, ScoringService>();
+builder.Services.AddNamingServices();
 builder.Services.AddScoped<IUsageTracker, EfUsageTracker>();
 
 var app = builder.Build();
@@ -874,4 +878,41 @@ public static class ExpensiveRateLimits
 
     /// <summary>동시 상한을 넘은 요청이 줄 서서 기다릴 수 있는 수 — 넘으면 429</summary>
     public const int ConcurrentQueue = 4;
+}
+
+/// <summary>
+/// 서비스·엔진 DI 등록(모두 Scoped) — 운영 파이프라인과 dump-gen(이름 품질 심사용 생성 결과 덤프)이 함께 쓴다(2026-12-01 — 둘이 갈라지지 않게).
+/// DB 를 쓰는 추천 기록 저장소(IRecommendationRepository)·사용량(IUsageTracker)은 부르는 쪽이 등록한다(운영 = EF, dump-gen = 메모리·기록 없음).
+/// </summary>
+public static class NamingServiceRegistration
+{
+    public static IServiceCollection AddNamingServices(this IServiceCollection services)
+    {
+        services.AddScoped<IRecommendationService, RecommendationService>();
+        services.AddScoped<INamePoolEngine, NamePoolEngine>();
+        services.AddScoped<IAestheticEngine, AestheticEngine>();
+        services.AddScoped<IHarmonyEngine, HarmonyEngine>();
+        services.AddScoped<IRankerEngine, RankerEngine>();
+        services.AddScoped<IExplanationEngine, ExplanationEngine>();
+        services.AddScoped<IParentBasedNamingEngine, ParentBasedNamingEngine>();
+        services.AddScoped<IRarityScoringEngine, RarityScoringEngine>();
+        services.AddScoped<INameReversalEngine, NameReversalEngine>();
+        services.AddScoped<INameAnalysisService, NameAnalysisService>();
+        services.AddScoped<ISajuCalculationService, SajuCalculationService>();
+        services.AddScoped<IYongshinCalculationService, YongshinCalculationService>();
+        services.AddScoped<ISajuElementsService, SajuElementsService>(); // 부족한 오행 찾기 /api/v1/saju/elements (2026-11)
+        services.AddScoped<ITwinNameEngine, TwinNameEngine>();
+        services.AddScoped<ITwinNameService, TwinNameService>();
+        services.AddScoped<IDualNameEngine, DualNameEngine>();
+        services.AddScoped<IRequiredCharEngine, RequiredCharEngine>();
+        services.AddScoped<IPureKoreanNameEngine, PureKoreanNameEngine>();
+        services.AddScoped<IRareSurnameEngine, RareSurnameEngine>();
+        services.AddScoped<IThreeSyllableEngine, ThreeSyllableEngine>();
+        services.AddScoped<ICreativeNamingEngine, CreativeNamingEngine>();
+        services.AddScoped<ICompanyNamingEngine, CompanyNamingEngine>();
+        services.AddScoped<ISmartRecommendationService, SmartRecommendationService>();
+        services.AddScoped<INameEvaluationService, NameEvaluationService>();
+        services.AddScoped<IScoringService, ScoringService>();
+        return services;
+    }
 }
