@@ -269,6 +269,22 @@ public class ExplanationEngine : IExplanationEngine
             }
         }
 
+        // 이름 안 부정 연상 — 미학 표 '부정 연상 감점' 노트와 같은 판정(AestheticEngine.EvaluateNegativePatterns)에서 이름 안에서 센 항목.
+        // 옛 참고할 점은 위의 성+이름 낱말만 봐서 김망호('망' 음절)·김고독('고독') 같은 이름 안 연상이 미학 표에만 있었다(2026-12-01).
+        // 성과 이름 경계에 걸친 항목은 위 줄이 말한다.
+        int surnameLength = lastName?.Length ?? 0;
+        foreach (var hit in AestheticEngine.EvaluateNegativePatterns(lastName, name).Counted)
+        {
+            if (hit.Start < surnameLength) continue;
+            cautions.Add(hit.Note.Replace("부정 연상 감점 — ", "부정 연상 — ", StringComparison.Ordinal));
+        }
+
+        // 생활어 충돌 — 미학 표 '생활어와 충돌' 감점과 같은 판정·같은 낱말(김사과)
+        if (AestheticEngine.CommonWordCollisionOf(name) is { } commonWord)
+            cautions.Add(commonWord == name
+                ? $"생활어 충돌 — 이름이 낱말 '{commonWord}'{KoreanUtils.GwaWa(commonWord)} 같음"
+                : $"생활어 충돌 — 이름 속 낱말 '{commonWord}'");
+
         // 세대 감각 (출생 세대와 또래 감각 차이)
         if (generationFit?.FitLevel == "strong_mismatch")
             cautions.Add($"세대 감각 — {generationFit.Description}");
