@@ -403,7 +403,7 @@ public class RequiredCharEngine : IRequiredCharEngine
     //      한 번도 나오지 않아 생성 낱말 표에 없다. 실명만 받으면 화 첫 41·끝 72개, 병 첫 60·끝 1개(준병) 이름 가운데 관문을 지난 것이 나온다.
     //
     // ⚠️ 공용 관문(NamingPrinciples.SurnameRejectReason)이 고른 자리(fixedIndex)를 받지 않아, 면제한 이름은 그 뒤 단계를 이 엔진이 같은 순서로 다시 부른다
-    // (RejectReasonAfterForbidden). 공용 관문에 단계가 늘면 여기도 늘려야 한다 — RequiredCharGateParityTests 가 두 경로를 대조한다.
+    // (RejectReasonAfterForbidden). 공용 관문에 단계가 늘면 여기도 늘려야 한다 — RequiredCharQuality1201Tests.RejectReasonAfterForbidden_MatchesSharedGate 가 두 경로를 대조한다.
     // 공용 관문이 fixedIndex 를 받게 되면 면제(ExemptForbiddenIndex)를 그 안으로 옮기고 RejectReasonAfterForbidden 을 지울 것.
 
     /// <summary>
@@ -465,7 +465,7 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// <summary>
     /// 공용 관문(<see cref="NamingPrinciples.CompletedNameRejectReason"/>)에서 금칙어 검사 뒤에 오는 단계 — 같은 함수·같은 순서
     /// (CommonRejectReason 의 두음·생활어·부정 동음·생성 낱말(원형·두음 꼴)·끝 '자' → 어색한 짝 음절 → 이름 단위 성별).
-    /// 면제 음절이 든 이름에만 쓴다. RequiredCharGateParityTests 가 금칙어 없는 이름에서 공용 관문과 같은 답인지 대조한다.
+    /// 면제 음절이 든 이름에만 쓴다. RequiredCharQuality1201Tests.RejectReasonAfterForbidden_MatchesSharedGate 가 금칙어 없는 이름에서 공용 관문과 같은 답인지 대조한다.
     /// </summary>
     public static string? RejectReasonAfterForbidden(string? lastName, string name, string? gender, int fixedIndex)
     {
