@@ -221,9 +221,9 @@ public class CompanyNamingEngineTests
 
     [Theory]
     [InlineData("정성스러운", "정성")]
-    [InlineData("따뜻함", "따뜻")]
-    [InlineData("새로움", "새로")]
+    [InlineData("향기로운", "향기")]
     [InlineData("다정한", "다정")]
+    // 따뜻함·새로움은 혼자 쓰지 않는 어간이라 2026-12-01 부터 잇지 않는다(CompanyNameQuality1201Tests.Company_AdjectiveStem_NotJoined)
     public async Task Generate_InflectedKeyword_LeavesRootInName(string keyword, string root)
     {
         // 예전에는 1~2음절만 재료가 돼서 "정성스러운"은 이름에 흔적도 안 남았다
@@ -895,9 +895,12 @@ public class CompanyNamingEngineTests
                 var tail = c.Parts[1];
                 var (_, _, lastFinal) = KoreanUtils.Decompose(c.Name[^1]);
                 var particle = lastFinal.Length > 0 ? "을" : "를";
+                // 뜻이 표기와 같은 말(빛 '빛')은 괄호 없이(2026-12-01 — 옛 '길(길)을')
                 var marker = c.Style == "english"
                     ? $"어미 {tail.Symbol}{particle} "
-                    : $"{tail.Symbol}({tail.Meaning}){particle} ";
+                    : tail.Meaning == tail.Symbol || string.IsNullOrEmpty(tail.Meaning)
+                        ? $"{tail.Symbol}{particle} "
+                        : $"{tail.Symbol}({tail.Meaning}){particle} ";
 
                 Assert.True(c.Reasons[0].Contains(marker, StringComparison.Ordinal),
                     $"{c.Name}: \"{c.Reasons[0]}\" — 기대 \"{marker.Trim()}\"");

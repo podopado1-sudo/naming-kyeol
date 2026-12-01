@@ -685,15 +685,11 @@ public class SpecialtyEngineFix1127Tests
     [InlineData("이야기")]
     [InlineData("꽃향기")]
     [InlineData("달리기")]
-    [InlineData("보물함")]
-    [InlineData("잠수함")]
     [InlineData("말싸움")]
-    // 재검토(2026-11-27): 상자·배 명사와 한자어가 어미처럼 잘렸다 — 보관함 → '보관'·전투함 → '전투'·최소한 → '최소'·무책임 → '무책'·아리움 → '아리'
-    [InlineData("보관함")]
-    [InlineData("전투함")]
-    [InlineData("최소한")]
-    [InlineData("무책임")]
+    // 재검토(2026-11-27): 아리움 → '아리'로 잘렸다(지은 이름 — '-움' 명사형이 아님)
     [InlineData("아리움")]
+    // 상자·배 명사와 부사로 쓰는 한자어(보물함·잠수함·보관함·전투함·최소한·무책임)는 자르지도 않고 앞머리로도 세우지 않는다 —
+    // 2026-12-01 Company_ObjectOrAdverbNoun_NotUsedAsHead(옛 '보관함빛')
     public async Task Company_ThreeSyllableNoun_UsedWhole(string keyword)
     {
         // 옛 결과: '강아지' → '강아솔'·'고양이' → '고양담' + "'강아'만 따서 썼어요"
@@ -705,13 +701,10 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Theory]
-    [InlineData("pet", "따뜻한", "따뜻")]   // 하다 어근 + 한
-    [InlineData("pet", "다정함", "다정")]   // 하다 어근 + 함
-    [InlineData("pet", "즐거움", "즐거")]   // ㅂ 불규칙 + 움
-    [InlineData("pet", "새로움", "새로")]
-    [InlineData("pet", "반짝임", "반짝")]   // 받침 있는 어간 + 임(-이다)
+    [InlineData("pet", "다정함", "다정")]   // 하다 어근 + 함 — 한자어 명사(多情)라 잇는다
     [InlineData("cafe", "사랑의", "사랑")]  // 명사 + 조사
     [InlineData("cafe", "정성스러운", "정성")]
+    // 따뜻한·즐거움·새로움·반짝임은 어미를 떼되 혼자 쓰지 않는 어간이라 잇지 않는다 — 2026-12-01 Company_AdjectiveStem_NotJoined(옛 '따뜻빛')
     public async Task Company_InflectedKeyword_StillClipped(string industry, string keyword, string root)
     {
         // 꾸미는 말은 그대로 어미를 뗀다 — 명사 보호(물고기·보물함)가 '따뜻한담' 같은 원형 조립으로 번지지 않게
@@ -722,15 +715,11 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Theory]
-    [InlineData("pet", "따뜻한", "'따뜻한'은 '따뜻하다'를 꾸미는 말로 쓴 꼴이라 '따뜻'만 따서 썼어요.")]
     [InlineData("cafe", "정성스러운", "'정성스러운'은 '정성스럽다'를 꾸미는 말로 쓴 꼴이라 '정성'만 따서 썼어요.")]
     [InlineData("cafe", "향기로운", "'향기로운'은 '향기롭다'를 꾸미는 말로 쓴 꼴이라 '향기'만 따서 썼어요.")]
     [InlineData("cafe", "꽃다운", "'꽃다운'은 '꽃답다'를 꾸미는 말로 쓴 꼴이라 '꽃'만 따서 썼어요.")]
     [InlineData("cafe", "사랑하는", "'사랑하는'은 '사랑하다'를 꾸미는 말로 쓴 꼴이라 '사랑'만 따서 썼어요.")]
     [InlineData("pet", "다정함", "'다정함'은 '다정하다'의 명사형이라 '다정'만 따서 썼어요.")]
-    [InlineData("pet", "즐거움", "'즐거움'은 '즐겁다'의 명사형이라 '즐거'만 따서 썼어요.")]
-    [InlineData("pet", "새로움", "'새로움'은 '새롭다'의 명사형이라 '새로'만 따서 썼어요.")]
-    [InlineData("pet", "반짝임", "'반짝임'은 '반짝이다'의 명사형이라 '반짝'만 따서 썼어요.")]
     [InlineData("cafe", "사랑의", "'사랑의'는 '사랑'에 조사 '의'가 붙은 말이라 '사랑'만 따서 썼어요.")]
     public async Task Company_ClippedNotice_SaysWhy(string industry, string keyword, string expected)
     {
@@ -744,7 +733,8 @@ public class SpecialtyEngineFix1127Tests
     public async Task Company_ClippedAndLongNotices_DoNotContradict()
     {
         // '따뜻한, 해바라기' — 한 안내는 '세 글자까지의 우리말이 들어갈 수 있어요', 다른 안내는 세 글자 '따뜻한'을 '길어' 잘랐다고 했다
-        var r = await new CompanyNamingEngine().GenerateAsync("pet", new[] { "따뜻한", "해바라기" }, "warm", "all", 0, 12);
+        // (2026-12-01 부터 '따뜻'은 잇지 않아 같은 꼴의 '정성스러운'으로 본다)
+        var r = await new CompanyNamingEngine().GenerateAsync("pet", new[] { "정성스러운", "해바라기" }, "warm", "all", 0, 12);
         var clipped = Assert.Single(r.KeywordNotices, n => n.Contains("따서 썼어요", StringComparison.Ordinal));
         Assert.DoesNotContain("길어", clipped, StringComparison.Ordinal);
         var tooLong = Assert.Single(r.KeywordNotices, n => n.Contains("해바라기", StringComparison.Ordinal));
