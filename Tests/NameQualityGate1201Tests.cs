@@ -326,7 +326,7 @@ public class NameQualityGate1201Tests
     [InlineData("김", "보석", "word-name")]      // 공용 표로 옮긴 것도 계속 걸린다
     [InlineData("김", "정은", "full-name-block")] // 어머니 은정 뒤집기 1위였다
     [InlineData("노", "예준", "surname-boundary")]
-    [InlineData("이", "상한", "negative-full-name")] // 미학 접두 표가 먼저 잡는다(성명 전체 표에도 있다)
+    [InlineData("이", "상한", "word-name")] // 합친 뒤 재훑기에서 상한('상한 음식')을 생성 부정 표에 넣어 낱말 표가 먼저 잡는다(미학 접두 표·성명 전체 표에도 있다)
     public void ParentQualityRejectReason_NewTables(string lastName, string name, string expected)
         => Assert.Equal(expected, ParentBasedNamingEngine.QualityRejectReason(name, lastName, Array.Empty<string>(), Array.Empty<string>()));
 

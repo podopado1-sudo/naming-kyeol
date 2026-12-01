@@ -242,7 +242,7 @@ public class ParentBasedRealisticInputTests
     // 맞는 접두('허하'·'이기')라 이제 걸리지 않는다(null). 낱말을 이루는 이상한·허약한을 negative-full-name 사례로 넣었다.
     [InlineData("허", "하람", null)]                 // 허하 + 람 — '허하다'를 이루지 않는다
     [InlineData("이", "기현", null)]                 // 이기 + 현 — '이기적'을 이루지 않는다
-    [InlineData("이", "상한", "negative-full-name")] // 이상한 → '이상하다'
+    [InlineData("이", "상한", "word-name")] // 이상한 → '이상하다' — 2026-12-01 상한이 생성 부정 표에 들어가 낱말 표가 먼저 잡는다
     [InlineData("허", "약한", "negative-full-name")] // 허약한 → '허약하다'
     [InlineData("김", "괵수", "no-hanja")]           // 괵 — 쓸 수 있는 한자가 없는 음절
     [InlineData("김", "서민", "word-name")]          // 실명 21명이지만 생활 낱말(민수/서연의 둘째 카드였다 — 2026-10-28 검증)
