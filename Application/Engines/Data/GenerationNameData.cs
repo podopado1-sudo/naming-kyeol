@@ -187,6 +187,19 @@ public static class GenerationNameData
     /// </summary>
     public const int LateTolerance = 5;
 
+    /// <summary>옛 세대 이름으로 보는 유행 끝 출생연도(<see cref="IsOldGenerationName"/>) — 2026-12-01 이름 품질 결정 K6.</summary>
+    public const int OldGenerationPeakEnd = 1990;
+
+    /// <summary>
+    /// 옛 세대 이름인가 — 표의 모든 항목(동명이인 대비, 성별 무관)의 유행 끝이 <see cref="OldGenerationPeakEnd"/> 이하이고 시대 무관 이름(<see cref="TimelessNames"/>)이 아니다
+    /// (영희 1950~1969·영수·상수·은주 1975~1988 — 동현은 1990~2005 항목이 있어, 동훈은 시대 무관이라 아니다). 거르는 데 쓰지 않는다 — 창의 엔진이 순서 맨 뒤로만 보낸다.
+    /// </summary>
+    public static bool IsOldGenerationName(string name)
+        => !string.IsNullOrEmpty(name)
+           && !TimelessNames.Contains(name)
+           && _entryMap.TryGetValue(name, out var entries)
+           && entries.All(e => e.PeakEnd <= OldGenerationPeakEnd);
+
     /// <summary>
     /// 세대 적합도 분석
     /// </summary>

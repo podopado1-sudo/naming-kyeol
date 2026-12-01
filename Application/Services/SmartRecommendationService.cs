@@ -430,6 +430,9 @@ public class SmartRecommendationService : ISmartRecommendationService
         // 그다음 실명(출생 10명 이상 — RankerEngine.RealNameMinBirths)만(2026-12-01 이름 품질 묶음 K5): 11/30 덤프 Top Pick 654회 중 26회가 실명 0명
         // (호지 浩知 19·호리 豪理 5·가리 婽理 2). 실명 후보가 없으면 지금처럼 최고점. standard 탭 순서(성별 노트 → 실명 우선 → 점수 — RankerEngine.RankOrder)와
         // 같은 차례지만, 탭이 앞 줄에 두는 이중 이름 음역·부모 기반 후보도 여기서는 실명일 때만 앞선다.
+        // ⚠️ 성별 노트가 실명보다 먼저다(의도 — 탭 1위와 같은 이름): 노트 없는 실명이 하나도 없고 노트 없는 실명 아닌 이름이 있으면 그 이름이 Top Pick 이 된다
+        // (반대 성별로 기우는 실명을 핵심 추천으로 내지 않는다). 결정 K5 의 '실명 가운데 최고점'은 노트 없는 이름 안에서의 차례다.
+        // 11/30·12/01 덤프의 Top Pick 654회에서는 이 경우가 0번이었다(StandardRanking1201Tests.TopPick_AllRealNamesNoted_NoteStillWins).
         var standard = categories.FirstOrDefault(c => c.Type == "standard");
         if (standard != null)
         {
