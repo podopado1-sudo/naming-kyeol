@@ -288,8 +288,13 @@ public class RequiredCharEngine : IRequiredCharEngine
         var ch = requiredChar?.Trim() ?? string.Empty;
         if (ch.Length == 0) return null;
         if (ch.Length == 1 && HanjaInput.ReadsAs(hanja, ch[0])) return null;
-        var sounds = string.Join("·", HanjaInput.AcceptedSyllables(hanja));
-        return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {sounds} 가운데 하나를 넣어 주세요.";
+        var accepted = HanjaInput.AcceptedSyllables(hanja);
+        var sounds = string.Join("·", accepted);
+        // 독음이 하나면(民 민) '가운데 하나'가 아니다 — 그 글자를 조사와 함께 적는다(2026-12-01 required.Q4)
+        var fix = accepted.Count == 1
+            ? $"'{accepted[0]}'{KoreanUtils.EulReul(accepted[0])} 넣어 주세요."
+            : $"{sounds} 가운데 하나를 넣어 주세요.";
+        return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {fix}";
     }
 
     /// <summary>

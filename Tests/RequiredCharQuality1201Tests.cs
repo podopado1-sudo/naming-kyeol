@@ -289,4 +289,30 @@ public class RequiredCharQuality1201Tests
         }
         Assert.Equal(48, checkedCalls);
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    // Q4 — 항렬자 독음 400 문장
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public void ReadingProblem_SingleReading_NamesThatSyllable()
+    {
+        Assert.Equal(new[] { "민" }, HanjaInput.AcceptedSyllables(HanjaData.FindByCharacter("民")!));
+        Assert.Equal("'준'은 항렬자 民(민)의 독음이 아니에요. 글자 칸을 비우거나 '민'을 넣어 주세요.",
+            RequiredCharEngine.RequiredReadingProblem("준", "民"));
+        // 받침 없는 독음은 '를'
+        Assert.Equal(new[] { "서" }, HanjaInput.AcceptedSyllables(HanjaData.FindByCharacter("瑞")!));
+        Assert.Equal("'민'은 항렬자 瑞(서)의 독음이 아니에요. 글자 칸을 비우거나 '서'를 넣어 주세요.",
+            RequiredCharEngine.RequiredReadingProblem("민", "瑞"));
+    }
+
+    [Fact]
+    public void ReadingProblem_SeveralReadings_SaysOneOfThem()
+    {
+        var accepted = HanjaInput.AcceptedSyllables(HanjaData.FindByCharacter("烈")!);
+        Assert.True(accepted.Count > 1);
+        var sounds = string.Join("·", accepted);
+        Assert.Equal($"'준'은 항렬자 烈({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {sounds} 가운데 하나를 넣어 주세요.",
+            RequiredCharEngine.RequiredReadingProblem("준", "烈"));
+    }
 }
