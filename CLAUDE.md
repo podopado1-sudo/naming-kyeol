@@ -1365,6 +1365,8 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   ⑤ 추천 카드 2위 이하에는 저장 단추가 없다(상세 → /evaluate 에서 저장). ⑥ /favorites 첫 그림(정적 HTML·하이드레이션)이 저장한 것이 있어도 '아직 저장한 이름이 없어요'를 잠깐 보인다.
   ⑦ Hero WebP 는 기본 캐시(max-age=0 — 매번 재검증). ⑧ Render Build Filter(Api/·Application/·Domain/·Infrastructure/·data/·Program.cs·NameForm.csproj·Dockerfile)는 대시보드
   작업이라 남았다 — 그 전까지 push 맨 위 커밋의 [skip render] 가 그 밑 백엔드 커밋까지 가린다(Vercel 쪽은 아래 인프라 항목대로 고침)
+  ⚠️ Render 는 맨 위 커밋 메시지 **어디에든**(제목뿐 아니라 본문 설명에도) 그 표시 글자가 있으면 건너뛴다 — 2026-12-01 이름 품질 묶음 push 의 맨 위 문서 커밋 본문에
+  '그 표시를 붙이지 않는다'는 설명을 대괄호 글자 그대로 적어 백엔드 45커밋이 배포되지 않았다(Vercel 만 배포). 설명할 때는 대괄호 없이 'skip 표시'라고 쓴다
 - **광고 경계 이동의 남은 것 (2026-11-27)**: 광고 ID 를 켠 운영에서는 홈·/guide·/name·/hanja 인덱스 ↔ 다른 화면 이동이 모두 새 문서라 클라이언트 이동보다 느리다(정적 쪽이라
   체감은 작다고 봄 — 재지 않았다). 운영 확인은 배포 뒤(가짜 값으로): 도구 화면 HTML 에 로더 없음, /guide → '이름 평가' 가 새 문서, 응답 헤더 Referrer-Policy strict-origin,
   광고 요청 url·ref 에 쿼리 없음. 광고 화면의 스크립트가 Navigation API(`navigation.entries()`)로 같은 사이트 이전 기록 주소를 읽는 것은 막지 못한다(브라우저 기능 — 애드센스가
