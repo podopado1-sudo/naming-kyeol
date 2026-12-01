@@ -80,12 +80,12 @@ public class RequiredCharQuality1201Tests
             .OrderBy(w => w, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { "병", "화" }, expected); // 손 기대값 — 통계가 바뀌면 여기서 먼저 드러난다
         foreach (var w in ForbiddenWordData.ForbiddenWords.Where(w => w.Length == 1))
-            Assert.Equal(expected.Contains(w), RequiredCharEngine.IsExemptForbiddenSyllable(w));
+            Assert.Equal(expected.Contains(w), NamingPrinciples.IsExemptForbiddenSyllable(w));
         // 년·개·피·침·독은 면제하지 않는다(실명에 거의 안 쓰인다 — 年 끝 자리는 0개 그대로)
         foreach (var w in new[] { "년", "개", "피", "침", "독", "악" })
-            Assert.False(RequiredCharEngine.IsExemptForbiddenSyllable(w), w);
-        Assert.False(RequiredCharEngine.IsExemptForbiddenSyllable("서")); // 금칙어가 아니면 면제 대상도 아니다
-        Assert.False(RequiredCharEngine.IsExemptForbiddenSyllable("화병"));
+            Assert.False(NamingPrinciples.IsExemptForbiddenSyllable(w), w);
+        Assert.False(NamingPrinciples.IsExemptForbiddenSyllable("서")); // 금칙어가 아니면 면제 대상도 아니다
+        Assert.False(NamingPrinciples.IsExemptForbiddenSyllable("화병"));
     }
 
     [Theory]
@@ -94,36 +94,57 @@ public class RequiredCharQuality1201Tests
     [InlineData("김", "동화", "none", 1, null)]
     [InlineData("김", "병준", "male", 0, null)]
     [InlineData("김", "준병", "male", 1, null)]
-    // 실명이 아닌 조합은 그대로 금칙어 — 면제 1차(음절만)에서 나온 낱말들
+    // 실명이 아닌 조합은 그대로 금칙어 — 면제 1차(음절만 — 결정표 문구)에서 나온 낱말들
     [InlineData("김", "화재", "none", 0, "forbidden")]
     [InlineData("김", "화남", "none", 0, "forbidden")]
     [InlineData("김", "노화", "none", 1, "forbidden")]
     [InlineData("김", "지병", "none", 1, "forbidden")]
     [InlineData("김", "병원", "none", 0, "forbidden")]
+    // 면제 음절이 아닌 한 글자 금칙어는 고른 자리여도 그대로(年 끝 자리 본음 '년' — 끝 '년' 실명은 통계에 없다)
+    [InlineData("김", "연년", "none", 1, "forbidden")]
     // 고르지 않은 자리의 화·병은 실명이어도 금칙어(준화 216명 — '준'을 첫 자리에 고른 요청)
     [InlineData("김", "준화", "male", 0, "forbidden")]
     [InlineData("김", "병화", "male", 0, "forbidden")]
+    [InlineData("김", "화영", "female", -1, "forbidden")] // 고른 자리가 없는 생성 경로(기본 추천·쌍둥이)
     // 성 경계 두 글자 금칙어(화 + 병준 = 화병)는 그대로
     [InlineData("화", "병준", "male", 0, "forbidden")]
-    // 면제 뒤에도 관문의 나머지 단계는 그대로 — 남자 이름 준병(24/0)은 여아 요청에서 빠진다
+    // 면제 뒤에도 관문의 나머지 단계는 그대로 — 남자 이름 준병(24/0)은 여아 요청에서 빠지고, 실명 화자(27명)도 끝 '자'(엔진이 고른 자리)로 빠진다
     [InlineData("김", "준병", "female", 1, "opposite-gender")]
-    public void RequiredRejectReason_HandCases(string lastName, string name, string gender, int fixedIndex, string? expected)
-        => Assert.Equal(expected, RequiredCharEngine.RequiredRejectReason(lastName, name, gender, fixedIndex));
+    [InlineData("김", "화자", "female", 0, "old-generation")]
+    public void SharedGate_FixedSyllableExemption_HandCases(string lastName, string name, string gender, int fixedIndex, string? expected)
+        => Assert.Equal(expected, NamingPrinciples.CompletedNameRejectReason(lastName, name, gender, fixedIndex));
 
     [Fact]
-    public void ContainsForbiddenWordExcept_OnlySkipsOneSingleCharMatchAtThatIndex()
+    public void ForbiddenExemptIndex_OnlyForHwaByeongRealNamesAtTheChosenIndex()
     {
-        Assert.False(RequiredCharEngine.ContainsForbiddenWordExcept("화영", 0));
-        Assert.True(RequiredCharEngine.ContainsForbiddenWordExcept("화영", -1));
-        Assert.True(RequiredCharEngine.ContainsForbiddenWordExcept("화병", 0));  // 두 글자 '화병'과 끝 자리 '병'
-        Assert.True(RequiredCharEngine.ContainsForbiddenWordExcept("병신", 0));  // 두 글자 '병신'
-        Assert.True(RequiredCharEngine.ContainsForbiddenWordExcept("화화", 0));  // 다른 자리의 '화'
-        Assert.True(RequiredCharEngine.ContainsForbiddenWordExcept("화영", 1));  // 자리가 다르면 그대로
-        // 면제 자리는 실명일 때만 정해진다
-        Assert.Equal(0, RequiredCharEngine.ExemptForbiddenIndex("화영", 0));
-        Assert.Equal(-1, RequiredCharEngine.ExemptForbiddenIndex("화재", 0));
-        Assert.Equal(-1, RequiredCharEngine.ExemptForbiddenIndex("화영", 1));
-        Assert.Equal(-1, RequiredCharEngine.ExemptForbiddenIndex("서준", 0));
+        // 면제 자리는 고른 자리의 화·병 + 이름 전체가 실명(원자료 10명 이상)일 때만 정해진다
+        Assert.True(RawReal("화영") && RawReal("병준") && !RawReal("화재") && !RawReal("병원"));
+        Assert.Equal(0, NamingPrinciples.ForbiddenExemptIndex("화영", 0));
+        Assert.Equal(1, NamingPrinciples.ForbiddenExemptIndex("동화", 1));
+        Assert.Equal(-1, NamingPrinciples.ForbiddenExemptIndex("화재", 0));
+        Assert.Equal(-1, NamingPrinciples.ForbiddenExemptIndex("병원", 0));
+        Assert.Equal(-1, NamingPrinciples.ForbiddenExemptIndex("화영", 1));
+        Assert.Equal(-1, NamingPrinciples.ForbiddenExemptIndex("화영", -1));
+        Assert.Equal(-1, NamingPrinciples.ForbiddenExemptIndex("서준", 0));
+        // 공용 검사(gate 의 ContainsForbiddenWord(name, exemptIndex))는 그 자리의 한 글자 매칭 하나만 건너뛴다
+        Assert.False(ForbiddenWordData.ContainsForbiddenWord("화영", 0));
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("화병", 0)); // 두 글자 '화병'과 끝 자리 '병'
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("병신", 0)); // 두 글자 '병신'
+        Assert.True(ForbiddenWordData.ContainsForbiddenWord("화화", 0)); // 다른 자리의 '화'
+    }
+
+    [Theory]
+    // 엔진의 앞 거르기(원형 + 두음 꼴)도 공용 관문과 같은 면제를 쓴다 — 둘이 다르면 엔진 쪽이 먼저 돌아 공용 관문의 면제가 효과가 없다(반박 검토 must 1)
+    [InlineData("화영", 0, false)]
+    [InlineData("동화", 1, false)]
+    [InlineData("화재", 0, true)]
+    [InlineData("병원", 0, true)]
+    [InlineData("준화", 0, true)]
+    [InlineData("연년", 1, true)]
+    public void EngineExcludedName_UsesSameExemption(string name, int fixedIndex, bool excluded)
+    {
+        Assert.Equal(excluded, RequiredCharEngine.IsExcludedName("김", name, fixedIndex));
+        Assert.Equal(excluded, NamingPrinciples.SurnameRejectReason("김", name, fixedIndex: fixedIndex) == "forbidden");
     }
 
     [Theory]
@@ -187,40 +208,6 @@ public class RequiredCharQuality1201Tests
             Assert.All(any, c => Assert.Equal("first", c.Position));
         }
         Assert.Empty(await engine.GenerateCandidatesAsync("김", "년", "any", Birth, "none", "neutral"));
-    }
-
-    /// <summary>
-    /// 면제한 이름이 지나는 '금칙어 뒤 단계'(RejectReasonAfterForbidden)가 공용 관문(CompletedNameRejectReason)과 같은 답인가 — 금칙어·성과 같은 첫 글자에 걸리지 않는 이름 전부에서.
-    /// 공용 관문에 단계가 새로 생기면(성 경계 표·끝 '숙' 등) 여기서 어긋난다 — 그때는 면제를 공용 관문(SurnameRejectReason 이 fixedIndex 를 받게)으로 옮기고
-    /// RequiredCharEngine.RejectReasonAfterForbidden 을 지운다(엔진 주석 '고른 음절의 한 글자 금칙어 면제').
-    /// </summary>
-    [Fact]
-    public void RejectReasonAfterForbidden_MatchesSharedGate()
-    {
-        // 이름 = 첫 자리 300건 이상 음절 × 끝 자리 300건 이상 음절(원자료 — 168 × 210)
-        var firsts = Raw.Value.First.Where(kv => kv.Value >= 300 && kv.Key.Length == 1 && kv.Key[0] >= 0xAC00 && kv.Key[0] <= 0xD7A3).Select(kv => kv.Key).ToList();
-        var lasts = Raw.Value.Last.Where(kv => kv.Value >= 300 && kv.Key.Length == 1 && kv.Key[0] >= 0xAC00 && kv.Key[0] <= 0xD7A3).Select(kv => kv.Key).ToList();
-        Assert.True(firsts.Count > 100 && lasts.Count > 100);
-        int compared = 0;
-        var mismatches = new List<string>();
-        foreach (var ln in new[] { "김", "이", "노", "하", "피", "남궁" })
-        foreach (var a in firsts)
-        foreach (var b in lasts)
-        {
-            var name = a + b;
-            if (NamingPrinciples.StartsWithChildSurname(ln, name) || ForbiddenWordData.ContainsForbiddenWord(name)
-                || ForbiddenWordData.ForbiddenAcrossSurname(ln, name)) continue;
-            foreach (var g in Genders)
-            foreach (var fi in new[] { 0, 1 })
-            {
-                compared++;
-                var shared = NamingPrinciples.CompletedNameRejectReason(ln, name, g, fi);
-                var mine = RequiredCharEngine.RejectReasonAfterForbidden(ln, name, g, fi);
-                if (shared != mine && mismatches.Count < 20) mismatches.Add($"{ln}{name}·{g}·{fi}: 공용 {shared ?? "통과"} / 엔진 {mine ?? "통과"}");
-            }
-        }
-        Assert.True(compared > 500_000, $"대조 {compared}");
-        Assert.True(mismatches.Count == 0, string.Join("\n", mismatches));
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -302,7 +289,7 @@ public class RequiredCharQuality1201Tests
             .Where(h => h.Character.Length == 1)
             .Select(h => (h, forms: RequiredCharEngine.ReadingFormsOf(h)))
             .Where(x => x.forms.Lead != x.forms.Base && x.forms.Base.Length == 1
-                && ForbiddenWordData.ForbiddenWords.Contains(x.forms.Base) && !RequiredCharEngine.IsExemptForbiddenSyllable(x.forms.Base))
+                && ForbiddenWordData.ForbiddenWords.Contains(x.forms.Base) && !NamingPrinciples.IsExemptForbiddenSyllable(x.forms.Base))
             .Select(x => $"{x.h.Character}:{x.forms.Base}:{x.forms.Lead}")
             .OrderBy(s => s, StringComparer.Ordinal).ToList();
         var ts = File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "app", "required-char", "empty-reason.ts"));

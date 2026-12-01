@@ -599,14 +599,15 @@ public static class NamingPrinciples
     /// 성 글자 안에만 있는 금칙어(피·화·독)는 성 탓이라 세지 않는다(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>).
     /// </summary>
     /// <param name="allowSurnameStart">성과 같은 첫 글자를 허용 — 사용자가 그 글자를 첫 자리에 두라고 직접 고른 경우(필수 글자 '첫 글자' 모드)뿐</param>
-    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절이 만든 성 경계(이 + 별을 고른 '이별수')와 그 음절 하나가 한 글자 금칙어인 것(화·병)은
-    /// 보지 않는다(그 글자를 넣으라는 것이 요청이다). 성명 전체 표는 그래도 막는다(이 + '호'를 골라도 이호선 하나만 빠진다). 없으면 -1</param>
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절이 만든 성 경계(이 + 별을 고른 '이별수')는 보지 않는다(그 글자를 넣으라는 것이 요청이다).
+    /// 그 음절 하나가 한 글자 금칙어인 것은 화·병이 든 실명일 때만 보지 않는다(<see cref="ForbiddenExemptIndex"/> — 화영·병준 통과, 화재·병원·年 끝 자리 '년'은 그대로 막음).
+    /// 성명 전체 표는 그래도 막는다(이 + '호'를 골라도 이호선 하나만 빠진다). 없으면 -1</param>
     /// <param name="gender">요청 성별(male·female) — 성별 한정 성명(여아의 남성미)에만 쓴다. 모르면 null(성별 한정 항목은 막지 않는다)</param>
     public static string? SurnameRejectReason(string? lastName, string name, bool allowSurnameStart = false, int fixedIndex = -1, string? gender = null)
     {
         if (string.IsNullOrEmpty(name)) return "empty";
         if (!allowSurnameStart && StartsWithChildSurname(lastName, name)) return "child-surname";
-        if (ForbiddenWordData.ContainsForbiddenWord(name, fixedIndex) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
+        if (ForbiddenWordData.ContainsForbiddenWord(name, ForbiddenExemptIndex(name, fixedIndex)) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
         return SurnameWordRejectReason(lastName, name, fixedIndex, gender);
     }
 
@@ -701,6 +702,42 @@ public static class NamingPrinciples
             hit = i != fixedIndex && ForbiddenWordData.OneSyllableCollisionWords.Contains(name[i]);
         return hit && NameGenderData.NameCounts(name, OneSyllableCommonWordRealNameMin) == null;
     }
+
+    // 고른 음절의 한 글자 금칙어 면제 (2026-12-01 이름 품질 묶음 required.Q1 — 규칙은 여기 한 곳, 필수 글자 엔진의 앞 거르기 IsExcludedName 도 이 함수를 쓴다)
+    //
+    // 공용 금칙어 표(ForbiddenWordData.ForbiddenWords)는 한 글자 '화'·'병'을 이름 어디에 있든 막는다(부분 일치). 그래서 필수 글자 화·병과 항렬자 炳(독음 병)은
+    // 모든 위치·성별에서 0개였다(덤프 8b8449c — 각 18/18 호출). 두 음절은 실제 이름에 흔하다(출생신고 2008~2019: 화 든 이름 113개 9,953명 — 동화 613·연화 422·화영 359,
+    // 병 61개 6,928명 — 병준 1,073·병찬 578). 사용자가 그 글자를 넣으라고 고른 것이 요청이라(두음·'자'·어색함을 그 자리에서 보지 않는 것과 같은 원칙) 그 자리의
+    // 한 글자 매칭을 건너뛴다. 두 글자 이상 금칙어(화병·병신·병든)·다른 자리의 한 글자 금칙어·성 경계 금칙어는 그대로 본다. 공용 표는 고치지 않는다(상호 키워드 거절·미학이 함께 쓴다).
+    // 결정표 문구('고른 자리 한 글자 매칭만 건너뛴다')보다 좁힌 두 조건 — 둘 다 출생 통계로 정한다(사용자 확인 대기 — 결정 기록에 올림):
+    //   ① 음절 — 한 글자 금칙어 가운데 첫·끝 어느 자리든 출생신고 300건 이상 쓰인 음절(NameLikeSyllableMinBirths — 어색한 짝 음절 판정과 같은 문턱). 지금 통계로는
+    //      화(첫 3,017·끝 7,563)·병(첫 7,159·끝 125) 둘뿐이다. 년(첫 12·끝 79)·개(17·56)·피(26·21)·침(0·11)·독(13·2)은 면제하지 않는다 — 年·撚·碾·秊 끝 자리(본음 '년')는
+    //      지금처럼 0개다(화면이 까닭을 알린다 — frontend/src/app/required-char/empty-reason.ts).
+    //   ② 이름 — 이름 전체가 실명(출생신고 10명 이상 — OneSyllableCommonWordRealNameMin, 한 글자 생활어를 받아 주는 문턱과 같다)일 때만. 음절만으로 풀면(2026-12-01 1차 덤프)
+    //      화 실명 아닌 68개·병 88개가 나왔고 대부분 낱말이었다 — 화재·화남·화기·화학·노화·담화·한화, 지병·유병·병원·병사·병영·해병·사병(끝 자리 병의 실명은 준병 하나뿐이라
+    //      결과가 거의 다 낱말). 그래서 병·炳 끝 자리 + 여아는 0개다(준병 24명은 모두 남자).
+
+    /// <summary>
+    /// 고른 자리에 두면 한 글자 금칙어 검사를 건너뛸 수 있는 음절인가 — 공용 금칙어 표의 한 글자 낱말이면서 첫·끝 어느 자리든 출생신고 300건 이상 쓰인 음절(화·병).
+    /// 출생 통계 파일이 없으면 면제하지 않는다(옛 규칙).
+    /// </summary>
+    public static bool IsExemptForbiddenSyllable(string? syllable)
+    {
+        if (syllable is not { Length: 1 } || !ForbiddenWordData.ForbiddenWords.Contains(syllable)) return false;
+        return NameGenderData.FemaleRatioForFirstSyllable(syllable, NameLikeSyllableMinBirths) != null
+               || NameGenderData.FemaleRatioForLastSyllable(syllable, NameLikeSyllableMinBirths) != null;
+    }
+
+    /// <summary>
+    /// 이름 안 금칙어 검사(<see cref="ForbiddenWordData.ContainsForbiddenWord(string,int)"/>)에서 한 글자 매칭을 건너뛸 자리 — 고른 자리(<paramref name="fixedIndex"/>)의 음절이
+    /// 면제 음절(<see cref="IsExemptForbiddenSyllable"/> — 화·병)이고 이름 전체가 실명(출생 10명 이상)이면 그 자리, 아니면 -1(공용 검사 그대로).
+    /// </summary>
+    public static int ForbiddenExemptIndex(string name, int fixedIndex)
+        => !string.IsNullOrEmpty(name) && fixedIndex >= 0 && fixedIndex < name.Length
+           && IsExemptForbiddenSyllable(name[fixedIndex].ToString())
+           && NameGenderData.NameCounts(name, OneSyllableCommonWordRealNameMin) != null
+            ? fixedIndex
+            : -1;
 
     /// <summary>이름 자리 음절로 '흔히 쓰인다'고 보는 출생신고 수 — 그 자리(첫·끝)에 이 수 이상 쓰인 음절(첫 168개·끝 210개, 2008~2019 합산).</summary>
     public const long NameLikeSyllableMinBirths = 300;
