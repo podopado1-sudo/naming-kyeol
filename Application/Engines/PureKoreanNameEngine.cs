@@ -6,17 +6,21 @@ namespace NameForm.Application.Engines;
 /// <summary>
 /// 순우리말 이름 추천 엔진
 /// 한자 없이 순우리말만으로 이름을 생성한다.
-/// 내장 사전(60개 이상)에서 성별/톤 필터링 후, 성씨와의 발음 조화를 평가한다.
+/// 내장 사전(이름 하나에 한 줄)에서 성별/톤 필터링 후, 성씨와의 발음 조화를 평가한다.
 /// </summary>
 public class PureKoreanNameEngine : IPureKoreanNameEngine
 {
     // 금칙어 및 부정적 발음 패턴 — 공통 데이터 클래스 사용
     // ForbiddenWordData.ForbiddenWords (100개+) + ForbiddenWordData.ContainsForbiddenWord()
 
-    /// <summary>순우리말 이름 내장 사전</summary>
+    /// <summary>순우리말 이름 내장 사전 — 이름 하나에 한 줄(같은 이름 두 줄 금지 — PureKoreanDictionaryQualityTests)</summary>
     private static readonly List<PureKoreanEntry> NameDictionary = BuildDictionary();
 
     private static readonly HashSet<string> DictionaryNameSet = new(NameDictionary.Select(e => e.Name), StringComparer.Ordinal);
+
+    /// <summary>사전 항목 (이름, 뜻, 어원, 성별, 톤) — 사전 품질 테스트(중복·genderFit ↔ 출생 통계)와 감사용.</summary>
+    public static IReadOnlyList<(string Name, string Meaning, string Origin, string GenderFit, string ToneFit)> DictionaryEntries { get; } =
+        NameDictionary.Select(e => (e.Name, e.Meaning, e.Origin, e.GenderFit, e.ToneFit)).ToList();
 
     /// <summary>이 사전에 실린 이름인지 — /name 정적 데이터의 순우리말 플래그(pk) 출발점(`dotnet run -- dump-name-flags`).
     /// 사전 그대로라 소망·미래·다정처럼 한자어로도 쓰이는 낱말, 예린·하린처럼 한자 이름으로도 흔한 항목이 섞여 있다
@@ -66,8 +70,8 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             .Where(e => NamingPrinciples.SurnameRejectReason(lastName, e.Name) == null)
             .ToList();
 
-        // 4. 성씨와의 발음 조화 점수 계산 및 정렬
-        //    이름 기준 중복 제거 (사전 자체에 동일 이름 중복이 있어도 결과에는 1개만)
+        // 4. 성씨와의 발음 조화 점수 계산 및 정렬 — 사전은 이름 하나에 한 줄이라 이름으로 묶지 않는다.
+        //    옛 사전은 18개 이름이 두 줄(늘봄 male·neutral)이었고 성별 거르기가 묶기보다 먼저 돌아 neutral 줄이 반대 성별 요청에도 남았다(남아 3위 아름).
         var candidates = filtered.Select(e => new PureKoreanCandidate
         {
             Name = e.Name,
@@ -77,8 +81,6 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             ToneFit = e.ToneFit,
             PronunciationScore = EvaluatePronunciation(lastName, e.Name)
         })
-        .GroupBy(c => c.Name)
-        .Select(g => g.OrderByDescending(c => c.PronunciationScore).First())
         .OrderByDescending(c => c.PronunciationScore)
         .Take(count)
         .ToList();
@@ -156,8 +158,20 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
     }
 
     /// <summary>
-    /// 순우리말 이름 사전 빌드 (210개+)
-    /// 남녀공용 70개+ / 남성 70개+ / 여성 70개+
+    /// 순우리말 이름 사전 빌드 — 이름 295개, 이름 하나에 한 줄.
+    /// 아래 구역 머리(남녀공용·남성·여성과 개수)는 처음 넣을 때의 갈래다. 성별은 줄마다 genderFit 이 정한다.
+    /// 2026-12-01 이름 품질 묶음(생성 결과 덤프 심사 — 결정표 pure 갈래):
+    /// <list type="bullet">
+    /// <item>지운 것 12 — 낱말·조각·놀림: 거름(퇴비)·널리·우뚝(부사, 두 줄)·너른·고른(관형형)·드높(어간)·나들(나들이를 자른 꼴)·나들이·너른들(구)·솜비('좀비' 소리)·
+    /// 라온이·다솜이('-이' 애칭형)</item>
+    /// <item>같은 이름 두 줄 18개를 한 줄로(늘봄·우람·산들·이룸·새벽·여울·아름·다래·가을·새봄·햇살·구름·도담·봄결·다솔·굳찬·새벽솔·봄솔) — 뜻은 첫 줄
+    /// (봄결·새벽솔은 둘째 줄 — 첫 줄이 낱말 풀이뿐)</item>
+    /// <item>genderFit = 출생 통계(data/name-gender-stats.json, 2008~2019 — 20명 이상)와 맞춘다: 여성 비 0.8 이상 female · 0.2 이하 male · 그 사이 neutral
+    /// 구간으로 고친 것 — 합친 18개와 이삭 male(남 823·여 27), 이슬·나래·보람·다솜·새롬·아라·슬기·나봄·솔잎·새나·벼리·샛별·나라·빛나·도란·열매·미래 female,
+    /// 한결·미르·한울·바론·마루 male, 우리 neutral(여 71%). 통계가 있는 항목이 male 인데 여성 비 0.7 이상, female 인데 0.3 이하, neutral 인데 0.8 이상·0.2 이하면
+    /// 테스트가 실패한다(PureKoreanDictionaryQualityTests)</item>
+    /// <item>다움 풀이 — '다음'이 아니라 '-답다'의 명사형</item>
+    /// </list>
     /// </summary>
     private static List<PureKoreanEntry> BuildDictionary()
     {
@@ -167,21 +181,21 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             // 남녀공용 (Neutral) — 70개
             // ==========================================
             // --- 기존 22개 ---
-            new("한결", "한결같이 변치 않는", "한결같다 — 처음과 끝이 같다는 순우리말", "neutral", "strong"),
+            new("한결", "한결같이 변치 않는", "한결같다 — 처음과 끝이 같다는 순우리말", "male", "strong"),
             new("가온", "가운데, 세상의 중심", "가온 — 가운데를 뜻하는 순우리말", "neutral", "soft"),
-            new("나래", "날개처럼 자유롭게 펼치다", "나래 — 날개의 순우리말", "neutral", "soft"),
+            new("나래", "날개처럼 자유롭게 펼치다", "나래 — 날개의 순우리말", "female", "soft"),
             new("하늘", "하늘처럼 높고 넓은", "하늘 — 천공을 뜻하는 고유어", "neutral", "neutral"),
-            new("보람", "삶의 보람을 느끼다", "보람 — 가치와 성취감의 순우리말", "neutral", "neutral"),
-            new("이슬", "아침 이슬처럼 맑고 깨끗한", "이슬 — 새벽에 맺히는 물방울", "neutral", "soft"),
-            new("다솜", "사랑, 다정한 마음", "다솜 — 사랑을 뜻하는 옛 순우리말", "neutral", "soft"),
-            new("미르", "용처럼 위엄 있는", "미르 — 용(龍)을 뜻하는 순우리말", "neutral", "strong"),
-            new("새롬", "늘 새로운 시작", "새롬 — 새롭다에서 파생된 순우리말", "neutral", "soft"),
+            new("보람", "삶의 보람을 느끼다", "보람 — 가치와 성취감의 순우리말", "female", "neutral"),
+            new("이슬", "아침 이슬처럼 맑고 깨끗한", "이슬 — 새벽에 맺히는 물방울", "female", "soft"),
+            new("다솜", "사랑, 다정한 마음", "다솜 — 사랑을 뜻하는 옛 순우리말", "female", "soft"),
+            new("미르", "용처럼 위엄 있는", "미르 — 용(龍)을 뜻하는 순우리말", "male", "strong"),
+            new("새롬", "늘 새로운 시작", "새롬 — 새롭다에서 파생된 순우리말", "female", "soft"),
             new("가람", "강처럼 유유히 흐르는", "가람 — 강(江)을 뜻하는 순우리말", "neutral", "neutral"),
-            new("아라", "바다처럼 넓은 마음", "아라 — 바다를 뜻하는 순우리말", "neutral", "soft"),
+            new("아라", "바다처럼 넓은 마음", "아라 — 바다를 뜻하는 순우리말", "female", "soft"),
             new("누리", "온 세상을 품다", "누리 — 세상을 뜻하는 순우리말", "neutral", "soft"),
             new("나루", "사람들이 건너는 곳", "나루 — 나루터(渡), 건널목의 순우리말", "neutral", "neutral"),
             new("바람", "바람처럼 자유로운", "바람 — 공기의 흐름을 뜻하는 고유어", "neutral", "neutral"),
-            new("한울", "큰 울타리, 넓은 세상", "한울 — 큰 울타리를 뜻하는 순우리말", "neutral", "strong"),
+            new("한울", "큰 울타리, 넓은 세상", "한울 — 큰 울타리를 뜻하는 순우리말", "male", "strong"),
             new("솔", "소나무처럼 곧고 푸른", "솔 — 소나무의 순우리말", "neutral", "strong"),
             new("빛", "빛처럼 밝고 환한", "빛 — 광명을 뜻하는 고유어", "neutral", "strong"),
             new("봄", "봄처럼 따뜻하고 생명력 있는", "봄 — 계절 봄, 새 생명의 순우리말", "neutral", "soft"),
@@ -191,11 +205,11 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("결", "결이 고운, 품격 있는", "결 — 결, 무늬, 바탕을 뜻하는 순우리말", "neutral", "soft"),
             // --- 추가 48개 ---
             new("라온", "즐거움, 기쁨", "라온 — 즐거운을 뜻하는 옛 순우리말", "neutral", "soft"),
-            new("바론", "바르고 올곧은", "바르다 — 곧고 정직하다의 어근", "neutral", "strong"),
+            new("바론", "바르고 올곧은", "바르다 — 곧고 정직하다의 어근", "male", "strong"),
             new("다함", "다 함께 어우러지는", "다+함께 — 모두 함께라는 뜻", "neutral", "neutral"),
             new("해오름", "해가 뜨는 밝은 시작", "해+오르다 — 태양이 떠오르다", "neutral", "strong"),
-            new("다움", "다음 세대를 이끄는", "다음 — 미래를 뜻하는 순우리말 어근", "neutral", "neutral"),
-            new("마루", "산꼭대기, 가장 높은 곳", "마루 — 꼭대기를 뜻하는 순우리말", "neutral", "strong"),
+            new("다움", "자기다움을 지키며 자라는", "-답다의 명사형 다움 — 그 사람다운 됨됨이", "neutral", "neutral"),
+            new("마루", "산꼭대기, 가장 높은 곳", "마루 — 꼭대기를 뜻하는 순우리말", "male", "strong"),
             new("시나", "기쁨을 주는", "시나 — 기쁨을 뜻하는 옛말", "neutral", "soft"),
             new("노을", "저녁 하늘의 고운 빛", "노을 — 석양의 붉은 빛", "neutral", "soft"),
             new("한", "크고 넓은", "한 — 크다를 뜻하는 순우리말 접두어", "neutral", "strong"),
@@ -211,15 +225,15 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("꿈", "꿈을 이루는", "꿈 — 소망, 이상의 순우리말", "neutral", "soft"),
             new("힘", "힘차고 든든한", "힘 — 기운, 역량의 순우리말", "neutral", "strong"),
             new("뜻", "뜻깊고 의미 있는", "뜻 — 의지, 뜻의 순우리말", "neutral", "strong"),
-            new("슬기", "지혜롭고 슬기로운", "슬기 — 지혜를 뜻하는 순우리말", "neutral", "neutral"),
-            new("나봄", "봄처럼 태어난", "나다+봄 — 봄에 태어난 아이", "neutral", "soft"),
+            new("슬기", "지혜롭고 슬기로운", "슬기 — 지혜를 뜻하는 순우리말", "female", "neutral"),
+            new("나봄", "봄처럼 태어난", "나다+봄 — 봄에 태어난 아이", "female", "soft"),
             new("한샘", "큰 샘물처럼 풍요로운", "한(크다)+샘(샘물) 합성어", "neutral", "neutral"),
             new("맑", "맑고 깨끗한", "맑다 — 투명하고 깨끗하다의 어근", "neutral", "soft"),
             new("밝", "밝고 환한", "밝다 — 빛이 환하다의 어근", "neutral", "strong"),
             new("고을", "평화로운 마을처럼", "고을 — 마을, 고장의 순우리말", "neutral", "neutral"),
             new("비온", "비 온 뒤 맑은 하늘처럼", "비+오다 — 시련 뒤의 맑음", "neutral", "neutral"),
             new("늘", "언제나 변함없는", "늘 — 항상, 언제나의 순우리말", "neutral", "soft"),
-            new("솔잎", "솔잎처럼 향기로운", "솔(소나무)+잎 — 소나무 잎", "neutral", "neutral"),
+            new("솔잎", "솔잎처럼 향기로운", "솔(소나무)+잎 — 소나무 잎", "female", "neutral"),
             new("다온", "좋은 일이 다 온다", "다+오다 — 좋은 것이 찾아온다", "neutral", "soft"),
             new("잎", "싱싱한 잎처럼 생기 있는", "잎 — 나뭇잎의 순우리말", "neutral", "soft"),
             new("소망", "소망을 품은", "소망 — 바람, 희망의 순우리말", "neutral", "soft"),
@@ -228,12 +242,11 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("우듬지", "나무 꼭대기 가지처럼", "우듬지 — 나무 가장 높은 가지", "neutral", "strong"),
             new("둥지", "따뜻한 둥지 같은 사람", "둥지 — 새의 보금자리", "neutral", "soft"),
             new("물", "물처럼 유연하고 맑은", "물 — 물(水)의 순우리말", "neutral", "soft"),
-            new("나들", "세상을 나들이하는", "나들이 — 밖으로 나가 구경하다", "neutral", "soft"),
             new("옹이", "나무의 옹이처럼 단단한", "옹이 — 나무 줄기의 마디", "neutral", "strong"),
             new("비", "비처럼 촉촉한 생명력", "비 — 비(雨)의 순우리말", "neutral", "soft"),
             new("산", "산처럼 듬직하고 든든한", "산 — 산(山)의 순우리말", "neutral", "strong"),
             new("한가람", "큰 강처럼 유유한", "한(크다)+가람(강) 합성어", "neutral", "neutral"),
-            new("새나", "새롭게 태어난", "새+나다 — 새롭게 탄생하다", "neutral", "soft"),
+            new("새나", "새롭게 태어난", "새+나다 — 새롭게 탄생하다", "female", "soft"),
             new("자람", "무럭무럭 자라는", "자라다의 명사형 — 성장", "neutral", "neutral"),
             new("다솜해", "사랑이 가득한", "다솜(사랑)+해(하다) 합성어", "neutral", "soft"),
             new("다올", "다 이루어지다", "다+오르다 — 모든 것을 이룬다", "neutral", "neutral"),
@@ -247,28 +260,24 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("거울", "세상을 비추는 거울 같은", "거울 — 비추는 물건의 순우리말", "male", "neutral"),
             new("이든", "이로운 사람이 되다", "이롭다 — 이로운, 유익한의 순우리말 어근", "male", "soft"),
             new("건", "건강하고 든든한", "건강하다의 어근, 튼튼함", "male", "strong"),
-            new("늘봄", "늘 봄처럼 따뜻한", "늘+봄 — 항상 봄 같은 사람", "male", "soft"),
+            new("늘봄", "늘 봄처럼 따뜻한", "늘+봄 — 항상 봄 같은 사람", "female", "soft"),
             new("으뜸", "가장 뛰어난 최고", "으뜸 — 첫째, 최고를 뜻하는 순우리말", "male", "strong"),
             new("찬", "빛나고 찬란한", "찬 — 찬란하다의 어근", "male", "strong"),
             new("바로", "곧고 바른 사람", "바로 — 곧다, 정직하다의 순우리말", "male", "strong"),
             new("우람", "우람하고 당당한", "우람하다 — 크고 당당한 모습", "male", "strong"),
             new("든든", "든든하고 믿음직한", "든든하다 — 안정감이 있다", "male", "strong"),
             new("해찬", "해처럼 찬란하게 빛나는", "해(태양)+찬(찬란하다) 합성어", "male", "strong"),
-            new("산들", "산들바람처럼 부드럽고 시원한", "산들 — 가볍고 시원한 바람의 모양", "male", "soft"),
+            new("산들", "산들바람처럼 부드럽고 시원한", "산들 — 가볍고 시원한 바람의 모양", "neutral", "soft"),
             new("푸름", "늘 푸르고 싱싱한", "푸르다의 명사형, 젊음과 생기", "male", "soft"),
             new("힘찬", "힘차고 활력 넘치는", "힘+차다 — 에너지가 가득한", "male", "strong"),
             new("다짐", "굳은 다짐으로 나아가는", "다짐 — 굳게 마음먹음", "male", "strong"),
             // --- 추가 57개 ---
-            new("벼리", "일을 벼려 다스리는", "벼리다 — 다스리다, 관장하다의 순우리말", "male", "strong"),
-            new("거름", "세상의 밑거름이 되는", "거름 — 밑거름, 기초가 되는 것", "male", "neutral"),
+            new("벼리", "일을 벼려 다스리는", "벼리다 — 다스리다, 관장하다의 순우리말", "female", "strong"),
             new("한벗", "큰 벗, 든든한 친구", "한(크다)+벗(친구) 합성어", "male", "strong"),
             new("늘해랑", "항상 해와 함께하는", "늘+해+랑(함께) 합성어", "male", "soft"),
             new("푸른", "푸르고 싱그러운", "푸르다 — 녹색빛, 젊음의 순우리말", "male", "soft"),
             new("굳건", "굳세고 건강한", "굳세다+건강하다 합성어", "male", "strong"),
-            new("샛별", "새벽별처럼 빛나는", "샛별 — 금성, 새벽에 빛나는 별", "male", "strong"),
-            new("드높", "높이 드높은", "드높다 — 매우 높다의 순우리말", "male", "strong"),
-            new("널리", "널리 이름을 떨치는", "널리 — 넓게, 두루의 순우리말", "male", "neutral"),
-            new("우뚝", "우뚝 서서 빛나는", "우뚝 — 높이 솟은 모양", "male", "strong"),
+            new("샛별", "새벽별처럼 빛나는", "샛별 — 금성, 새벽에 빛나는 별", "female", "strong"),
             new("다부", "다부지고 단단한", "다부지다 — 단단하고 야무지다", "male", "strong"),
             new("듬직", "듬직하고 믿음직한", "듬직하다 — 모양이 크고 믿음직하다", "male", "strong"),
             new("한솔", "큰 소나무처럼 곧은", "한(크다)+솔(소나무) 합성어", "male", "strong"),
@@ -281,12 +290,11 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("굳세", "굳세고 꿋꿋한", "굳세다 — 의지가 강하다", "male", "strong"),
             new("볼", "풍요로운 두둑 같은", "볼 — 두둑, 풍요의 옛말", "male", "neutral"),
             new("곧음", "곧고 바른 사람", "곧다의 명사형 — 정직함", "male", "strong"),
-            new("우리", "우리 모두를 이끄는", "우리 — 함께라는 뜻의 순우리말", "male", "neutral"),
-            new("나라", "나라를 빛내는", "나라 — 국가를 뜻하는 순우리말", "male", "strong"),
-            new("이룸", "뜻을 이루는 사람", "이루다의 명사형 — 성취", "male", "strong"),
+            new("우리", "우리 모두를 이끄는", "우리 — 함께라는 뜻의 순우리말", "neutral", "neutral"),
+            new("나라", "나라를 빛내는", "나라 — 국가를 뜻하는 순우리말", "female", "strong"),
+            new("이룸", "뜻을 이루는 사람", "이루다의 명사형 — 성취", "neutral", "strong"),
             new("큰솔", "큰 소나무처럼 우뚝한", "큰+솔(소나무) 합성어", "male", "strong"),
             new("밝음", "밝고 환한 존재", "밝다의 명사형 — 밝음, 광명", "male", "neutral"),
-            new("고른", "고르고 균형 잡힌", "고르다 — 균등하다의 순우리말", "male", "neutral"),
             new("새힘", "새로운 힘을 가진", "새+힘 — 새로운 역량", "male", "strong"),
             new("해돋이", "해돋이처럼 빛나는 시작", "해돋이 — 일출의 순우리말", "male", "strong"),
             new("다움찬", "다운 사람답게 찬란한", "다움+찬 — 다운 + 찬란한", "male", "strong"),
@@ -296,15 +304,15 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("나설", "세상에 나서는", "나서다 — 앞으로 나아가다", "male", "strong"),
             new("거침", "거침없이 나아가는", "거침없다 — 막힘이 없다의 어근", "male", "strong"),
             new("다솜길", "사랑의 길을 걷는", "다솜(사랑)+길(길) 합성어", "male", "soft"),
-            new("미래", "미래를 향해 나아가는", "미래 — 앞날을 뜻하는 순우리말 어근", "male", "neutral"),
+            new("미래", "미래를 향해 나아가는", "미래 — 앞날을 뜻하는 순우리말 어근", "female", "neutral"),
             new("부릅", "눈을 부릅뜨고 나아가는", "부릅뜨다 — 의지를 불태우다의 어근", "male", "strong"),
             new("한마루", "가장 높은 꼭대기", "한(크다)+마루(꼭대기) 합성어", "male", "strong"),
             new("깊은", "깊은 뜻을 품은", "깊다 — 깊고 심오하다의 순우리말", "male", "neutral"),
             new("넓은", "넓은 마음을 가진", "넓다 — 폭이 넓다의 순우리말", "male", "neutral"),
-            new("빛나", "빛나는 존재", "빛+나다 — 빛이 나다", "male", "strong"),
+            new("빛나", "빛나는 존재", "빛+나다 — 빛이 나다", "female", "strong"),
             new("씩씩", "씩씩하고 용감한", "씩씩하다 — 기운이 세고 당차다", "male", "strong"),
             new("온결", "온전하고 결이 고운", "온(온전하다)+결(결) 합성어", "male", "soft"),
-            new("새벽", "새벽처럼 새로운 시작", "새벽 — 하루의 시작", "male", "neutral"),
+            new("새벽", "새벽처럼 새로운 시작", "새벽 — 하루의 시작", "neutral", "neutral"),
             new("울림", "깊은 울림을 주는", "울리다의 명사형 — 감동, 여운", "male", "neutral"),
 
             // ==========================================
@@ -328,7 +336,6 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("하린", "하늘이 내린 보석", "하(하늘)+린(내린) 합성어", "female", "soft"),
             new("봄이", "봄처럼 따뜻한 아이", "봄+이 — 봄의 아이", "female", "soft"),
             new("꽃", "꽃처럼 아름다운", "꽃 — 식물의 꽃, 아름다움의 상징", "female", "soft"),
-            new("다솜이", "사랑스러운 아이", "다솜(사랑)+이 — 사랑의 아이", "female", "soft"),
             new("물결", "물결처럼 부드럽고 유연한", "물결 — 잔잔히 일렁이는 물의 파동", "female", "soft"),
             new("하얀", "하얗고 깨끗한 마음", "하얗다 — 순백, 깨끗함", "female", "soft"),
             new("이랑", "밭이랑처럼 성실하게 일구는", "이랑 — 밭고랑, 논의 두둑", "female", "neutral"),
@@ -346,7 +353,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("새봄", "새봄처럼 싱그러운", "새+봄 — 새로운 봄", "female", "soft"),
             new("햇살", "햇살처럼 따뜻하고 밝은", "햇살 — 해의 빛줄기", "female", "soft"),
             new("하늘빛", "하늘빛처럼 맑고 푸른", "하늘+빛 — 하늘의 색깔", "female", "soft"),
-            new("이삭", "이삭처럼 풍요로운", "이삭 — 곡식의 알맹이 부분", "female", "neutral"),
+            new("이삭", "이삭처럼 풍요로운", "이삭 — 곡식의 알맹이 부분", "male", "neutral"),
             new("마리", "고운 마리처럼 아름다운", "마리 — 머리카락의 옛 순우리말", "female", "soft"),
             new("노리", "노래하듯 즐거운", "노리 — 놀이, 노래의 옛말", "female", "soft"),
             new("아리", "아름답고 고운", "아리 — 아름답다의 옛 순우리말 어근", "female", "soft"),
@@ -355,14 +362,13 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("예린", "예쁘고 고운", "예쁘다+고운 — 아름답고 섬세한", "female", "soft"),
             new("꽃잎", "꽃잎처럼 부드럽고 고운", "꽃+잎 — 꽃의 잎사귀", "female", "soft"),
             new("햇빛", "햇빛처럼 밝고 환한", "햇+빛 — 태양의 빛", "female", "strong"),
-            new("구름", "구름처럼 자유롭고 부드러운", "구름 — 하늘의 구름", "female", "soft"),
+            new("구름", "구름처럼 자유롭고 부드러운", "구름 — 하늘의 구름", "neutral", "soft"),
             new("무지개", "무지개처럼 다채로운", "무지개 — 일곱 색의 빛", "female", "soft"),
             new("이슬비", "이슬비처럼 촉촉한", "이슬+비 — 가랑비", "female", "soft"),
             new("꽃비", "꽃비처럼 아름다운", "꽃+비 — 꽃잎이 흩날리는 비", "female", "soft"),
             new("솔향", "소나무 향기처럼 그윽한", "솔(소나무)+향(향기) 합성어", "female", "neutral"),
             new("잔디", "잔디처럼 푸르고 생기 있는", "잔디 — 풀밭의 순우리말", "female", "soft"),
-            new("도담", "건강하고 도담도담 자라는", "도담도담 — 건강하게 자라는 모양", "female", "soft"),
-            new("나들이", "즐겁게 나들이하는", "나들이 — 밖으로 나가 놀다", "female", "soft"),
+            new("도담", "건강하고 도담도담 자라는", "도담도담 — 건강하게 자라는 모양", "neutral", "soft"),
             new("보늬", "밤의 속살처럼 귀한", "보늬 — 밤 속의 얇은 껍질", "female", "soft"),
             new("가야", "넓은 들로 가는", "가다+야(들) — 넓은 세상으로", "female", "soft"),
             new("다흰", "다 하얗고 순수한", "다+흰(하얗다) 합성어", "female", "soft"),
@@ -402,10 +408,10 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("한겨레", "큰 겨레", "한(크다)+겨레(민족) 합성어", "neutral", "strong"),
             new("다람", "다정하고 부드러운", "다람 — 다람쥐의 어근, 정겨움", "neutral", "soft"),
             new("솔내", "소나무의 내음", "솔(소나무)+내(내음) 합성어", "neutral", "soft"),
-            new("봄결", "봄의 결", "봄+결(결) 합성어", "neutral", "soft"),
+            new("봄결", "봄의 결처럼 곱고 따뜻한", "봄+결(결, 무늬) 합성어", "neutral", "soft"),
             new("별결", "별처럼 빛나는 결", "별+결(결) 합성어", "neutral", "soft"),
             new("누리봄", "세상의 봄", "누리(세상)+봄 합성어", "neutral", "soft"),
-            new("다솔", "다 푸른 소나무", "다+솔(소나무) 합성어", "neutral", "neutral"),
+            new("다솔", "다 푸른 소나무", "다+솔(소나무) 합성어", "female", "neutral"),
             new("새온", "새롭고 온전한", "새+온(온전하다) 합성어", "neutral", "soft"),
             new("한들", "큰 들판", "한(크다)+들(들판) 합성어", "neutral", "neutral"),
             new("별빛결", "별빛의 결", "별+빛+결 합성어", "neutral", "soft"),
@@ -422,17 +428,15 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("다찬", "다 찬란한", "다+찬(찬란하다) 합성어", "male", "strong"),
             new("산울", "산의 메아리", "산+울(울림) 합성어", "male", "strong"),
             new("늘솔", "늘 푸른 소나무", "늘+솔(소나무) 합성어", "male", "strong"),
-            new("새벽솔", "새벽의 소나무", "새벽+솔(소나무) 합성어", "male", "strong"),
+            new("새벽솔", "새벽의 푸른 소나무", "새벽+솔 합성어", "neutral", "strong"),
             new("큰돌", "큰 바위", "큰+돌(바위) 합성어", "male", "strong"),
             new("누리찬", "세상을 빛내는", "누리(세상)+찬(찬란하다) 합성어", "male", "strong"),
-            new("너른들", "넓은 들판", "너르다+들(들판) 합성어", "male", "neutral"),
             new("별찬", "별처럼 빛나는", "별+찬(찬란하다) 합성어", "male", "strong"),
             new("든솔", "든든한 소나무", "든든하다+솔(소나무) 합성어", "male", "strong"),
             new("솔터", "소나무의 터전", "솔(소나무)+터(터전) 합성어", "male", "strong"),
             new("한솔찬", "큰 소나무처럼 찬란한", "한+솔+찬 합성어", "male", "strong"),
             new("새들", "새로운 들판", "새+들(들판) 합성어", "male", "neutral"),
             new("들솔", "들판의 소나무", "들+솔(소나무) 합성어", "male", "neutral"),
-            new("너른", "넓은 마음의", "너르다 — 넓다의 어근", "male", "neutral"),
             new("든터", "든든한 터전", "든든하다+터 합성어", "male", "strong"),
             new("한별찬", "크고 별처럼 찬란한", "한+별+찬 합성어", "male", "strong"),
             new("솔돌", "소나무와 돌처럼 굳센", "솔+돌 합성어", "male", "strong"),
@@ -448,7 +452,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("봄솜", "봄의 솜털처럼 포근한", "봄+솜 합성어", "female", "soft"),
             new("솜이", "솜처럼 부드러운 아이", "솜+이 합성어", "female", "soft"),
             new("솜결", "솜처럼 부드러운 결", "솜+결(결) 합성어", "female", "soft"),
-            new("봄솔", "봄의 푸른 소나무", "봄+솔(소나무) 합성어", "female", "soft"),
+            new("봄솔", "봄의 푸른 소나무", "봄+솔(소나무) 합성어", "neutral", "soft"),
             new("별솔", "별빛의 소나무", "별+솔(소나무) 합성어", "female", "soft"),
             new("봄나비", "봄의 나비처럼 자유로운", "봄+나비 합성어", "female", "soft"),
             new("가람비", "강의 비처럼 풍부한", "가람(강)+비 합성어", "female", "soft"),
@@ -461,7 +465,6 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("새별", "새로 떠오른 별", "새+별 합성어", "female", "soft"),
             new("새봄나래", "새봄의 날개", "새+봄+나래(날개) 합성어", "female", "soft"),
             new("별이", "별처럼 빛나는 아이", "별+이 합성어", "female", "soft"),
-            new("솜비", "솜처럼 부드러운 비", "솜+비 합성어", "female", "soft"),
             new("빛나리", "빛이 나는", "빛+나리(나리다) 합성어", "female", "soft"),
             new("채봄", "봄을 가득 채운", "채우다+봄 합성어", "female", "soft"),
             new("가람꽃", "강가의 꽃", "가람(강)+꽃 합성어", "female", "soft"),
@@ -469,43 +472,26 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             // ==========================================
             // 확장 v2 (2026-05-18): Neutral 24개 추가
             // ==========================================
-            new("도담", "야무지고 탈없이 자라는", "도담 — 야무지게 잘 자라는 옛 순우리말", "neutral", "soft"),
-            new("도란", "정겹게 이야기 나누는", "도란도란 — 정겨운 대화의 의태어", "neutral", "soft"),
-            new("새벽", "동트는 새벽처럼 맑은", "새벽 — 동이 트는 시각의 순우리말", "neutral", "soft"),
-            new("햇살", "햇살처럼 밝고 따뜻한", "햇살 — 햇빛의 줄기", "neutral", "soft"),
-            new("산들", "산들바람처럼 시원한", "산들 — 산들바람의 어근, 부드러운 바람", "neutral", "soft"),
-            new("여울", "여울처럼 맑게 흐르는", "여울 — 물살이 빠른 얕은 곳", "neutral", "neutral"),
-            new("가을", "가을처럼 풍성하고 단정한", "가을 — 결실의 계절", "neutral", "neutral"),
-            new("구름", "구름처럼 자유로운", "구름 — 하늘의 구름, 고유어", "neutral", "soft"),
+            new("도란", "정겹게 이야기 나누는", "도란도란 — 정겨운 대화의 의태어", "female", "soft"),
             new("나래솔", "날개와 소나무처럼 곧은", "나래(날개)+솔(소나무) 합성어", "neutral", "neutral"),
             new("해솔", "해와 소나무처럼 우뚝한", "해+솔(소나무) 합성어", "neutral", "strong"),
-            new("새봄", "새로 시작하는 봄", "새+봄 합성어 — 새로운 출발", "neutral", "soft"),
-            new("봄솔", "봄날의 푸른 소나무", "봄+솔 합성어", "neutral", "soft"),
-            new("봄결", "봄의 결처럼 곱고 따뜻한", "봄+결(결, 무늬) 합성어", "neutral", "soft"),
-            new("다솔", "다 함께 푸른 소나무처럼", "다+솔 합성어", "neutral", "neutral"),
             new("한슬", "큰 슬기", "한(크다)+슬기(지혜) 합성어", "neutral", "neutral"),
             new("빛솔", "빛나는 소나무처럼", "빛+솔 합성어", "neutral", "neutral"),
-            new("늘봄", "늘 봄날 같은", "늘+봄 합성어 — 변치 않는 봄", "neutral", "soft"),
             new("다이룸", "원하는 것을 다 이루는", "다+이룸 — 모든 것을 이룬다", "neutral", "soft"),
-            new("이룸", "이뤄지는 모든 것", "이루다의 명사형", "neutral", "neutral"),
             new("새름", "새롭게 펼치는", "새+름(파생 접미사)", "neutral", "soft"),
-            new("아름", "아름다움", "아름답다 — 어근 + 명사화", "neutral", "soft"),
             new("나봄솔", "봄에 태어난 솔", "나다+봄+솔 합성어", "neutral", "soft"),
-            new("열매", "결실의 열매", "열매 — 결실, 성과의 고유어", "neutral", "neutral"),
+            new("열매", "결실의 열매", "열매 — 결실, 성과의 고유어", "female", "neutral"),
             new("씨앗", "씨앗처럼 가능성을 품은", "씨앗 — 생명의 시작", "neutral", "soft"),
 
             // ==========================================
             // 확장 v2 (2026-05-18): Male 14개 추가
             // ==========================================
-            new("우람", "우람하고 듬직한", "우람하다 — 크고 든든하다", "male", "strong"),
-            new("우뚝", "우뚝 솟은", "우뚝 — 두드러지게 솟은 모양", "male", "strong"),
             new("솔뫼", "소나무 산처럼 우직한", "솔(소나무)+뫼(산) 합성어", "male", "strong"),
             new("강해", "강하게 해석되는", "강(强)+해(태양) 의역", "male", "strong"),
             new("한별찬해", "크고 별처럼 빛나는 해", "한+별+찬+해 합성어", "male", "strong"),
             new("든해", "든든한 해처럼", "든든+해(태양) 합성어", "male", "strong"),
             new("새해", "새로 떠오르는 해", "새+해 — 새 출발의 태양", "male", "strong"),
             new("차오름", "꾸준히 차오르는", "차다+오르다 — 점진적 성장", "male", "neutral"),
-            new("굳찬", "굳건하고 찬란한", "굳다+찬란 합성어", "male", "strong"),
             new("굳솔", "굳건한 소나무처럼", "굳다+솔(소나무) 합성어", "male", "strong"),
             new("힘솔", "힘찬 소나무처럼", "힘+솔(소나무) 합성어", "male", "strong"),
             new("우람찬", "우람하고 찬란한", "우람+찬 합성어", "male", "strong"),
@@ -517,11 +503,8 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             // ==========================================
             new("봄볕", "봄볕처럼 따스한", "봄+볕(햇빛) 합성어", "female", "soft"),
             new("햇별", "햇빛 같은 별", "햇+별 합성어", "female", "soft"),
-            new("새벽솔", "새벽의 푸른 소나무", "새벽+솔 합성어", "female", "soft"),
             new("별하", "별이 떠 있는 하늘", "별+하(하늘) 합성어", "female", "soft"),
             new("다은하", "다 은하수처럼", "다+은하 합성어", "female", "soft"),
-            new("라온이", "즐거운 아이", "라온(즐거운)+이 — 친근형", "female", "soft"),
-            new("다래", "다래나무 열매처럼 맑은", "다래 — 산열매 이름", "female", "soft"),
             new("빛가람", "빛이 흐르는 강", "빛+가람(강) 합성어", "female", "soft"),
             new("해솜", "햇살 같은 솜털", "해+솜 합성어", "female", "soft"),
             new("별솜", "별빛 같은 솜털", "별+솜 합성어", "female", "soft"),
