@@ -1,7 +1,7 @@
 {
   "meta": {
-    "description": "/name 정적 데이터 pk(한글 이름으로 쓰는 순우리말 이름 — '한자로 쓴다면(참고)') 판정의 가감 목록(사람 검토). dotnet run -- dump-name-flags 가 읽는다: pk = (PureKoreanNameEngine 사전 이름 − exclude) + include. exclude = 사전에 있지만 한자어 낱말이거나 한자 이름으로 흔한 이름(화면이 '한글 이름으로도 쓰는 이름'·참고 조합으로 말하면 틀린다). include = 사전에 없지만 한 음절이 고유어(별)라 한자 조합이 소리만 맞춘 글자(別·莂·潎·炦)인 이름. 런타임 순우리말 추천 엔진에는 쓰지 않는다. include 이름의 대표 뜻은 data/creative-name-meanings.json 에서 한글 이름의 뜻으로 손질했다(2026-10-22 S7).",
-    "updatedAt": "2026-10-22"
+    "description": "/name 정적 데이터 pk(한글 이름으로 쓰는 순우리말 이름 — '한자로 쓴다면(참고)') 판정의 가감 목록(사람 검토). dotnet run -- dump-name-flags 가 읽는다: pk = (PureKoreanNameEngine 사전 이름 − exclude) + include. exclude = 사전에 있지만 한자어 낱말이거나 한자 이름으로 흔한 이름(화면이 '한글 이름으로도 쓰는 이름'·참고 조합으로 말하면 틀린다). include = 사전에 없지만 한 음절이 고유어(별)라 한자 조합이 소리만 맞춘 글자(別·莂·潎·炦)인 이름. exclude 는 런타임 순우리말 추천 엔진도 읽어 추천에서 뺀다(PureKoreanNameEngine.RuntimeExcludedNames, 2026-12-01 이름 품질 묶음 — 소망 '희망의 순우리말'·예린 '예쁘다+고운'처럼 사전 풀이가 틀린 말이 되는 이름). include 는 /name 전용이다(사전에 없는 이름이라 추천에 넣지 않는다). include 이름의 대표 뜻은 data/creative-name-meanings.json 에서 한글 이름의 뜻으로 손질했다(2026-10-22 S7).",
+    "updatedAt": "2026-12-01"
   },
   "exclude": {
     "가야": "한자 고유명사(加耶·伽倻)",

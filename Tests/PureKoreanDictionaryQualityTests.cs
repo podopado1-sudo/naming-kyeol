@@ -5,14 +5,26 @@ using NameForm.Application.Engines.Data;
 namespace NameForm.Tests;
 
 /// <summary>
-/// 순우리말 사전·추천 품질(2026-12-01 이름 품질 묶음 — 결정표 pure 갈래·G10 ③).
+/// 순우리말 사전·추천 품질(2026-12-01 이름 품질 묶음 — 결정표 pure 갈래·G6·G10 ③).
 /// 생성 결과 덤프(dump-gen) 심사에서 나온 것: 같은 이름 두 줄 18개(성별 거르기가 묶기보다 먼저 돌아 neutral 줄이 반대 성별 요청에도 남음 — 남아 3위 아름),
-/// 출생 통계와 반대인 genderFit(이삭 female — 남 823·여 27, 여아 요청 1위), 낱말·조각 항목(거름·우뚝·널리·너른·나들),
-/// 다움을 '다음'으로 푼 뜻.
-/// 기대값은 출생 통계 원자료(data/name-gender-stats.json)·손 표로 따로 센다.
+/// 출생 통계와 반대인 genderFit(이삭 female — 남 823·여 27, 여아 요청 1위), 낱말·조각 항목(거름·우뚝·널리·너른·나들), /name pk 에서만 빼던
+/// 한자어 낱말·한자 이름(소망·예린)이 추천에는 그대로 나옴, 다움을 '다음'으로 푼 뜻.
+/// 기대값은 엔진 관문 함수를 쓰지 않고 출생 통계 원자료(data/name-gender-stats.json)·가감 목록 원문·손 표로 따로 센다.
+/// 성은 지어낸 입력 격자(흔한 성 + 희귀·복성)다.
 /// </summary>
 public class PureKoreanDictionaryQualityTests
 {
+    private static readonly string[] Surnames =
+    {
+        "김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권", "황", "안", "송", "류", "전",
+        "홍", "고", "문", "양", "손", "배", "백", "허", "유", "남", "심", "노", "하", "곽", "성", "차", "주", "우", "구", "민",
+        "진", "나", "지", "엄", "채", "원", "천", "방", "공", "현", "함", "변", "염", "여", "추", "도", "소", "석", "선", "설",
+        "마", "길", "연", "위", "표", "명", "기", "반", "라", "왕", "금", "옥", "육", "인", "맹", "제", "모", "탁", "국", "어",
+        "은", "편", "용", "피", "화", "독고", "남궁", "제갈", "황보", "사공", "선우", "서문",
+    };
+
+    private static readonly string[] Genders = { "male", "female", "none" };
+
     /// <summary>2026-12-01 사전에서 지운 이름 — 낱말·조각·놀림·'-이' 애칭형(결정표 pure.delete + deleteOptional 다솜이)</summary>
     private static readonly string[] RemovedNames =
         { "거름", "너른", "널리", "나들", "우뚝", "고른", "드높", "나들이", "너른들", "솜비", "라온이", "다솜이" };
@@ -24,6 +36,14 @@ public class PureKoreanDictionaryQualityTests
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         return doc.RootElement.GetProperty("names").EnumerateObject()
             .ToDictionary(p => p.Name, p => (p.Value.GetProperty("m").GetInt64(), p.Value.GetProperty("f").GetInt64()), StringComparer.Ordinal);
+    }
+
+    private static HashSet<string> LoadExcludeFromFile()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "data", "pure-korean-name-overrides.json");
+        Assert.True(File.Exists(path), "data/pure-korean-name-overrides.json 이 산출물에 없다");
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        return doc.RootElement.GetProperty("exclude").EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>출생 통계 20명 이상인 이름의 여성 비 — 없으면 null(통계 파일의 10~19명 이름은 표본이 작아 보지 않는다)</summary>
@@ -113,5 +133,133 @@ public class PureKoreanDictionaryQualityTests
         Assert.DoesNotContain("다음", daum.Meaning);
         Assert.DoesNotContain("다음", daum.Origin);
         Assert.Contains("답다", daum.Origin);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 런타임 제외 — /name pk 와 같은 exclude
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public void RuntimeExclude_IsOverridesFileExclude_AndStaysInDictionary()
+    {
+        var fromFile = LoadExcludeFromFile();
+        Assert.Equal(14, fromFile.Count);
+        Assert.True(fromFile.SetEquals(PureKoreanNameEngine.RuntimeExcludedNames),
+            $"엔진 제외 목록 ≠ 파일 exclude: {string.Join(" ", PureKoreanNameEngine.RuntimeExcludedNames.OrderBy(n => n, StringComparer.Ordinal))}");
+        // 사전에서 지우지 않는다 — /name pk 판정(사전 − exclude)의 출발점
+        foreach (var name in fromFile)
+            Assert.True(PureKoreanNameEngine.IsDictionaryName(name), $"{name}: exclude 인데 사전에 없다");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 추천 출력 — 성 격자 × 성별 × 톤
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task Output_Grid_PassesDictionaryGates()
+    {
+        var engine = new PureKoreanNameEngine();
+        var stats = LoadBirthStats();
+        var exclude = LoadExcludeFromFile();
+        var removed = RemovedNames.ToHashSet(StringComparer.Ordinal);
+        // 손 표 — 생성 전용 낱말 표·부정 동음 이름(원형). 지금 사전과 겹치는 이름은 없어 회귀 방지용
+        var wordTables = ForbiddenWordData.GeneratedEverydayNouns
+            .Concat(ForbiddenWordData.GeneratedNegativeOrKinshipWords)
+            .Concat(ForbiddenWordData.NegativeHomophoneNames)
+            .ToHashSet(StringComparer.Ordinal);
+        var problems = new List<string>();
+        int calls = 0;
+
+        foreach (var lastName in Surnames)
+        foreach (var gender in Genders)
+        foreach (var tone in new[] { "neutral", "soft", "strong" })
+        {
+            var cands = await engine.GenerateCandidatesAsync(lastName, gender, tone, 50);
+            calls++;
+            var dupNames = cands.GroupBy(c => c.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            if (dupNames.Count > 0) problems.Add($"{lastName}/{gender}/{tone}: 같은 이름 두 번 {string.Join(" ", dupNames)}");
+            foreach (var c in cands)
+            {
+                string at = $"{lastName}+{c.Name}({gender}/{tone})";
+                if (exclude.Contains(c.Name)) problems.Add($"{at}: 런타임 제외 이름");
+                if (removed.Contains(c.Name)) problems.Add($"{at}: 지운 항목");
+                if (wordTables.Contains(c.Name)) problems.Add($"{at}: 낱말 표·부정 동음");
+                if (gender == "male" && c.GenderFit == "female") problems.Add($"{at}: 사전 female");
+                if (gender == "female" && c.GenderFit == "male") problems.Add($"{at}: 사전 male");
+                // 실명(20명 이상) 2음절은 요청 성별과 반대로 70% 이상 기울면 안 된다(사전 neutral 이어도 — 구름·우리 남아)
+                if (gender != "none" && c.Name.Length == 2 && FemaleRatio(stats, c.Name) is { } fr)
+                {
+                    double opposite = gender == "male" ? fr : 1 - fr;
+                    if (opposite >= 0.7) problems.Add($"{at}: 반대 성별 {opposite:P0}");
+                }
+            }
+        }
+
+        Assert.Equal(Surnames.Length * 9, calls);
+        Assert.True(problems.Count == 0, $"{problems.Count}건: {string.Join(" | ", problems.Take(30))}");
+    }
+
+    [Fact]
+    public async Task Output_Grid_TabOf30_StaysFull()
+    {
+        // 화면 최대 30개 — 지우기·런타임 제외·성별 관문 뒤에도 모든 성·성별에서 30개
+        var engine = new PureKoreanNameEngine();
+        var short_ = new List<string>();
+        foreach (var lastName in Surnames)
+        foreach (var gender in Genders)
+        {
+            var cands = await engine.GenerateCandidatesAsync(lastName, gender, "neutral", 30);
+            if (cands.Count != 30) short_.Add($"{lastName}/{gender}: {cands.Count}");
+        }
+        Assert.True(short_.Count == 0, string.Join(", ", short_));
+    }
+
+    [Theory]
+    // 결정표 G6 check — 이삭 여아 0 · 이슬/아름 남아 0, 사전 neutral 실명이라도 한쪽으로 70% 이상 기울면 반대 성별 요청에서 빠진다
+    [InlineData("female", "이삭")]
+    [InlineData("male", "이슬")]
+    [InlineData("male", "아름")]
+    [InlineData("male", "구름")]  // neutral · 여 71%
+    [InlineData("male", "우리")]  // neutral · 여 71%
+    [InlineData("female", "한결")]
+    public async Task Output_OppositeGenderRealName_NeverShown(string gender, string name)
+    {
+        var engine = new PureKoreanNameEngine();
+        foreach (var lastName in Surnames)
+        {
+            var cands = await engine.GenerateCandidatesAsync(lastName, gender, "neutral", 50);
+            Assert.DoesNotContain(cands, c => c.Name == name);
+        }
+    }
+
+    [Theory]
+    // 같은 이름이 반대 성별에서 빠졌을 뿐 사라지지 않았는지 — 전제(성 격자 어딘가의 50개 안)
+    [InlineData("male", "이삭")]
+    [InlineData("female", "아름")]
+    [InlineData("female", "구름")]
+    [InlineData("none", "우리")]
+    public async Task Output_SameName_StillShownForMatchingGender(string gender, string name)
+    {
+        var engine = new PureKoreanNameEngine();
+        bool seen = false;
+        foreach (var lastName in Surnames)
+            seen |= (await engine.GenerateCandidatesAsync(lastName, gender, "neutral", 50)).Any(c => c.Name == name);
+        Assert.True(seen, $"{name}: {gender} 요청 어디에도 나오지 않는다");
+    }
+
+    [Theory]
+    [InlineData("소망")]
+    [InlineData("예린")]
+    [InlineData("하린")]
+    [InlineData("미래")]
+    public async Task Output_RuntimeExcludedName_NeverShown(string name)
+    {
+        var engine = new PureKoreanNameEngine();
+        foreach (var lastName in Surnames)
+        foreach (var gender in Genders)
+        {
+            var cands = await engine.GenerateCandidatesAsync(lastName, gender, "neutral", 50);
+            Assert.DoesNotContain(cands, c => c.Name == name);
+        }
     }
 }

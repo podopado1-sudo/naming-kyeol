@@ -6,31 +6,59 @@ namespace NameForm.Application.Engines;
 /// <summary>
 /// 순우리말 이름 추천 엔진
 /// 한자 없이 순우리말만으로 이름을 생성한다.
-/// 내장 사전(이름 하나에 한 줄)에서 성별/톤 필터링 후, 성씨와의 발음 조화를 평가한다.
+/// 내장 사전(이름 하나에 한 줄)에서 런타임 제외·성별·공용 관문·톤으로 거른 뒤, 성씨와의 발음 조화를 평가한다.
 /// </summary>
 public class PureKoreanNameEngine : IPureKoreanNameEngine
 {
-    // 금칙어 및 부정적 발음 패턴 — 공통 데이터 클래스 사용
-    // ForbiddenWordData.ForbiddenWords (100개+) + ForbiddenWordData.ContainsForbiddenWord()
-
     /// <summary>순우리말 이름 내장 사전 — 이름 하나에 한 줄(같은 이름 두 줄 금지 — PureKoreanDictionaryQualityTests)</summary>
     private static readonly List<PureKoreanEntry> NameDictionary = BuildDictionary();
 
     private static readonly HashSet<string> DictionaryNameSet = new(NameDictionary.Select(e => e.Name), StringComparer.Ordinal);
 
-    /// <summary>사전 항목 (이름, 뜻, 어원, 성별, 톤) — 사전 품질 테스트(중복·genderFit ↔ 출생 통계)와 감사용.</summary>
+    /// <summary>사전 항목 (이름, 뜻, 어원, 성별, 톤) — 사전 품질 테스트(중복·genderFit ↔ 출생 통계)와 감사용. 런타임 제외 이름도 들어 있다.</summary>
     public static IReadOnlyList<(string Name, string Meaning, string Origin, string GenderFit, string ToneFit)> DictionaryEntries { get; } =
         NameDictionary.Select(e => (e.Name, e.Meaning, e.Origin, e.GenderFit, e.ToneFit)).ToList();
 
     /// <summary>이 사전에 실린 이름인지 — /name 정적 데이터의 순우리말 플래그(pk) 출발점(`dotnet run -- dump-name-flags`).
     /// 사전 그대로라 소망·미래·다정처럼 한자어로도 쓰이는 낱말, 예린·하린처럼 한자 이름으로도 흔한 항목이 섞여 있다
-    /// — pk 는 이것을 그대로 쓰지 않고 <see cref="IsPureKoreanSeoName"/> 으로 가감한다.</summary>
+    /// — pk 는 이것을 그대로 쓰지 않고 <see cref="IsPureKoreanSeoName"/> 으로 가감한다. 런타임 추천은 같은 exclude 를 <see cref="RuntimeExcludedNames"/> 로 뺀다.</summary>
     public static bool IsDictionaryName(string name) => DictionaryNameSet.Contains(name);
 
     /// <summary>/name 정적 데이터 pk 판정(2026-10-22 S7 ND-3) — 사전 이름 − exclude(한자어 낱말·한자 이름으로 흔한 이름) + include(사전에 없는
-    /// 고유어 합성 이름 — 한별·은별). 가감 목록은 data/pure-korean-name-overrides.json(<see cref="LoadSeoOverrides"/>). 런타임 추천에는 쓰지 않는다.</summary>
+    /// 고유어 합성 이름 — 한별·은별). 가감 목록은 data/pure-korean-name-overrides.json(<see cref="LoadSeoOverrides"/>).
+    /// exclude 는 런타임 추천에도 쓴다(<see cref="RuntimeExcludedNames"/> — 2026-12-01), include 는 /name 전용(사전에 없는 이름이라 추천에 넣지 않는다).</summary>
     public static bool IsPureKoreanSeoName(string name, IReadOnlySet<string> include, IReadOnlySet<string> exclude)
         => include.Contains(name) || (DictionaryNameSet.Contains(name) && !exclude.Contains(name));
+
+    private static readonly Lazy<IReadOnlySet<string>> RuntimeExclude = new(LoadRuntimeExclude, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// 런타임 순우리말 추천에서 빼는 이름 — data/pure-korean-name-overrides.json 의 exclude(/name pk 판정과 같은 목록, 2026-12-01 이름 품질 묶음).
+    /// 소망(所望)·미래(未來)·다정(多情)·미소(微笑)·수련·진솔·강해는 한자어 낱말인데 사전 풀이가 '희망의 순우리말'처럼 적고, 예린·하린·예나·한나·보미·가야·마리는
+    /// 한자 이름으로 흔한데 '예쁘다+고운' 같은 민간 어원을 사실처럼 적는다. 사전에서는 지우지 않는다(pk 판정의 출발점 — 지우면 exclude 가 낡은 목록이 된다).
+    /// 파일을 찾지 못하면 빈 목록(테스트가 산출물에 파일이 있는지와 이 목록이 14개인지 확인한다).
+    /// </summary>
+    public static IReadOnlySet<string> RuntimeExcludedNames => RuntimeExclude.Value;
+
+    private static IReadOnlySet<string> LoadRuntimeExclude()
+    {
+        var path = ResolveDataPath("pure-korean-name-overrides.json");
+        if (path == null) return new HashSet<string>(StringComparer.Ordinal);
+        return LoadSeoOverrides(File.ReadAllText(path)).Exclude;
+    }
+
+    private static string? ResolveDataPath(string fileName)
+    {
+        var candidates = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, "data", fileName),
+            Path.Combine(Directory.GetCurrentDirectory(), "data", fileName),
+        };
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
+            candidates.Add(Path.Combine(dir.FullName, "data", fileName));
+        return candidates.FirstOrDefault(File.Exists);
+    }
 
     /// <summary>data/pure-korean-name-overrides.json 의 include·exclude 키(이름 → 사유 문자열).</summary>
     public static (HashSet<string> Include, HashSet<string> Exclude) LoadSeoOverrides(string json)
@@ -48,9 +76,13 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         var normalizedGender = (gender ?? "none").ToLower();
         var normalizedTone = (tone ?? "neutral").ToLower();
 
-        // 1. 성별 필터링
+        // 1. 이름 단위로 거른다 — 런타임 제외(한자어 낱말·한자 이름으로 흔한 이름), 사전 성별, 공용 관문(RejectReason).
+        //    톤보다 먼저 거른다 — 톤으로 좁힌 목록이 개수를 채우는지(아래 2)는 관문을 지난 이름으로 세야 한다.
+        var exclude = RuntimeExclude.Value;
         var filtered = NameDictionary
+            .Where(e => !exclude.Contains(e.Name))
             .Where(e => MatchesGender(e.GenderFit, normalizedGender))
+            .Where(e => RejectReason(lastName, e.Name, normalizedGender) == null)
             .ToList();
 
         // 2. 톤 필터링
@@ -63,14 +95,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
                 filtered = toneFiltered;
         }
 
-        // 3. 금칙어/부정 발음 체크 — 생성 경로 공용 거르기(NamingPrinciples.SurnameRejectReason, 2026-11-27 BE-4): 이름 안의 금칙어,
-        //    성과 이름 경계에 걸친 금칙어, 성과 같은 첫 글자(이 + 이슬). 옛 검사는 성 + 이름 전체를 한 글자 금칙어로 봐 성 '피'·'화'·'독고'의 결과가 0개였다.
-        //    두음·생활어 검사는 걸지 않는다 — 사전 이름은 사람이 고른 고유어(라온·여름)다.
-        filtered = filtered
-            .Where(e => NamingPrinciples.SurnameRejectReason(lastName, e.Name) == null)
-            .ToList();
-
-        // 4. 성씨와의 발음 조화 점수 계산 및 정렬 — 사전은 이름 하나에 한 줄이라 이름으로 묶지 않는다.
+        // 3. 성씨와의 발음 조화 점수 계산 및 정렬 — 사전은 이름 하나에 한 줄이라 이름으로 묶지 않는다.
         //    옛 사전은 18개 이름이 두 줄(늘봄 male·neutral)이었고 성별 거르기가 묶기보다 먼저 돌아 neutral 줄이 반대 성별 요청에도 남았다(남아 3위 아름).
         var candidates = filtered.Select(e => new PureKoreanCandidate
         {
@@ -86,6 +111,34 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         .ToList();
 
         return await Task.FromResult(candidates);
+    }
+
+    /// <summary>
+    /// 순우리말 사전 이름의 공용 관문(2026-12-01 이름 품질 묶음 — 결정표 G6). 걸리면 사유 코드, 아니면 null.
+    /// <list type="bullet">
+    /// <item>성 관련 공용 검사 <see cref="NamingPrinciples.SurnameRejectReason"/> — 성과 같은 첫 글자(이 + 이슬), 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어.
+    /// 옛 검사는 성 + 이름 전체를 한 글자 금칙어로 봐 성 '피'·'화'·'독고'의 결과가 0개였다(2026-11-27 BE-4)</item>
+    /// <item>부정 동음 이름 <see cref="ForbiddenWordData.IsNegativeHomophoneName"/>·생성 전용 낱말 이름 <see cref="ForbiddenWordData.IsGeneratedWordName"/> —
+    /// 원형과 첫 음절 두음 꼴 둘 다(CommonRejectReason 과 같은 판정). 지금 사전과 겹치는 이름은 없다 — 표가 늘 때 사전 이름이 새로 걸리게 둔다</item>
+    /// <item>요청 성별과 반대로 뚜렷이 기우는 실명 — 출생 통계에 있는 2음절 이름(<see cref="NameGenderData.NameCounts"/> 20명 이상)만
+    /// <see cref="NamingPrinciples.LeansOppositeGender"/>(70% 문턱). 사전 성별이 neutral 인 실명 가운데 한쪽으로 70~80% 기우는 구름·우리·빛솔·새온·한슬은
+    /// 남아 요청에서 빠진다. 통계가 없는 조어(봄솔·별가람)·한 음절·세 음절은 사전 성별만 본다</item>
+    /// </list>
+    /// 두음 자모 규칙·생활어 충돌·어색한 짝 음절·끝 '-자'는 걸지 않는다 — 사전 이름은 사람이 고른 고유어(라온·여름·바람)이고, 그 규칙들은 독음을 이어 붙인 이름용이다.
+    /// </summary>
+    private static string? RejectReason(string? lastName, string name, string gender)
+    {
+        var reason = NamingPrinciples.SurnameRejectReason(lastName, name);
+        if (reason != null) return reason;
+        if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
+        if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
+        var dueumName = NamingPrinciples.ApplyInitialDueum(name[0]) + name[1..];
+        if (dueumName != name && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
+            return "word-name";
+        if (gender is "male" or "female" && name.Length == 2 && NameGenderData.NameCounts(name) != null
+            && NamingPrinciples.LeansOppositeGender(name, gender))
+            return "opposite-gender";
+        return null;
     }
 
     /// <summary>
@@ -172,6 +225,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
     /// 테스트가 실패한다(PureKoreanDictionaryQualityTests)</item>
     /// <item>다움 풀이 — '다음'이 아니라 '-답다'의 명사형</item>
     /// </list>
+    /// 한자어 낱말·한자 이름으로 흔한 14개(소망·미래·예린 …)는 사전에 두고 추천에서만 뺀다(<see cref="RuntimeExcludedNames"/>).
     /// </summary>
     private static List<PureKoreanEntry> BuildDictionary()
     {
