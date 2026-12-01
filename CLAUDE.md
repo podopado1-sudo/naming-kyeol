@@ -294,12 +294,19 @@ D:\MyDev\NameForm\
   (81수리 길흉 표·배점은 그대로, /method·/evaluate 설명 글도 같은 정의 — `tests/fix1127-harmony.test.mjs`). 원국은 배정 단계의 것을 자원오행 보완에 그대로 쓰고, 없으면 기본값 15 + 노트
 - **설명(ExplanationEngine)**: 발음 줄은 미학 발음 항목 'p/30'(옛 '발음 N점' = 미학 총점), 음령오행 강점·참고는 성 + 이름 사슬의 정방향 상생·상극만(`KoreanUtils.GetEumryeongRelation` — 조화 점수와 공용),
   리듬 '(최적)'은 그 음절 수의 최고점일 때만, 희소성 '유니크 10점 — 아주 흔한 이름'. /analysis 강점·약점은 '미학 점수가 …'(미학 총점을 '발음과 리듬' 평으로 쓰지 않는다), 대표 오행은 최댓값이 하나일 때만
-- **생성 경로 공용 관문**: `NamingPrinciples.SurnameRejectReason → CommonRejectReason → CompletedNameRejectReason` 를 기본 추천·쌍둥이·필수 글자·순우리말·3글자·창의·희귀 성씨·부모 기반이 함께 쓴다
+- **생성 경로 공용 관문**: `NamingPrinciples.SurnameRejectReason → CommonRejectReason → CompletedNameRejectReason` 를 기본 추천·쌍둥이·필수 글자·3글자·창의·희귀 성씨·부모 기반이 함께 쓴다
   (성과 같은 첫 글자 — 복성은 두 음절, 금칙어 이름 안 + 성·이름 경계 `ForbiddenWordData.ForbiddenAcrossSurname`, 두음 자모 규칙 `NamingPrinciples.ViolatesInitialDueum/ApplyInitialDueum`,
   생활어 충돌, 부정 동음, 생성 전용 낱말 표 `ForbiddenWordData.GeneratedNegativeOrKinshipWords·GeneratedEverydayNouns`(중립 낱말은 실명 10명 미만만 — 테스트가 고정), 끝 '-자', 어색한 짝 음절,
   요청 성별과 반대로 뚜렷이 기우는 이름 `GenderLeanLabel`). 생성 쪽 생활어 판정 `IsCollisionWithCommonWord` 는 미학 감점과 같은 규칙이고, 대신 고른 자리 밖 음절이 한 글자 생활어
   (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
   낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프(`dotnet run -- dump-gen <출력폴더>` — names.json·fullnames.json)로 다시 볼 것
+- **순우리말 추천(2026-12-01 이름 품질 묶음)**: 관문은 자기 것 `PureKoreanNameEngine.RejectReason` — ① `SurnameRejectReason` + 부정 동음·생성 전용 낱말 표
+  (`IsNegativeHomophoneName`·`IsGeneratedWordName`, 원형과 첫 음절 두음 꼴) + 요청 성별과 반대로 70% 이상 기우는 실명(출생 20명 이상 2음절만 `LeansOppositeGender`)이고,
+  그 앞에서 `data/pure-korean-name-overrides.json` 의 exclude 14 를 런타임 제외한다(`RuntimeExcludedNames` — 사전에서는 지우지 않는다, /name pk 판정의 출발점).
+  `CommonRejectReason`·`CompletedNameRejectReason`(두음 자모·생활어·끝 '-자'·어색한 짝 음절)은 부르지 않는다 — 사전 이름은 사람이 고른 고유어. 거르기 순서는
+  제외·사전 성별·관문 → 톤. 사전은 이름 하나에 한 줄(295개, 추천에 나올 수 있는 이름 281 = 295 − exclude 14 — /pure-korean 메타 문구가 이 수를 쓰고 프런트
+  `tests/fix1127-specialty-pages.test.mjs` 가 엔진 소스·overrides 를 직접 센다). genderFit = 출생 통계(20명 이상) 여성 비 0.8 이상 female·0.2 이하 male·사이 neutral
+  (`PureKoreanDictionaryQualityTests` 는 반대로 70% 이상 기울면 실패 — 푸름·푸른·밝음·버들처럼 male 인데 여성 비 0.5~0.7 인 이름은 남는다), 같은 이름 두 줄을 합칠 때 톤이 갈렸으면 neutral
 - **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
   `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 하한보다 낮은 키워드 후보뿐이면 0장. 11/27 덤프의 허 + 바다(해선 48)가 그 예였지만 성 경계 감점 정리 뒤로는 허해선 85 가 1위라 예가 아니다)
 - **필수 글자**: any 모드 캡 없음(자리마다 35 뒤 점수순 50). 항렬자 독음은 `ReadingFormsOf`(烈 첫 자리 열·끝 렬/열, 來 내/래, 樂 낙/락 — 글자 칸을 함께 넣으면 그 독음이 기준), 본음이 한 글자 금칙어인
@@ -588,7 +595,8 @@ D:\MyDev\NameForm\
   '외래' 58명과 같다. `dump-name-flags`만 읽는다(런타임 미사용). 이레·그린·드림·나나·이든(순우리말 사전) 같은 이름은 넣지 않는다(고유어·기원 갈림)
 - **data/pure-korean-name-overrides.json**: /name `pk` 판정의 가감 목록(사람 검토, 2026-10-22 S7). exclude 14 = 순우리말 사전에 있지만 한자어 낱말
   (소망·미래·다정·미소·수련·진솔·강해)이거나 한자 이름으로 흔한 이름(예린·하린·예나·한나·보미·가야·마리), include 15 = 사전에 없지만 '별'이 고유어라
-  한자 조합이 소리만 맞춘 이름(한별·은별·예별… — 別·莂·潎·炦에 별(星) 뜻이 없다). `dump-name-flags`만 읽는다(런타임 순우리말 추천 엔진은 사전 그대로)
+  한자 조합이 소리만 맞춘 이름(한별·은별·예별… — 別·莂·潎·炦에 별(星) 뜻이 없다). exclude 는 `dump-name-flags` 와 런타임 순우리말 추천
+  (`PureKoreanNameEngine.RuntimeExcludedNames` — 2026-12-01, 추천에서만 뺀다)이 함께 읽고, include 는 `dump-name-flags` 만(/name 전용 — 사전에 없는 이름이라 추천에 넣지 않는다)
 - **/hanja·/name 정적 데이터의 플래그 필드 (2026-10-22 S7)** — 값은 모두 1, 아니면 키 생략:
   - hanja-seo.json `nf` = ForbiddenNameHanjaSet(불용 — 이름 생성·추천·/evaluate 배정에서 빠지는 글자, 991자 — 2026-10-27 疝 추가), `wk` = WeakGivenNameHanjaSet(뜻이 약해
     동음 대안이 있으면 양보 — 배제 아님, 885자(2026-10-27 — 夛 포함), nf 글자에는 안 붙음). `dotnet run -- dump-hanja-quality`(루트 hanja-quality.json) → `build_hanja_seo_data.py`
@@ -1248,8 +1256,9 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 - **광고 경계 이동의 남은 것 (2026-11-27)**: 광고 ID 를 켠 운영에서는 홈·/guide·/name·/hanja 인덱스 ↔ 다른 화면 이동이 모두 새 문서라 클라이언트 이동보다 느리다(정적 쪽이라
   체감은 작다고 봄 — 재지 않았다). 운영 확인은 배포 뒤(가짜 값으로): 도구 화면 HTML 에 로더 없음, /guide → '이름 평가' 가 새 문서, 응답 헤더 Referrer-Policy strict-origin,
   광고 요청 url·ref 에 쿼리 없음. 광고 화면의 스크립트가 Navigation API(`navigation.entries()`)로 같은 사이트 이전 기록 주소를 읽는 것은 막지 못한다(브라우저 기능 — 애드센스가
-  그렇게 한다는 근거는 없다). 순우리말 엔진 사전의 genderFit 이 출생 통계와 어긋나는 이름이 있어(이삭 female — /name/이삭 남 823·여 27, 도담·빛가람) 화면 칩에서는 뺐지만
-  성별 거르기에는 그대로 쓰인다(이름 품질 작업). 3글자 큐레이션 조각은 기계적 2 + 1 이라 평가 링크에 한자를 싣지 않는다(데이터에 음절별 한글·한자 표시가 생기면 싣는다)
+  그렇게 한다는 근거는 없다). ~~순우리말 엔진 사전의 genderFit 이 출생 통계와 어긋나는 이름이 있어(이삭 female — /name/이삭 남 823·여 27, 도담·빛가람) 화면 칩에서는 뺐지만
+  성별 거르기에는 그대로 쓰인다~~(2026-12-01 이름 품질 묶음에서 해소 — 이삭 male·도담 neutral 등 출생 통계 구간으로 맞추고 실명 2음절 성별 관문을 더함, 빛가람은 출생 통계에 없어
+  사전 값 그대로. 화면 칩에서 성별을 빼는 것은 그대로 — 위 '순우리말 추천'). 3글자 큐레이션 조각은 기계적 2 + 1 이라 평가 링크에 한자를 싣지 않는다(데이터에 음절별 한글·한자 표시가 생기면 싣는다)
 - ~~**한자 목록 동점 정렬이 빌드 로캘을 따른다**~~ (2026-11-26 해결 — `lib/hanja-seo.ts` `compareByCoreGradeStrokes` 의 마지막 기준을 `new Intl.Collator("en")` 으로 고정, 운영 출력 무변):
   옛 로캘 없는 `a.localeCompare(b)`(2026-06-13 aa6a183 부터)는 이 PC 의 Node(기본 ko-KR — 한자를 독음 순)와 Vercel(en 순)이 같은 순위 글자를 다르게 놓아, 로컬 빌드와 운영이
   독음 쪽 카드 순서 261/489·ItemList 256(15쪽은 구성까지 — 수 臹/須)·글자 상세 '함께 쓰기 좋은 오행' 대표 글자와 같은 음 상위 12(8,404/9,016쪽)에서 달랐다(3파 운영 검증).
