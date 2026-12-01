@@ -351,7 +351,8 @@ public class RequiredCharEngine : IRequiredCharEngine
         if (string.IsNullOrEmpty(name)) return false;
         if (IsBlockedSpelling(lastName, name)) return true;
         var dueumName = $"{ApplyInitialDueum(name[0])}{name[1..]}";
-        return dueumName != name && IsBlockedSpelling(lastName, dueumName);
+        // 원형이 실명(출생 10명 이상)이면 두음 꼴은 보지 않는다 — 공용 관문 NamingPrinciples.WordNameRejectReason 과 같은 규칙(로하 ↛ 노하·리하 ↛ 이하, 2026-12-01)
+        return dueumName != name && !NamingPrinciples.IsRealNameForDueumWordForm(name) && IsBlockedSpelling(lastName, dueumName);
     }
 
     /// <summary>금칙어·생활어 검사 — 원형과 두음 적용형 양쪽에 같은 규칙을 걸기 위해 묶었다.

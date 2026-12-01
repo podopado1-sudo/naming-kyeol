@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (3,564 테스트, 2026-11-27 서버 묶음 뒤 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (3,678 테스트, 2026-12-01 이름 품질 묶음 gate 갈래 뒤 — 다른 갈래와 합치면 달라진다. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.2 (App Router) + React 19.2 + TypeScript 5
@@ -95,7 +95,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 3,564개, 2026-11-27)
+# 테스트 실행 (NameForm.slnx 경유 — 3,678개, 2026-12-01 gate 갈래)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -299,7 +299,9 @@ D:\MyDev\NameForm\
 - **생성 경로 공용 관문**(2026-11-27 BE-4, 2026-12-01 이름 품질 묶음 gate 갈래 — 쓰는 곳은 코드 호출부 그대로이니 호출부를 바꾸면 이 줄도 고칠 것):
   ① `NamingPrinciples.SurnameRejectReason` — 성과 같은 첫 글자(복성은 두 음절), 금칙어 이름 안 + 성·이름 경계 `ForbiddenWordData.ForbiddenAcrossSurname`, 성 경계·성명 전체 손 표
   (`SurnameWordRejectReason` ← `Data/SurnameBoundaryData`). 쓰는 곳: 기본 추천(외자·3음절 경로)·순우리말 사전·3글자 큐레이션·창의(실명 풀·낱말 패턴), 그리고 ②·③ 안.
-  ② `CommonRejectReason` = ① + 두음 자모 규칙 `ViolatesInitialDueum/ApplyInitialDueum`, 생활어 충돌, 낱말 이름 `WordNameRejectReason`(부정 동음 + 생성 전용 낱말 표, 원형과 두음 꼴 둘 다),
+  ② `CommonRejectReason` = ① + 두음 자모 규칙 `ViolatesInitialDueum/ApplyInitialDueum`, 생활어 충돌, 낱말 이름 `WordNameRejectReason`(부정 동음 + 생성 전용 낱말 표, 원형과 두음 꼴 둘 다 —
+  두음 꼴은 원형이 실명(출생 10명 이상 — `IsRealNameForDueumWordForm`)이 아닐 때만 본다: 로하 1,530·리하 1,165·리유 264·로원 134명은 노하·이하·이유·노원으로 읽지 않고 련민(0명) → 연민은 막는다.
+  필수 글자에서 고른 첫 음절에도 같은 규칙이고, 필수 글자 엔진의 앞 거르기 `IsExcludedName` 도 같다 — 2026-12-01 반박 검토, 표 낱말의 두음 역꼴 실명은 `DueumReverseForms_OfTableWords_RealNamesPass` 가 지킨다),
   끝 '-자'·'-숙'(`HasOldGenerationLastSyllable` — '-철'·'-순'은 지금도 쓰여 거르지 않는다). 쓰는 곳: 기본 추천(NamePool — 성별을 넘기지 않는다)·3글자 조합 폴백.
   ③ `CompletedNameRejectReason` = ② + 어색한 짝 음절 + 요청 성별과 반대로 뚜렷이 기우는 이름 `GenderLeanLabel`. 쓰는 곳: 쌍둥이·필수 글자·희귀 성씨.
   ②·③ 밖에서 따로 거는 곳(사전·실명·음역에서 고르는 엔진 — ③을 통째로 걸면 두음 규칙이 ㄹ 첫소리 실명 라연·리윤을, 어색 음절·생활어 규칙이 낱말 패턴 하늘·한빛을 지운다):
@@ -315,7 +317,10 @@ D:\MyDev\NameForm\
   악명 인물 6(김정은·김정일·김일성·이완용·고유정·이영학 — 다른 유명인은 막지 않는다), 주의만 20(허 + 영X·강 + 도X·유 + 서X — 큰 성 × 흔한 첫 음절, 관문은 보지 않고
   `BoundaryCautionFor` 로 찾기만 한다. 카드 '참고할 점'에 싣는 일은 뜻 갈래 몫). 이름 단위 낱말 표를 성 경계에 통째로 걸지 않는다(걸면 성명 474개·흔한 실명 49개가 빠졌다).
   음역 지도 `data/english_korean_names.json` 에서 Daniel '단열'(斷熱)·Ethan '이단'(異端)을 지웠다 — Daniel 은 다니엘('엘' 한자 없음)뿐이라 0개, Ethan 은 이든('든' 한자 없음)뿐이라 0개
-  (화면 예시 '예: Daniel'·'예: Ethan' 이 0개 이름이 됐다 — 프런트 몫). 회귀 `Tests/NameQualityGate1201Tests.cs`(엔진 9종 출력 ∩ 표 = ∅ — 사용자 입력 예외, 손 사례).
+  (그래서 /search·홈 Hero 영어 이름 칸 예시와 입력 오류 문장 `lib/english-name.ts` 의 '예: Daniel'·'예: Ethan'을 Noah 로 바꿨다 — `tests/fix1127-dual.test.mjs` 가 네 곳의 예시마다 후보가 있는지 본다.
+  Daniel 을 넣었을 때의 '엘 음절에 쓸 한자가 없어요' 안내는 사용자 결정 대기). 회귀 `Tests/NameQualityGate1201Tests.cs`(엔진 9종 출력 ∩ 표 = ∅ — 사용자 입력 예외, 손 사례).
+  ⚠️ 프런트 `tests/fix1127-dual.test.mjs` 의 `defaultDualList` 는 이중 이름 기본 목록을 서버 자료(지도·낱말 표·성 경계 표·출생 통계 — C# 소스를 읽는다)로 다시 세는
+  시뮬레이션이다(`DefaultListRejectReason` 과 같은 순서). 관문 코드를 바꾸면 그 함수와 성 김 목록 두 벌(프런트 `SERVER_KIM_DEFAULT`·백엔드 `DualDefaultList_Kim_MatchesFrontendSimulation`)을 함께 고칠 것.
   생성 쪽 생활어 판정 `IsCollisionWithCommonWord` 는 미학 감점과 같은 규칙이고, 대신 고른 자리 밖 음절이 한 글자 생활어
   (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
   낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프(`dotnet run -- dump-gen <출력폴더>` — names.json·fullnames.json)로 다시 볼 것
@@ -1156,7 +1161,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   /evaluate(none)와 다시 갈라진다(링크에 성별을 실으면 점수의 성별 보너스도 바뀐다). ② 용신 배정이 obscure 글자를 앞세운다 — 피 髲 '다리'(피터·소피아)·암 頷 '끄덕일'(리암)·
   루 慺·니 柅(남)·필립(남) 駜 '살찔'·립 粒 '낟알'. 피는 어느 경로든 皮 '가죽'/髲/被 '입을'(彼 '저'는 weak). ③ 토는 土·兎·兔 모두 weak 라 안토니 = 兎 '토끼'(대안 없음).
   ④ 같은 영어 이름도 출생일·출생 시각에 따라 한자가 바뀐다(사이트 설계와 같음 — 시각 09:30 을 넣으면 1,320요청 중 121요청이 바뀜). ⑤ 영어 이름 없이 성별 '무관'으로 받는
-  기본 목록은 지도 파일 순서 앞 20개라 거의 남자 이름(16/20 — 지도에 gender 'none' 항목 0)이다(2026-11-27 부터 무관이면 머리는 '한·영 이중 이름 N가지'만 쓰고
+  기본 목록은 지도 파일 순서 앞 20개라 거의 남자 이름(성 김 14/20 — 2026-12-01 기본 목록 관문 뒤, 옛 16/20. 지도에 gender 'none' 항목 0)이다(2026-11-27 부터 무관이면 머리는 '한·영 이중 이름 N가지'만 쓰고
   '성별에 맞춘'은 성별을 골랐을 때만 — 0개 안내의 '칸을 비워 두면 성별에 맞는 이중 이름을 추천해 드려요'는 남아 있다). ⑥ 데이터 한계 — 한글 음역 음절 123개 중
   57개는 쓸 글자가 없어(레·클·스·트·엘·에 등) 영어 이름 110개 중 65개가 후보 0, 존(John)은 1음절이라 길이 검사로 빠진다
 - ~~**부모 이름 엔진 성씨 뜻**~~ (2026-10-28 부모 엔진 개편으로 해소 — 성씨 한자는 `SurnameData.RepresentativeHanja`, 뜻 매칭은 훈의 낱말 일치):

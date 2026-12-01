@@ -53,8 +53,11 @@ public class NameQualityGate1201Tests
         return (char)(0xAC00 + (newLead * 21 + vowel) * 28 + tail) + name[1..];
     }
 
+    /// <summary>출생 통계 원자료로 본 실명(10명 이상) — 두음 꼴 대조를 건너뛰는 이름(부모가 ㄹ·ㄴ 첫소리 그대로 신고한 이름은 적힌 대로 읽는다, 2026-12-01 반박 검토).</summary>
+    private static bool IsRealNameTenPlus(string name) => NameGenderData.NameCounts(name, minTotal: 10) != null;
+
     private static bool InWordTable(string name, bool withDueum = true)
-        => WordTable.Contains(name) || (withDueum && WordTable.Contains(DueumForm(name)));
+        => WordTable.Contains(name) || (withDueum && !IsRealNameTenPlus(name) && WordTable.Contains(DueumForm(name)));
 
     /// <summary>막는 성 경계 쌍에 걸리는가 — 고른 음절 자리가 그 쌍의 앞부분 안이면 사용자 선택이라 세지 않는다.</summary>
     private static string? BoundaryHit(string lastName, string name, int fixedIndex = -1)
@@ -183,6 +186,133 @@ public class NameQualityGate1201Tests
     public void CommonRejectReason_OldGenerationAndNewWordTables(string name, int fixedIndex, string? expected)
         => Assert.Equal(expected, NamingPrinciples.CommonRejectReason("김", name, fixedIndex));
 
+    [Fact]
+    public void GenderOnlyFullName_ReachesSurnameGateThroughCommonAndCompleted()
+    {
+        // ② ·③ 이 요청 성별을 ① 까지 넘기는지 — 쌍둥이·필수 글자·희귀 성씨 격자에는 '남' 성이 없어 엔진 격자로는 잡히지 않는다
+        Assert.Equal("full-name-word", NamingPrinciples.CompletedNameRejectReason("남", "성미", "female"));
+        Assert.Equal("full-name-word", NamingPrinciples.CommonRejectReason("남", "성미", gender: "female"));
+        Assert.NotEqual("full-name-word", NamingPrinciples.CompletedNameRejectReason("남", "성미", "male"));
+        Assert.NotEqual("full-name-word", NamingPrinciples.CommonRejectReason("남", "성미"));
+    }
+
+    [Theory]
+    // 결정표 R4 — 실명 350명 넘는 낱말형 10개는 부모 엔진 표(WordLikeRealNames)에만 둔다. 공용 표로 옮기면 다른 엔진의 실명(희귀 성씨 1위 승리 등)이 빠진다
+    [InlineData("환희")]
+    [InlineData("우리")]
+    [InlineData("승리")]
+    [InlineData("하라")]
+    [InlineData("영광")]
+    [InlineData("영웅")]
+    [InlineData("은총")]
+    [InlineData("이환")]
+    [InlineData("동해")]
+    [InlineData("신비")]
+    public void ParentOnlyWordLikeRealNames_StayOutOfSharedTables(string name)
+    {
+        Assert.NotNull(NameGenderData.NameCounts(name, minTotal: 351));
+        Assert.False(ForbiddenWordData.IsGeneratedWordName(name), $"{name}: 공용 낱말 표");
+        Assert.False(ForbiddenWordData.IsNegativeHomophoneName(name), $"{name}: 부정 동음 표");
+        Assert.Null(NamingPrinciples.CommonRejectReason("김", name));
+        Assert.Equal("word-name", ParentBasedNamingEngine.QualityRejectReason(name, "김", Array.Empty<string>(), Array.Empty<string>()));
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 두음 꼴 낱말 대조는 실명에 걸지 않는다 (2026-12-01 반박 검토 — 로하·리하)
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>첫 음절의 두음 역꼴 — <see cref="DueumForm"/> 를 거치면 <paramref name="word"/> 가 되는 ㄹ·ㄴ 첫소리 꼴(이 ← 리·니, 노 ← 로, 여 ← 려·녀, 유 ← 류·뉴).</summary>
+    private static IEnumerable<string> ReverseDueumForms(string word)
+    {
+        char c = word[0];
+        if (c < 0xAC00 || c > 0xD7A3) yield break;
+        int code = c - 0xAC00, lead = code / 588, vowel = code % 588 / 28, tail = code % 28;
+        bool iotized = vowel is 2 or 6 or 7 or 12 or 17 or 20;
+        int[] leads = (lead, iotized) switch
+        {
+            (11, true) => new[] { 5, 2 },
+            (2, false) => new[] { 5 },
+            _ => Array.Empty<int>(),
+        };
+        foreach (var l in leads)
+        {
+            var form = (char)(0xAC00 + (l * 21 + vowel) * 28 + tail) + word[1..];
+            if (DueumForm(form) == word) yield return form;
+        }
+    }
+
+    [Fact]
+    public void DueumReverseForms_OfTableWords_RealNamesPass()
+    {
+        // 표 낱말의 두음 역꼴이 실명(10명 이상)이면 관문을 지나야 한다 — 표에 낱말을 더할 때 그 역꼴 실명이 말없이 빠지지 않게
+        // (같은 날 노하·이하·이유·노원을 넣자 로하 1,530·리하 1,165·리유 264·로원 134명이 필수 글자·창의에서 빠졌다). 역꼴 자체가 표에 있으면 원형 검사가 맡는다
+        var bad = new List<string>();
+        var passed = new List<string>();
+        foreach (var w in WordTable)
+            foreach (var r in ReverseDueumForms(w))
+            {
+                if (!IsRealNameTenPlus(r) || WordTable.Contains(r)) continue;
+                if (NamingPrinciples.WordNameRejectReason(r) is { } reason) bad.Add($"{r}({w}): {reason}");
+                else passed.Add(r);
+            }
+        AssertNone(bad, "두음 역꼴이 실명인데 낱말 이름으로 막힘");
+        Assert.All(new[] { "로하", "리하", "리유", "로원" }, n => Assert.Contains(n, passed));
+    }
+
+    [Theory]
+    // 같은 날 낱말 표를 넓히자 두음 꼴로 새로 막혔던 실명(주석 = 두음 꼴) — 필수 글자 로·리·려 첫 자리 2~6위, 창의 실명 풀의 리하
+    [InlineData("로하", 1530)] // 노하('노하다')
+    [InlineData("리하", 1165)] // 이하(以下)
+    [InlineData("리사", 286)]  // 이사
+    [InlineData("로한", 271)]  // 노한
+    [InlineData("리유", 264)]  // 이유(낱말 실명 53명보다 많다)
+    [InlineData("로원", 134)]  // 노원
+    [InlineData("려한", 26)]   // 여한
+    [InlineData("로린", 10)]   // 노린 — 문턱 10명 그대로
+    // 그 전부터 막히던 실명도 같은 규칙으로 풀린다
+    [InlineData("류아", 99)]   // 유아
+    [InlineData("리민", 21)]   // 이민(옛 BT-1 사례 — ToolAccuracyRegressionTests 의 막는 목록에서 옮김)
+    public void DueumForm_OfRealName_IsNotAWordName(string name, long births)
+    {
+        var n = NameGenderData.NameCounts(name, minTotal: 10);
+        Assert.NotNull(n);
+        Assert.Equal(births, n!.Value.m + n.Value.f);
+        Assert.DoesNotContain(name, WordTable);
+        Assert.Contains(DueumForm(name), WordTable); // 두음 꼴이 표에 있어야 이 사례다
+        Assert.Null(NamingPrinciples.WordNameRejectReason(name));
+        Assert.Null(NamingPrinciples.CommonRejectReason("김", name, fixedIndex: 0)); // 필수 글자에서 첫 음절을 고른 경우
+        Assert.False(RequiredCharEngine.IsExcludedName("김", name), name);
+    }
+
+    [Theory]
+    [InlineData("련민", "연민")] // 실명이 아니면 두음 꼴 낱말로 그대로 막는다
+    [InlineData("룡도", "용도")]
+    [InlineData("리복", "이복")]
+    [InlineData("류람", "유람")]
+    public void DueumForm_OfNonRealName_StillWordName(string name, string dueum)
+    {
+        Assert.False(IsRealNameTenPlus(name));
+        Assert.Equal(dueum, DueumForm(name));
+        Assert.Equal("word-name", NamingPrinciples.WordNameRejectReason(name));
+        Assert.Equal("word-name", NamingPrinciples.CommonRejectReason("김", name, fixedIndex: 0));
+        Assert.True(RequiredCharEngine.IsExcludedName("김", name), name);
+    }
+
+    [Theory]
+    [InlineData("로", "로하")]
+    [InlineData("로", "로원")]
+    [InlineData("리", "리하")]
+    public async Task RequiredChar_ChosenFirstSyllable_KeepsRealNameWhoseDueumFormIsAWord(string ch, string expected)
+    {
+        // 반박 검토 재덤프: 필수 글자 첫 자리 '로'의 로하(옛 2위)·로원, '리'의 리하가 두음 꼴 낱말로 사라졌다
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var ln in new[] { "김", "박" })
+        {
+            var names = (await engine.GenerateCandidatesAsync(ln, ch, "first", Birth, "none", "neutral")).Select(c => c.Name).ToList();
+            Assert.Contains(expected, names);
+        }
+    }
+
     [Theory]
     [InlineData("김", "미수", "word-name")]      // 부모 탭 덤프의 생성 낱말(미수·정성·수재·경영·수양·유사·소요·미로)
     [InlineData("김", "정성", "word-name")]
@@ -288,6 +418,19 @@ public class NameQualityGate1201Tests
         AssertNone(bad, "이중 이름 기본 목록이 표에 걸림");
     }
 
+    [Theory]
+    // 프런트 frontend/tests/fix1127-dual.test.mjs 의 SERVER_KIM_DEFAULT 와 같은 목록 — 그 테스트가 서버 자료로 기본 목록을 다시 세어(defaultDualList) 화면 머리 문장을 확인한다.
+    // 엔진(DefaultListRejectReason·지도)을 바꾸면 이 목록과 프런트 시뮬레이션을 함께 고칠 것(2026-12-01 반박 검토 — 단열 삭제가 프런트 테스트를 깨뜨렸다)
+    [InlineData("none", "Philip 필립|John 요한|Peter 피터|Noah 노아|Ryan 라이언|Ryan 리안|Ian 이안|Sean 시안|Nathan 나단|Eugene 유진|Aaron 아론|Isaac 아이작|Isaac 이삭|Liam 리암|Sophia 소피아|Olivia 올리비아|Hannah 한나|Sarah 사라|Naomi 나오미|Maria 마리아")]
+    [InlineData("male", "Philip 필립|John 요한|Peter 피터|Noah 노아|Ryan 라이언|Ryan 리안|Ian 이안|Sean 시안|Nathan 나단|Aaron 아론|Isaac 아이작|Isaac 이삭|Liam 리암|Adam 아담|Anthony 안토니|George 조지|Jonathan 조나단|Jonathan 요나단|Matthew 마태")]
+    [InlineData("female", "Sophia 소피아|Olivia 올리비아|Hannah 한나|Sarah 사라|Naomi 나오미|Maria 마리아|Julia 줄리아|Diana 다이아나|Luna 루나|Nina 니나|Rosa 로사|Yuna 유나|Hana 하나|Rina 리나|Sera 세라|Nara 나라|Sora 소라|Irene 아이린|Irene 이린|Vivian 비비안")]
+    public async Task DualDefaultList_Kim_MatchesFrontendSimulation(string gender, string expected)
+    {
+        var engine = new DualNameEngine(_saju, _yongshin);
+        var list = await engine.GenerateDualNamesAsync("김", null, Birth, gender, "neutral");
+        Assert.Equal(expected.Split('|'), list.Select(c => $"{c.EnglishEquivalent} {c.KoreanName}").ToArray());
+    }
+
     [Fact]
     public async Task DualUserEnteredName_NotFiltered_AndEmptyResultHandled()
     {
@@ -298,6 +441,9 @@ public class NameQualityGate1201Tests
         // Daniel 은 다니엘('엘' 음절에 쓸 한자 없음)만 남아 0개 — 예외 없이 빈 목록
         var daniel = await engine.GenerateDualNamesAsync("김", "Daniel", Birth, "male", "neutral");
         Assert.Empty(daniel);
+        // Ethan 도 이든('든' 음절에 쓸 한자 없음)만 남아 0개 — 그래서 화면 예시(/search·Hero·입력 오류 문장)를 Noah 로 바꿨다
+        Assert.Empty(await engine.GenerateDualNamesAsync("김", "Ethan", Birth, "male", "neutral"));
+        Assert.NotEmpty(await engine.GenerateDualNamesAsync("김", "Noah", Birth, "male", "neutral"));
     }
 
     [Fact]

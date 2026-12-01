@@ -641,6 +641,7 @@ public static class NamingPrinciples
     /// <summary>
     /// 이름이 생성 전용 낱말 이름이거나 부정 동음 이름인가 — 원형과 두음 적용형(련민 → 연민·룡도 → 용도) 둘 다(통과면 null).
     /// negative-homophone = <see cref="ForbiddenWordData.IsNegativeHomophoneName"/>(원형), word-name = <see cref="ForbiddenWordData.IsGeneratedWordName"/>(원형) 또는 두음 꼴이 둘 중 하나.
+    /// 두음 꼴은 원형이 실명(출생 10명 이상 — <see cref="DueumWordFormRealNameMin"/>)이 아닐 때만 본다.
     /// ②(<see cref="CommonRejectReason"/>) 안에서 쓰고, 사전·실명에서 이름을 고르는 창의·부모 기반이 따로 부른다(2026-12-01).
     /// </summary>
     public static string? WordNameRejectReason(string name)
@@ -649,10 +650,24 @@ public static class NamingPrinciples
         if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
         if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
         var dueumName = ApplyInitialDueum(name[0]) + name[1..];
-        if (dueumName != name && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
+        if (dueumName != name && !IsRealNameForDueumWordForm(name)
+            && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
             return "word-name";
         return null;
     }
+
+    /// <summary>
+    /// 두음 꼴 낱말 대조를 건너뛰는 실명 문턱 — 출생신고 10명 이상(생성 전용 중립 낱말 표의 기준·한 글자 생활어 문턱과 같다, 2026-12-01 반박 검토).
+    /// 부모가 ㄹ·ㄴ 첫소리 그대로 신고한 이름은 적힌 대로 읽는다 — 로하(1,530명)를 노하('노하다')로, 리하(1,165)를 이하(以下)로, 리유(264)를 이유로, 로원(134)을 노원으로
+    /// 읽지 않는다. 같은 날 낱말 표를 넓히자 두음 꼴 대조가 이런 실명 14개(4,018명 — 필수 글자 로·리 첫 자리 2~6위, 창의 실명 풀의 리하)를 새로 막았다.
+    /// 그 전부터 막히던 실명 10개(류아 99·령아 43·로지 36·래연 36·리자 22·리민 21·려아 19·래한 18·류신 12·래진 10)도 함께 풀린다.
+    /// 실명이 아닌 조합(련민 → 연민·룡도 → 용도·리복 → 이복)은 그대로 막는다. 필수 글자 엔진의 앞 거르기(RequiredCharEngine.IsExcludedName)도 같은 규칙이다.
+    /// </summary>
+    public const long DueumWordFormRealNameMin = 10;
+
+    /// <summary>원형 이름이 실명(출생 <see cref="DueumWordFormRealNameMin"/>명 이상)이라 두음 꼴 낱말 대조를 건너뛰는가. 통계 파일이 없으면 false(옛 규칙 — 두음 꼴도 본다).</summary>
+    public static bool IsRealNameForDueumWordForm(string name)
+        => NameGenderData.NameCounts(name, DueumWordFormRealNameMin) != null;
 
     /// <summary>
     /// 옛 세대 끝 음절 — '-자(子)'(윤자·영자)와 '-숙(淑)'(호숙·예숙 — 2026-12-01, 실명 0명이 필수 글자·쌍둥이에 나왔다). 출생 통계 2008~2019 에서
