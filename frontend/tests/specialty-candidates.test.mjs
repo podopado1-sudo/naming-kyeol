@@ -146,9 +146,16 @@ test("3글자 평가 링크 한자 — 한자 조각은 그 한자, 두 음절 �
   const one = (name, nameType, components) =>
     wrapThreeSyllableResponse([{ name, fullName: `김${name}`, meaning: "", nameType, components, pronunciationScore: 70, phonologyNotes: [] }], "김")
       .categories[0].names[0];
-  // 혼합 큐레이션(한자 조각 없음) — 서버가 앞 두 음절 + 끝 음절로 기계적으로 잘라(솔이슬 → 솔이 + 슬) 어느 음절이 한글인지 모른다 → 싣지 않는다
+  // 한자 조각 없는 혼합 — 서버가 앞 두 음절 + 끝 음절로 기계적으로 잘라(솔이슬 → 솔이 + 슬) 어느 음절이 한글인지 모른다 → 싣지 않는다
+  // (2026-12-01 부터 이 꼴은 한자 열 없이 남긴 옛 혼합 큐레이션 6개뿐 — 누리서는 아래 한자 열 꼴로 온다)
   assert.equal(one("누리서", "mixed", ["누리", "서"]).evaluateHanja, undefined);
   assert.equal(one("솔이슬", "mixed", ["솔이", "슬"]).evaluateHanja, undefined);
+  // 혼합 큐레이션 — 서버가 한자 열로 만든 조각(data/three-syllable-curated.json hanja '--瑞'·'--彬'·'-燦-')
+  assert.equal(one("누리서", "mixed", ["누리", "瑞(서)"]).evaluateHanja, "--瑞");
+  assert.equal(one("하늘빈", "mixed", ["하늘", "彬(빈)"]).evaluateHanja, "--彬");
+  const chan = one("별찬해", "mixed", ["별", "燦(찬)", "해"]);
+  assert.equal(chan.evaluateHanja, "-燦-");
+  assert.equal(chan.hanja, undefined, "한자가 일부뿐이면 카드 한자 자리는 한글 이름 그대로");
   // 혼합 생성 조합 — 한글 조각은 '한자 없이', 한자 조각은 그 한자
   assert.equal(one("이슬혜", "mixed", ["이슬", "惠(혜)"]).evaluateHanja, "--惠");
   // 혼합 — 온누 + 主(주): 한자 조각은 그 한자
@@ -159,8 +166,12 @@ test("3글자 평가 링크 한자 — 한자 조각은 그 한자, 두 음절 �
   const yoho = one("요호주", "hanja", ["耀(요)", "虎(호)", "主(주)"]);
   assert.equal(yoho.evaluateHanja, "耀虎主");
   assert.equal(yoho.hanja, "耀虎主");
-  // 한자 — 큐레이션 이름(예준서)은 엔진이 한자를 주지 않는다 → 모두 자동 = 지정 없음(예전 링크 그대로)
+  // 한자 — 한자 조각이 하나도 없으면(옛 큐레이션 꼴 — 예준서) 모두 자동 = 지정 없음(예전 링크 그대로)
   assert.equal(one("예준서", "hanja", ["예", "준", "서"]).evaluateHanja, undefined);
+  // 한자 큐레이션 — 2026-12-01 부터 음절마다 한자 열 조각(해나은 海娜恩)이라 카드 한자 자리와 평가 링크에 싣는다
+  const haena = one("해나은", "hanja", ["海(해)", "娜(나)", "恩(은)"]);
+  assert.equal(haena.evaluateHanja, "海娜恩");
+  assert.equal(haena.hanja, "海娜恩");
   // 순우리말 — 모두 '-'
   assert.equal(one("은하수", "pure-korean", ["은하", "수"]).evaluateHanja, "---");
   // 조각을 이어 이름과 다르면(모양을 모름) 싣지 않는다
