@@ -87,6 +87,26 @@ public class NameQualityMeaning1201Tests
         Assert.Single(ex.Cautions, c => c.Contains(word, StringComparison.Ordinal));
     }
 
+    [Theory]
+    // 합친 뒤 런타임 검증(2026-12-01): 막지 않는 성 경계(주의만 — 큰 성 × 흔한 첫 음절)가 결정표대로 참고할 점에 한 줄로 실려야 하는데 빠져 있었다(허영주 cautions [])
+    [InlineData("허", "영주", "성 경계 — 성씨와 이어 읽으면 '허영'으로 들릴 수 있음")]
+    [InlineData("강", "도윤", "성 경계 — 성씨와 이어 읽으면 '강도'로 들릴 수 있음")]
+    [InlineData("유", "서준", "성 경계 — 성씨와 이어 읽으면 '유서'로 들릴 수 있음")]
+    public async Task Cautions_SurnameBoundaryCaution_OneLine(string lastName, string name, string expected)
+    {
+        var ex = await _explanation.GenerateDetailedReasonsAsync(name, lastName, 70, 70, 60, "none", "neutral", null);
+        Assert.Contains(expected, ex.Cautions);
+    }
+
+    [Theory]
+    [InlineData("김", "서준")]   // 주의 표에 없는 성
+    [InlineData("허", "지우")]   // 같은 성이라도 앞부분이 다르다
+    public async Task Cautions_NoSurnameBoundaryCaution_WhenNotInTable(string lastName, string name)
+    {
+        var ex = await _explanation.GenerateDetailedReasonsAsync(name, lastName, 70, 70, 60, "none", "neutral", null);
+        Assert.DoesNotContain(ex.Cautions, c => c.StartsWith("성 경계 — ", StringComparison.Ordinal));
+    }
+
     // ── 추천 근거 줄: '— X + Y 카테고리 조합' 꼬리 없음(결정표 meaning.reasonLine) ──
 
     [Fact]

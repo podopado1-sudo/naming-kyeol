@@ -152,6 +152,8 @@ public static class NamingPrinciples
     private const double LeanStart = 0.60;      // 감점 시작 (반대 성별 비율)
     private const double LeanMaxPenalty = 0.45; // 최대 감점 (바닥 fit 0.55)
     private const double LabelThreshold = 0.70; // 라벨/탑픽 제외 기준
+    /// <summary>생성 관문 성별 판정에서 이름 자체 통계를 (가운데로 당겨) 쓰는 최소 출생 수 — 10~19명 구간(<see cref="LeansOppositeGender"/>)</summary>
+    public const long SmallSampleGenderMinBirths = 10;
 
     /// <summary>
     /// 요청 성별의 '반대'로 기우는 정도(0~1) + 요청 성별의 절대 사용량(양성 공용 판정).
@@ -800,6 +802,17 @@ public static class NamingPrinciples
     public static bool LeansOppositeGender(string name, string gender, int fixedIndex = -1)
     {
         if (gender is not ("male" or "female") || string.IsNullOrEmpty(name) || name.Length != 2) return false;
+        // 출생 10~19명 이름 — 이름 통계 문턱(20)에 못 미쳐 음절 통계로 판정했는데, 실명 먼저 순서(필수 글자 RealNameMinBirths 10)가 이 구간을 앞으로 올리자
+        // 남아 요청 상위에 여성 90% 이름이 왔다(2026-12-01 합친 뒤 런타임 검증). 이 구간만 이름 자체 통계를 가운데로 당겨((f+2)/(n+4)) 같은 70% 문턱으로 본다.
+        // 미학 성별 적합(GenderLean — /name 점수)은 그대로다 — 이 판정은 생성 관문에서만 쓴다.
+        // 사용자가 끝 음절을 고른 경우(fixedIndex 1)는 아래 11/27 원칙(짝 음절 통계) 그대로 — 고른 음절의 성별 결로 결과가 비지 않게(여아 + '준' 끝·烈 끝)
+        if (fixedIndex != 1 && !ManualGenderLean.ContainsKey(name) && NameGenderData.NameCounts(name) == null
+            && NameGenderData.NameCounts(name, SmallSampleGenderMinBirths) is { } small)
+        {
+            double smoothedFemale = (small.f + 2.0) / (small.m + small.f + 4.0);
+            double oppositeSmall = gender == "female" ? 1.0 - smoothedFemale : smoothedFemale;
+            return oppositeSmall >= LabelThreshold;
+        }
         if (fixedIndex != 1 || NameGenderData.NameCounts(name) != null || ManualGenderLean.ContainsKey(name))
             return GenderLeanLabel(name, gender) != null;
         var femaleRatio = NameGenderData.FemaleRatioForFirstSyllable(name[..1]);

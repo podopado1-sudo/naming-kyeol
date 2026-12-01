@@ -288,6 +288,12 @@ public class ExplanationEngine : IExplanationEngine
             cautions.Add(hit.Note.Replace("부정 연상 감점 — ", "부정 연상 — ", StringComparison.Ordinal));
         }
 
+        // 막지 않는 성 경계 — 큰 성 × 흔한 첫 음절이라 생성은 거르지 않는 쌍(SurnameBoundaryData.SurnameBoundaryCautions — 허 + 영X '허영'·강 + 도X '강도'·유 + 서X '유서')은
+        // 카드·평가에 한 줄로만 알린다(2026-12-01 결정표 meaning.cautions — 합친 뒤 런타임 검증에서 빠진 것을 찾음). 위 줄들이 같은 낱말을 이미 말했으면 넣지 않는다
+        if (SurnameBoundaryData.BoundaryCautionFor(lastName, name) is { } boundary
+            && !cautions.Any(c => c.Contains($"'{boundary.Reading}'", StringComparison.Ordinal)))
+            cautions.Add($"성 경계 — 성씨와 이어 읽으면 '{boundary.Reading}'{KoreanUtils.EuroRo(boundary.Reading)} 들릴 수 있음");
+
         // 생활어 충돌 — 미학 표 '생활어와 충돌' 감점과 같은 판정·같은 낱말(김사과)
         if (AestheticEngine.CommonWordCollisionOf(name) is { } commonWord)
             cautions.Add(commonWord == name
