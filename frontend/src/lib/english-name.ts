@@ -19,7 +19,7 @@ export function englishNameProblem(value: string): string | null {
     return `영어 이름은 ${ENGLISH_NAME_MAX}자 이내로 입력해 주세요.`;
   if (!ENGLISH_NAME_PATTERN.test(v))
     return /[ㄱ-ㆎ가-힣]/.test(v)
-      ? "영문으로 입력해 주세요 (예: Daniel). 한글로 쓰면 영어 겸용 이름을 찾지 못해요."
-      : "영문 알파벳으로 입력해 주세요 (예: Daniel).";
+      ? "영문으로 입력해 주세요 (예: Noah). 한글로 쓰면 영어 겸용 이름을 찾지 못해요."
+      : "영문 알파벳으로 입력해 주세요 (예: Noah).";
   return null;
 }
