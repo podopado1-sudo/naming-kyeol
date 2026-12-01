@@ -10,6 +10,8 @@ namespace NameForm.Application.Engines;
 public class ThreeSyllableEngine : IThreeSyllableEngine
 {
     // ── 순우리말 앞 조각 (prefix, 2음절) ──
+    // 2026-12-01 이름 품질: '온누'(온누리를 자른 조각 — 낱말이 아니다. 혼합 폴백 접두 중 가장 많아 온누주 175·온누혜 170줄)를 지우고,
+    // 뜻의 '(고어)' 주석을 뺐다(조합 뜻에 '온 세상(고어) + …'로 그대로 실렸다). '다울'·'미나' 뜻은 검증에서 확인만으로 둔 것이라 그대로다
     private static readonly List<MorphemeEntry> _prefixes = new()
     {
         new("여울", "여울물, 물이 흐르는 곳", "female", "soft"),
@@ -20,7 +22,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         new("가을", "가을, 풍요로운 계절", "female", "soft"),
         new("새벽", "새벽, 여명", "neutral", "strong"),
         new("나래", "날개, 비상", "neutral", "neutral"),
-        new("아라", "바다(고어), 아름다운 바다", "female", "soft"),
+        new("아라", "바다, 아름다운 바다", "female", "soft"),
         new("다온", "좋은 일이 다 온다", "neutral", "soft"),
         new("가온", "가운데, 중심", "neutral", "neutral"),
         new("하루", "하루, 소중한 하루", "neutral", "neutral"),
@@ -28,23 +30,24 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         new("보라", "보라색, 고귀한 빛깔", "female", "soft"),
         new("누리", "세상, 온 세상", "neutral", "neutral"),
         new("채운", "채우다, 가득 채우다", "neutral", "strong"),
-        new("한울", "큰 울타리, 하늘(고어)", "male", "strong"),
+        new("한울", "큰 울타리, 하늘", "male", "strong"),
         new("노을", "노을, 저녁놀", "female", "soft"),
         new("마루", "꼭대기, 산마루", "male", "strong"),
         new("나린", "내리다, 하늘에서 내리는", "female", "soft"),
-        new("다솜", "사랑(고어)", "female", "soft"),
-        new("라온", "즐거운(고어)", "neutral", "soft"),
+        new("다솜", "사랑", "female", "soft"),
+        new("라온", "즐거운", "neutral", "soft"),
         new("바람", "바람, 자유로운 바람", "male", "strong"),
         new("소담", "생김새가 탐스러운", "female", "soft"),
         new("푸른", "푸르다, 청량한", "neutral", "strong"),
         new("별빛", "별의 빛", "female", "soft"),
-        new("미르", "용(고어)", "male", "strong"),
-        new("온누", "온 세상(고어)", "neutral", "neutral"),
+        new("미르", "용", "male", "strong"),
         new("찬솔", "찬란한 소나무", "male", "strong"),
         new("다울", "다스리다, 다스림", "male", "strong"),
     };
 
     // ── 순우리말 뒤 조각 (suffix, 1음절) ──
+    // 2026-12-01: '님'(존경하는 분)을 뺐다 — 이 조각은 '새벽님·라온님·하루님'처럼 이름 끝이 호칭 접미사로 읽히는 꼴만 만든다
+    // (끝 '-요'를 거르는 것과 같은 부류 — 모든 성 × 성별 3 × 톤 3 × 50개 격자에서 591줄·최고 25위, 톤 중립 30개 덤프에는 0줄)
     private static readonly List<MorphemeEntry> _suffixes = new()
     {
         new("결", "결, 순수한 결", "neutral", "soft"),
@@ -54,7 +57,6 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         new("솔", "소나무, 곧은 나무", "neutral", "strong"),
         new("별", "별, 반짝이는 별", "female", "soft"),
         new("꽃", "꽃, 아름다운 꽃", "female", "soft"),
-        new("님", "님, 존경하는 분", "neutral", "neutral"),
         new("비", "비, 촉촉한 비", "female", "soft"),
         new("달", "달, 밝은 달빛", "female", "soft"),
         new("봄", "봄, 시작의 계절", "female", "soft"),
@@ -76,6 +78,39 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     {
         "사과", "바나나", "자동차", "의자", "책상", "침대", "신발", "가방"
     };
+
+    // ── 조합 폴백 전용 거르기 (2026-12-01 이름 품질) ──
+    // 조합 폴백은 조각을 이어 붙여 3음절을 만들어, 이름 전체가 낱말이 아니어도 안의 두 음절이 낱말로 읽혔다(김요태국·김원세태 — 11/27 런타임 검증,
+    // 김·여아·강함·한자 30개의 11~30위). 공용 낱말 표(ForbiddenWordData)는 2음절 이름과 완전 일치로 보므로 3음절 폴백은 두 음절 창마다 본다.
+    // 아래 표는 공용 표에 없지만 폴백 창으로 나온 낱말이다 — 모든 성 × 성별 3 × 톤 3 × 유형 3 × 50개 격자 출력의 창을 사람이 보고 골랐다.
+    // 큐레이션 이름에는 창 검사를 하지 않는다(은하수 ⊃ 하수 — 손으로 고른 이름이다).
+
+    /// <summary>공용 낱말 표 밖에서 폴백 두 음절 창으로 나온 낱말(나라 이름·부정·사물 — 격자 덤프 손 검수).</summary>
+    private static readonly HashSet<string> FallbackWindowWords = new(StringComparer.Ordinal)
+    {
+        // 11/27 런타임 검증: 태국(나라 이름 — 실명 10명이라 공용 중립 표에 넣을 수 없다)·세태(世態)
+        "태국", "세태",
+        // 부정·형벌·죽음(2026-12-01 격자 — 괄호는 그 창이 든 폴백 이름): 수형 受刑(수형지)·태형 笞刑(태형리)·유형 流刑(유형지 = 유형지 流刑地)·
+        // 승하 昇遐(승하태)·소복 素服(소복아)·요승 妖僧(요승태)·소인 小人(소인호)·원시 原始(원시중)·리기 利己(누리기)·운우 雲雨(채운우)
+        "수형", "태형", "유형", "승하", "소복", "요승", "소인", "원시", "리기", "운우",
+        // 낱말로 먼저 읽히는 말: 형태(형태호)·시중(윤시중)·원소(원소혜)·건수(준건수)·요철(요철리)·승리(희승리)·태세(광태세)·운하(채운하)·동태(동태희)·
+        // 재건(현재건)·중유(규중유)·운세(채운세)·루주(하루주)·벽지(새벽지)·희소(희소태 — 稀少), 둘째 판(위를 막은 뒤 새로 나온 창): 요동(요동국)·정세(정세건)·소중(소중미)
+        "형태", "시중", "원소", "건수", "요철", "승리", "태세", "운하", "동태", "재건", "중유", "운세", "루주", "벽지", "희소",
+        "요동", "정세", "소중",
+        // 셋째 판(폴백 성별 거르기 뒤): 경리 經理(경리태)·태동 胎動(태동국)
+        "경리", "태동",
+        // 말끝 조각(세요하)
+        "세요",
+    };
+
+    /// <summary>
+    /// 조합 폴백이 만들면 안 되는 이름 — 큐레이션에서 지운 비표준 표기 '보라빛'(표준 '보랏빛')과 같은 꼴(사이시옷 자리 — '바닷빛').
+    /// 접두 '보라'·'바다' + 접미 '빛' 조합이 같은 이름을 다시 만든다.
+    /// </summary>
+    private static readonly HashSet<string> FallbackExcludedNames = new(StringComparer.Ordinal) { "보라빛", "바다빛" };
+
+    /// <summary>문장 어미·호칭으로 읽히는 끝 음절 — '…국요'처럼 이름 끝이 '-요'면 말끝처럼 들린다(11/27 런타임 검증).</summary>
+    private static readonly HashSet<char> SentenceEndingSyllables = new() { '요' };
 
     // ── 큐레이션된 3글자 이름 DB ──
     // data/three-syllable-curated.json에서 로드. 하드코딩 제거 (2026-04, B-2 후속 옵션 B Step 1)
@@ -257,6 +292,9 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             && !ContainsCollisionWord(c.Name)
             // 생성 경로 공용 거르기(NamingPrinciples.SurnameRejectReason, 2026-11-27 BE-4): 성과 같은 첫 글자(이 + 이슬윤), 공용 금칙어(이름 안·성과 이름 경계)
             && NamingPrinciples.SurnameRejectReason(lastName, c.Name) == null
+            // 이름 전체가 생성 전용 낱말·부정 동음(원형과 두음 꼴) — 큐레이션에도 건다(2026-12-01 R6 G7, 한자 조합 폴백의 CommonRejectReason 과 같은 판정).
+            // 3음절은 지금 표와 거의 겹치지 않는다 — 표가 늘면 따라온다
+            && WordNameReason(c.Name) == null
             // 음운 하드필터 (2026-04-21 옵션 C Phase 2):
             // 존재 불가 이름(박가/밥보/맛다류 동일자음 중복)만 배제.
             // 경음화/비음화/격음화 등 자연 변동은 통과.
@@ -382,11 +420,16 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     }
 
     /// <summary>
-    /// 큐레이션 이름의 Components 생성
-    /// hanja 타입: 1글자씩 3개 / pure-korean, mixed: prefix(2) + suffix(1)
+    /// 큐레이션 이름의 Components 생성.
+    /// 한자 열(<see cref="CuratedThreeSyllableEntry.Hanja"/>)이 있으면 그것으로 나눈다 — 한자 음절은 조합 폴백과 같은 '海(해)' 꼴, 이어진 한글 음절은 한 조각
+    /// (하늘빈 '--彬' → 하늘 + 彬(빈), 별찬해 '-燦-' → 별 + 燦(찬) + 해). 화면(lib/specialty-candidates.ts)이 이 꼴의 한자를 카드 한자 자리와 평가 링크로 옮긴다.
+    /// 한자 열이 없거나 꼴이 맞지 않으면 옛 규칙: hanja 타입은 1글자씩 3개, pure-korean·mixed 는 앞 두 음절 + 끝 음절
     /// </summary>
-    private static List<string> BuildCuratedComponents(CuratedThreeSyllableEntry curated)
+    public static List<string> BuildCuratedComponents(CuratedThreeSyllableEntry curated)
     {
+        var byColumn = ComponentsFromHanjaColumn(curated.Name, curated.Hanja);
+        if (byColumn != null) return byColumn;
+
         if (curated.NameType == "hanja")
         {
             // 한자 3글자: 각 글자를 독립 요소로
@@ -404,6 +447,33 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             curated.Name[..2],
             curated.Name[2..],
         };
+    }
+
+    /// <summary>
+    /// 한자 열 → 조각. 열은 이름과 같은 수의 표시(한자 한 글자 또는 '-')여야 하고 한자가 하나 이상이어야 한다 — 아니면 null(옛 규칙으로).
+    /// 한자는 Rune 으로 센다(확장 영역 글자도 한 칸).
+    /// </summary>
+    private static List<string>? ComponentsFromHanjaColumn(string name, string? hanja)
+    {
+        if (string.IsNullOrEmpty(hanja)) return null;
+        var marks = hanja.EnumerateRunes().Select(r => r.ToString()).ToList();
+        if (marks.Count != name.Length || marks.All(m => m == "-")) return null;
+
+        var pieces = new List<string>();
+        var korean = new System.Text.StringBuilder();
+        for (int i = 0; i < name.Length; i++)
+        {
+            if (marks[i] == "-")
+            {
+                korean.Append(name[i]);
+                continue;
+            }
+            if (!HanjaData.IsHanCodePoint(marks[i])) return null;
+            if (korean.Length > 0) { pieces.Add(korean.ToString()); korean.Clear(); }
+            pieces.Add($"{marks[i]}({name[i]})");
+        }
+        if (korean.Length > 0) pieces.Add(korean.ToString());
+        return pieces;
     }
 
     /// <summary>
@@ -451,6 +521,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                 if (name.Length != 3) continue;
                 if (seen.Contains(name)) continue;
                 seen.Add(name);
+                if (FallbackRejectReason(name, gender) != null) continue; // 낱말 창·말끝·지운 표기(보라빛)
 
                 var fullName = lastName + name;
                 var pronScore = EvaluateFourSyllablePronunciation(lastName, name);
@@ -497,6 +568,9 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
 
         // 성별/톤 필터
         allHanja = FilterHanjaByGenderTone(allHanja, gender, tone);
+        // 약자 양보 — 같은 독음에 약자 아닌 글자가 이 풀에 있으면 약자를 뺀다(HanjaSelector.Select 와 같은 규칙, 2026-12-01).
+        // 옛 풀은 불용만 걸러 嬪 '아내 빈'(彬 이 있는데)·主 '임금 주/주인 주'·虎 '범 호'가 조합에 그대로 들어갔다(11/27 런타임 검증 — 요태빈 耀太嬪)
+        allHanja = YieldWeakToAlternatives(allHanja);
 
         // ── Tier 1: Core Dataset v1 (검수 완료) ─────────────────────────
         var coreHanja = allHanja.Where(h => h.Source == "Core_v1").ToList();
@@ -518,31 +592,31 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         var conceptTier2 = SortByQuality(tier2.Where(h => h.Category == "개념").ToList());
 
         // ── 1순위: Core × Core × Core 조합 ───────────────────────────────
-        GenerateThreeHanjaCombos(natureCore,  virtueCore,  conceptCore, lastName, results, seen, maxPerList: 10);
-        GenerateThreeHanjaCombos(virtueCore,  conceptCore, natureCore,  lastName, results, seen, maxPerList: 10);
-        GenerateThreeHanjaCombos(conceptCore, natureCore,  virtueCore,  lastName, results, seen, maxPerList: 10);
-        GenerateThreeHanjaCombos(natureCore,  natureCore,  virtueCore,  lastName, results, seen, maxPerList: 8);
-        GenerateThreeHanjaCombos(virtueCore,  virtueCore,  conceptCore, lastName, results, seen, maxPerList: 8);
+        GenerateThreeHanjaCombos(natureCore,  virtueCore,  conceptCore, lastName, gender, results, seen, maxPerList: 10);
+        GenerateThreeHanjaCombos(virtueCore,  conceptCore, natureCore,  lastName, gender, results, seen, maxPerList: 10);
+        GenerateThreeHanjaCombos(conceptCore, natureCore,  virtueCore,  lastName, gender, results, seen, maxPerList: 10);
+        GenerateThreeHanjaCombos(natureCore,  natureCore,  virtueCore,  lastName, gender, results, seen, maxPerList: 8);
+        GenerateThreeHanjaCombos(virtueCore,  virtueCore,  conceptCore, lastName, gender, results, seen, maxPerList: 8);
 
         // Core "기타"도 검수 완료자이므로 허용 (NamePoolEngine과 동일 정책)
         if (results.Count < 80)
         {
-            GenerateThreeHanjaCombos(natureCore, virtueCore,  otherCore, lastName, results, seen, maxPerList: 8);
-            GenerateThreeHanjaCombos(natureCore, otherCore,   virtueCore, lastName, results, seen, maxPerList: 6);
+            GenerateThreeHanjaCombos(natureCore, virtueCore,  otherCore, lastName, gender, results, seen, maxPerList: 8);
+            GenerateThreeHanjaCombos(natureCore, otherCore,   virtueCore, lastName, gender, results, seen, maxPerList: 6);
         }
 
         // ── 2순위: Core × Tier2 (Core 풀이 모자랄 때 보충) ───────────────
         if (results.Count < 50)
         {
-            GenerateThreeHanjaCombos(natureCore, virtueCore, conceptTier2, lastName, results, seen, maxPerList: 6);
-            GenerateThreeHanjaCombos(virtueCore, natureCore, virtueTier2,  lastName, results, seen, maxPerList: 6);
-            GenerateThreeHanjaCombos(natureCore, virtueTier2, conceptCore, lastName, results, seen, maxPerList: 6);
+            GenerateThreeHanjaCombos(natureCore, virtueCore, conceptTier2, lastName, gender, results, seen, maxPerList: 6);
+            GenerateThreeHanjaCombos(virtueCore, natureCore, virtueTier2,  lastName, gender, results, seen, maxPerList: 6);
+            GenerateThreeHanjaCombos(natureCore, virtueTier2, conceptCore, lastName, gender, results, seen, maxPerList: 6);
         }
 
         // ── 3순위: Tier2 × Tier2 × Tier2 폴백 (매우 드물게 발동) ────────
         if (results.Count < 20)
         {
-            GenerateThreeHanjaCombos(natureTier2, virtueTier2, conceptTier2, lastName, results, seen, maxPerList: 6);
+            GenerateThreeHanjaCombos(natureTier2, virtueTier2, conceptTier2, lastName, gender, results, seen, maxPerList: 6);
         }
 
         return results;
@@ -557,6 +631,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         List<HanjaData.HanjaInfo> list2,
         List<HanjaData.HanjaInfo> list3,
         string lastName,
+        string gender,
         List<ThreeSyllableCandidate> results,
         HashSet<string> seen,
         int maxPerList)
@@ -585,6 +660,8 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                     // 생성 경로 공용 관문(NamingPrinciples.CommonRejectReason — 성과 같은 첫 글자·금칙어(이름 안·성 경계)·생활어·부정 동음·생성 전용 낱말).
                     // 옛 조합은 엔진 안 금칙어 14단어만 봤다
                     if (NamingPrinciples.CommonRejectReason(lastName, name) != null) continue;
+                    // 3음절 폴백 전용 — 두 음절 창의 낱말(태국·세태)·말끝 '-요'(2026-12-01)
+                    if (FallbackRejectReason(name, gender) != null) continue;
 
                     var pronScore = EvaluateFourSyllablePronunciation(lastName, name);
                     if (pronScore < 30) continue;
@@ -643,6 +720,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             .Where(h => !string.IsNullOrEmpty(h.Reading) && h.Reading.Length == 1 && HanjaSelector.IsUsableNameHanja(h))
             .ToList();
         hanjaList = FilterHanjaByGenderTone(hanjaList, gender, tone);
+        hanjaList = YieldWeakToAlternatives(hanjaList); // 약자 양보(한자 조합과 같은 규칙 — 主·虎)
 
         // 결정론적 정렬: Core_v1/S등급/대법원 가점 순, 동점은 Character Ordinal
         var meaningfulHanja = SortByQuality(
@@ -655,10 +733,14 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         {
             foreach (var hanja in meaningfulHanja)
             {
+                // 2음절 순우리말 낱말 뒤 '아'(娥·雅) — 받침 뒤는 부르는 말(새벽아·소담아), 모음 뒤는 모음이 이어진 어색한 꼴(누리아·나래아·미나아)이다
+                // (2026-12-01 검증 — 받침 유무와 관계없이 막는다. 덤프 25~30위)
+                if (hanja.Reading == "아") continue;
                 var name = prefix.Text + hanja.Reading;
                 if (name.Length != 3) continue;
                 if (seen.Contains(name)) continue;
                 seen.Add(name);
+                if (FallbackRejectReason(name, gender) != null) continue;
 
                 var fullName = lastName + name;
                 var pronScore = EvaluateFourSyllablePronunciation(lastName, name);
@@ -670,7 +752,8 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                 {
                     Name = name,
                     FullName = fullName,
-                    Meaning = $"{prefix.Meaning} + {hanja.Meaning ?? hanja.Reading}",
+                    // 한자 뜻은 그 독음의 훈 하나(GlossForReading — 옛 뜻은 사전 Meaning 통째라 '임금 주/주인 주/심지 주'·'바꿀 태/기쁠 태, 날카로울 예'가 실렸다)
+                    Meaning = $"{prefix.Meaning} + {GlossOf(hanja)}",
                     NameType = "mixed",
                     Components = new List<string> { prefix.Text, $"{hanja.Character}({hanja.Reading})" },
                     PronunciationScore = adjustedScore,
@@ -698,6 +781,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                     if (name.Length != 3) continue;
                     if (seen.Contains(name)) continue;
                     seen.Add(name);
+                    if (FallbackRejectReason(name, gender) != null) continue;
 
                     var fullName = lastName + name;
                     var pronScore = EvaluateFourSyllablePronunciation(lastName, name);
@@ -709,7 +793,7 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                     {
                         Name = name,
                         FullName = fullName,
-                        Meaning = $"{h1.Meaning ?? h1.Reading} + {h2.Meaning ?? h2.Reading} + {suffix.Meaning}",
+                        Meaning = $"{GlossOf(h1)} + {GlossOf(h2)} + {suffix.Meaning}",
                         NameType = "mixed",
                         Components = new List<string>
                         {
@@ -815,24 +899,96 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     }
 
     /// <summary>
-    /// 한자 3글자 의미 조합
+    /// 한자 3글자 의미 조합 — 글자마다 '柔(부드러울 유)' 꼴, 훈은 그 독음의 훈 하나(<see cref="GlossOf"/>).
+    /// 옛 조합은 사전 Meaning 통째라 다른 독음의 훈·부정 훈까지 보였다(유창주 '創(비롯할 창/다칠 창)' 87줄 — 2026-12-01 덤프)
     /// </summary>
-    private string BuildHanjaMeaning(
+    private static string BuildHanjaMeaning(
         HanjaData.HanjaInfo h1,
         HanjaData.HanjaInfo h2,
         HanjaData.HanjaInfo h3)
+        => string.Join(" + ", new[] { h1, h2, h3 }.Select(h => $"{h.Character}({GlossOf(h)})"));
+
+    /// <summary>
+    /// 한자 한 글자의 훈 — 그 독음으로 읽히는 조각 하나(<see cref="HanjaData.GlossForReading"/> — /evaluate 의미 메모·/name 조합 카드와 같은 헬퍼).
+    /// 다중 훈 글자는 조각 안의 빗금 갈래(兌 '바꿀 태/기쁠 태')까지 나뉘어 첫 갈래만 남는다. 뜻이 없으면 독음
+    /// </summary>
+    public static string GlossOf(HanjaData.HanjaInfo h)
     {
-        var parts = new List<string>();
-        if (!string.IsNullOrEmpty(h1.Meaning)) parts.Add($"{h1.Character}({h1.Meaning})");
-        else parts.Add($"{h1.Character}({h1.Reading})");
+        var gloss = HanjaData.GlossForReading(h.Meaning, h.Reading);
+        return string.IsNullOrEmpty(gloss) ? h.Reading : gloss;
+    }
 
-        if (!string.IsNullOrEmpty(h2.Meaning)) parts.Add($"{h2.Character}({h2.Meaning})");
-        else parts.Add($"{h2.Character}({h2.Reading})");
+    /// <summary>
+    /// 약자 양보 — 같은 독음에 약자(<see cref="HanjaData.IsWeakGivenNameHanja"/>)가 아닌 글자가 풀에 있으면 약자를 뺀다.
+    /// 대안이 없는 독음의 약자는 남는다(배제가 아니라 양보 — HanjaSelector.Select 와 같은 규칙). 풀은 성별·톤을 거른 뒤의 것이라 대안도 그 요청에서 쓸 수 있는 글자다
+    /// </summary>
+    public static List<HanjaData.HanjaInfo> YieldWeakToAlternatives(List<HanjaData.HanjaInfo> pool)
+    {
+        var readingsWithStrong = pool
+            .Where(h => !HanjaData.IsWeakGivenNameHanja(h.Character))
+            .Select(h => h.Reading)
+            .ToHashSet(StringComparer.Ordinal);
+        return pool.Where(h => !HanjaData.IsWeakGivenNameHanja(h.Character) || !readingsWithStrong.Contains(h.Reading)).ToList();
+    }
 
-        if (!string.IsNullOrEmpty(h3.Meaning)) parts.Add($"{h3.Character}({h3.Meaning})");
-        else parts.Add($"{h3.Character}({h3.Reading})");
+    /// <summary>
+    /// 조합 폴백 이름만의 거르기(2026-12-01) — 큐레이션에서 지운 꼴(보라빛), 말끝 '-요', 두 음절 창이 낱말(공용 생성 전용 낱말 표·부정 동음·생활어·
+    /// <see cref="FallbackWindowWords"/>). 걸리면 이유 코드, 아니면 null. 큐레이션 이름에는 쓰지 않는다(창 검사는 조각을 이어 만든 이름의 문제다)
+    /// </summary>
+    public static string? FallbackRejectReason(string name, string? gender = null)
+    {
+        if (string.IsNullOrEmpty(name)) return "empty";
+        if (FallbackExcludedNames.Contains(name)) return "excluded-name";
+        if (SentenceEndingSyllables.Contains(name[^1])) return "sentence-ending";
+        for (int i = 0; i + 2 <= name.Length; i++)
+        {
+            var window = name.Substring(i, 2);
+            if (FallbackWindowWords.Contains(window)
+                || ForbiddenWordData.IsGeneratedWordName(window)
+                || ForbiddenWordData.IsNegativeHomophoneName(window)
+                || ForbiddenWordData.IsCollisionWithCommonWord(window))
+                return "word-window";
+        }
+        if (LeansOppositeByBothHalves(name, gender)) return "opposite-gender";
+        return null;
+    }
 
-        return string.Join(" + ", parts);
+    /// <summary>3글자 이름의 성별 결로 보는 출생 통계 문턱 — 두 글자 실명이 한쪽으로 이만큼 기울면 그 성별(NamingPrinciples 라벨 문턱과 같은 70%)</summary>
+    private const double HalfLeanThreshold = 0.70;
+
+    /// <summary>
+    /// 앞 두 글자·뒤 두 글자가 모두 출생 통계(20명 이상 — <see cref="NameGenderData.NameCounts"/>)에서 요청 성별의 반대쪽으로 70% 이상 기우는가 —
+    /// 큐레이션 성별 태그와 같은 규칙(2026-12-01). 갈리거나 통계가 없으면 거르지 않는다. 조합 폴백만 쓴다 — 큐레이션은 태그가 이 규칙을 따른다
+    /// (Tests/ThreeSyllableNameQualityTests). 큐레이션 한자 절이 성별마다 20개 남짓이 되며 30개 요청의 뒤쪽이 폴백으로 차서, 여아 요청에
+    /// 인태하(인태·태하 모두 남 96% 이상)가 85줄 나왔다(같은 날 덤프)
+    /// </summary>
+    private static bool LeansOppositeByBothHalves(string name, string? gender)
+    {
+        if (gender is not ("male" or "female") || name.Length != 3) return false;
+        var front = HalfLean(name[..2]);
+        return front != null && front != gender && front == HalfLean(name[1..]);
+    }
+
+    private static string? HalfLean(string twoSyllables)
+    {
+        if (NameGenderData.NameCounts(twoSyllables) is not { } n) return null;
+        double female = (double)n.f / (n.m + n.f);
+        return female >= HalfLeanThreshold ? "female" : female <= 1 - HalfLeanThreshold ? "male" : null;
+    }
+
+    /// <summary>
+    /// 이름 전체가 생성 전용 낱말(<see cref="ForbiddenWordData.IsGeneratedWordName"/>)·부정 동음(<see cref="ForbiddenWordData.IsNegativeHomophoneName"/>)인가 —
+    /// 원형과 첫 음절 두음 꼴(<see cref="NamingPrinciples.ApplyInitialDueum"/>) 둘 다(NamingPrinciples.CommonRejectReason 과 같은 판정). 큐레이션·폴백 모두에 건다(2026-12-01 R6 G7)
+    /// </summary>
+    public static string? WordNameReason(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
+        if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
+        var dueumName = NamingPrinciples.ApplyInitialDueum(name[0]) + name[1..];
+        if (dueumName != name && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
+            return "word-name";
+        return null;
     }
 
     /// <summary>

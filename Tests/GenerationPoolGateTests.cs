@@ -520,10 +520,11 @@ public class GenerationPoolGateTests
     [Fact]
     public async Task ThreeSyllable_NameStartingWithSurname_IsDropped()
     {
+        // 2026-12-01 한자 절을 다시 쓰며 '이'로 시작하는 큐레이션(이서연 — 성 + 이름 꼴)이 빠져 희귀 성 '예'로 본다(예나연·예성훈)
         var kim = await new ThreeSyllableEngine().GenerateCandidatesAsync("김", "none", "neutral", "hanja", 50);
-        var lee = await new ThreeSyllableEngine().GenerateCandidatesAsync("이", "none", "neutral", "hanja", 50);
-        Assert.Contains(kim, c => c.Name[0] == '이');      // 전제: 이서연 같은 큐레이션이 있다
-        Assert.DoesNotContain(lee, c => c.Name[0] == '이');
+        var ye = await new ThreeSyllableEngine().GenerateCandidatesAsync("예", "none", "neutral", "hanja", 50);
+        Assert.Contains(kim, c => c.Name[0] == '예');      // 전제: 예나연 같은 큐레이션이 있다
+        Assert.DoesNotContain(ye, c => c.Name[0] == '예');
     }
 
     [Fact]
