@@ -28,6 +28,13 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// </summary>
     private const int AnyModePerPositionCap = 35;
 
+    /// <summary>
+    /// 결과 순서에서 '실명'으로 보는 출생신고 수 — 이 수 이상 실제로 쓰인 이름(data/name-gender-stats.json, 2008~2019 합산 — 통계 파일의 하한과 같다)은
+    /// 실명이 아닌 조합보다 앞에 둔다(2026-12-01 이름 품질 묶음 required.Q2). 거르지 않고 순서만 — 드문 음절은 결과 대부분이 실명이 아니다.
+    /// 옛 순서(점수만)는 김·령·끝·남 1위가 유령(실명 0)·6위가 태령(224명), 김·산·끝·여 1~12위가 모두 실명 0이었고, 상위 10 의 46%가 실명이 아니었다(덤프 8b8449c).
+    /// </summary>
+    public const long RealNameMinBirths = 10;
+
     public RequiredCharEngine(ISajuCalculationService sajuService)
     {
         _sajuService = sajuService;
@@ -166,10 +173,14 @@ public class RequiredCharEngine : IRequiredCharEngine
         //    any 모드에서는 끝 자리 후보가 모두 같은 키(필수 글자)라 끝 자리를 5개로 잘랐다 — 점수가 더 높은 'X서'가 빠지고 '서박·서팽'이 그 자리를 채웠다.
         //    캡을 지우고, any 모드는 한 자리가 50개를 독차지하지 않게 자리마다 35개까지만 받은 뒤 다시 점수순으로(2026-11-27 required-char-any-cap).
         //    걸러 낸 뒤 50개가 안 되면 적게 낸다 — 하위 이름으로 채우지 않는다.
+        //    순서의 첫 열쇠는 실명 여부(RealNameMinBirths — 2026-12-01 required.Q2), 그 안은 옛 점수순 그대로(안정 정렬). 자리마다 35개를 받을 때도 같은 열쇠라
+        //    any 모드는 각 자리의 실명을 먼저 받고, 받는 개수(자리마다 min(35, n) → 50)는 옛 규칙과 같다 — 거르지 않으니 빈 결과·50개 미만 호출 수가 바뀌지 않는다.
         var result = scored
+            .Select(x => (x.cand, x.score, real: IsRealName(x.cand.Name)))
             .GroupBy(x => x.cand.Position)
-            .SelectMany(g => g.OrderByDescending(x => x.score).Take(position == "any" ? AnyModePerPositionCap : 50))
-            .OrderByDescending(x => x.score)
+            .SelectMany(g => g.OrderByDescending(x => x.real).ThenByDescending(x => x.score)
+                .Take(position == "any" ? AnyModePerPositionCap : 50))
+            .OrderByDescending(x => x.real).ThenByDescending(x => x.score)
             .Take(50)
             .Select(x => x.cand)
             .ToList();
@@ -277,8 +288,13 @@ public class RequiredCharEngine : IRequiredCharEngine
         var ch = requiredChar?.Trim() ?? string.Empty;
         if (ch.Length == 0) return null;
         if (ch.Length == 1 && HanjaInput.ReadsAs(hanja, ch[0])) return null;
-        var sounds = string.Join("·", HanjaInput.AcceptedSyllables(hanja));
-        return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {sounds} 가운데 하나를 넣어 주세요.";
+        var accepted = HanjaInput.AcceptedSyllables(hanja);
+        var sounds = string.Join("·", accepted);
+        // 독음이 하나면(民 민) '가운데 하나'가 아니다 — 그 글자를 조사와 함께 적는다(2026-12-01 required.Q4)
+        var fix = accepted.Count == 1
+            ? $"'{accepted[0]}'{KoreanUtils.EulReul(accepted[0])} 넣어 주세요."
+            : $"{sounds} 가운데 하나를 넣어 주세요.";
+        return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {fix}";
     }
 
     /// <summary>
@@ -316,11 +332,12 @@ public class RequiredCharEngine : IRequiredCharEngine
     {
         if (!IsValidName(name)) return;
         if (NamingPrinciples.IsTrendyName(name)) return;
-        if (IsExcludedName(lastName, name)) return;
+        int fixedIndex = pos == "first" ? 0 : 1;
+        if (IsExcludedName(lastName, name, fixedIndex)) return;
         // 완성 이름 품질 검사(2026-11-27 — 인계 §3 2번): 필수 글자에 짝 음절을 모두 붙이던 결과의 서팽·서박·준패·준묘(어색한 짝 음절),
         // 남아·유아·탁아·탕아·야하(낱말), 이 + 이X(성과 같은 첫 글자), 여아 요청의 남자 이름(이름 단위 성별)을 거른다.
-        // 사용자가 고른 음절(fixedIndex)의 두음·'자'·어색함은 보지 않는다 — 그 글자를 넣으라는 것이 요청이다.
-        int fixedIndex = pos == "first" ? 0 : 1;
+        // 사용자가 고른 음절(fixedIndex)의 두음·'자'·어색함은 보지 않는다 — 그 글자를 넣으라는 것이 요청이다. 한 글자 금칙어(화·병)는 실명일 때만 보지 않는다
+        // (NamingPrinciples.ForbiddenExemptIndex — 2026-12-01 required.Q1, 규칙은 공용 관문 한 곳).
         if (NamingPrinciples.CompletedNameRejectReason(lastName, name, gender, fixedIndex,
                 allowSurnameStart: allowSurnameStart && pos == "first") != null) return;
 
@@ -345,24 +362,31 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// 금칙어·생활어로 거를 이름인가 — 원형과 두음 적용형 둘 다 본다.
     /// 필수 글자를 첫 음절에 고른 경우(리·류·련 등)는 그 표기를 살리되, '련민'은 '연민', '룡도'는 '용도'로 읽혀
     /// 원형 검사만으로는 생활어 목록을 빠져나가므로 두음 적용형에도 같은 검사를 건다.
+    /// <paramref name="fixedIndex"/> = 사용자가 고른 음절의 자리(없으면 -1) — 공용 관문과 같은 면제(<see cref="NamingPrinciples.ForbiddenExemptIndex"/> — 화·병이 든 실명)면
+    /// 그 자리의 한 글자 매칭만 건너뛴다. 두음 적용형은 첫 음절만 바꾸므로 같은 자리를 그대로 쓴다.
     /// </summary>
-    public static bool IsExcludedName(string lastName, string name)
+    public static bool IsExcludedName(string lastName, string name, int fixedIndex = -1)
     {
         if (string.IsNullOrEmpty(name)) return false;
-        if (IsBlockedSpelling(lastName, name)) return true;
+        // 면제 판정은 원형 이름으로 한 번 — 두음 적용형(리화 → 이화)은 실명 여부가 다를 수 있다
+        int exemptIndex = NamingPrinciples.ForbiddenExemptIndex(name, fixedIndex);
+        if (IsBlockedSpelling(lastName, name, exemptIndex)) return true;
         var dueumName = $"{ApplyInitialDueum(name[0])}{name[1..]}";
         // 원형이 실명(출생 10명 이상)이면 두음 꼴은 보지 않는다 — 공용 관문 NamingPrinciples.WordNameRejectReason 과 같은 규칙(로하 ↛ 노하·리하 ↛ 이하, 2026-12-01)
-        return dueumName != name && !NamingPrinciples.IsRealNameForDueumWordForm(name) && IsBlockedSpelling(lastName, dueumName);
+        return dueumName != name && !NamingPrinciples.IsRealNameForDueumWordForm(name) && IsBlockedSpelling(lastName, dueumName, exemptIndex);
     }
 
     /// <summary>금칙어·생활어 검사 — 원형과 두음 적용형 양쪽에 같은 규칙을 걸기 위해 묶었다.
     /// 성과 이름은 경계만 본다(ForbiddenAcrossSurname — 옛 ContainsForbiddenWord(성 + 이름)은 성 '피'·'독고'의 모든 이름을 막았다, 2026-11-27).</summary>
-    private static bool IsBlockedSpelling(string lastName, string name)
-        => ForbiddenWordData.ContainsForbiddenWord(name)
+    private static bool IsBlockedSpelling(string lastName, string name, int exemptIndex)
+        => ForbiddenWordData.ContainsForbiddenWord(name, exemptIndex)
            || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)
            || ForbiddenWordData.IsCollisionWithCommonWord(name)
            || ForbiddenWordData.IsNegativeHomophoneName(name) // 공용 목록은 읽기만 (수정 시 /name 점수 영향)
            || ForbiddenWordData.IsGeneratedWordName(name);   // 생성 전용 생활어·친족어(옛 이 엔진의 두 목록)
+
+    /// <summary>결과 순서의 '실명' — 이름 전체가 출생신고 <see cref="RealNameMinBirths"/>명 이상(required.Q2).</summary>
+    public static bool IsRealName(string name) => NameGenderData.NameCounts(name, RealNameMinBirths) != null;
 
     // 두음법칙 판정은 NamingPrinciples 로 옮겼다(2026-11-27 — 생성 경로 공용 거르기). 이 둘은 HanjaInput·테스트가 부르는 옛 이름이다.
 

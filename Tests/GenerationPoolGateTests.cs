@@ -598,7 +598,7 @@ public class GenerationPoolGateTests
     [InlineData("준", null, "female", 5)]
     [InlineData("호", null, "female", 8)]
     [InlineData("린", null, "male", 20)]
-    [InlineData("지", null, "male", 20)]
+    [InlineData("지", null, "male", 15)] // 2026-12-01 낱말 표 보강(gate 의 한지·용지·선지·조지, required 반박 검토의 천지) 뒤 19 — 옛 실측 23
     public async Task RequiredChar_LastMode_GenderJudgedByPartnerSyllable(string ch, string? hanja, string gender, int min)
     {
         var cands = await new RequiredCharEngine(_saju).GenerateCandidatesAsync("김", ch, "last", Birth, gender, "neutral", hanja);

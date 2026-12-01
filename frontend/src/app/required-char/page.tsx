@@ -44,6 +44,7 @@ import {
 import { useCandidateDetail } from "@/lib/useCandidateDetail";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { requiredCharEmptyReason, requiredCharTailNotice } from "./empty-reason";
 
 const POSITION_LABEL: Record<string, string> = {
   first: "첫글자",
@@ -88,7 +89,7 @@ function wrapAsSmartResponse(
       },
     ],
     totalCount: names.length,
-    // 엔진이 점수순으로 정렬해 보낸다 — 첫 후보가 1위
+    // 엔진이 실명(출생 10명 이상) 먼저·그 안은 점수순으로 보낸다 — 첫 후보가 1위
     topPick: names.length
       ? {
           categoryType: "required-char",
@@ -110,8 +111,11 @@ interface SubmittedQuery {
   birthTime: string;
   gender: string;
   tone: string;
-  /** 결과 위에 띄울 안내 — 이름에 피하는 한자를 넣었을 때·한자가 없는 음절을 넣었을 때(lib/specialty-candidates). 없으면 null */
+  /** 결과 위에 띄울 안내 — 이름에 피하는 한자를 넣었을 때·한자가 없는 음절을 넣었을 때(lib/specialty-candidates)·
+   *  '어디든'으로 넣은 年 이 첫 글자 이름만 냈을 때(./empty-reason). 없으면 null */
   notice: string | null;
+  /** 0개일 때 그 까닭 — 아는 까닭이 있을 때만(./empty-reason — 年 을 끝 자리에), 없으면 null(일반 문장) */
+  emptyReason: string | null;
 }
 
 // 한글·한자 판정은 lib/specialty-candidates 의 checkRequiredCharInput 이 한다 — lib/hanja-pick 의 서버와 같은 코드포인트 범위를
@@ -238,13 +242,16 @@ function RequiredCharForm({
         gender,
         tone,
         notice,
+        emptyReason: null,
       };
+      // 까닭 안내 판정에 쓸 요청 — 응답을 기다리는 동안 위치를 바꿔도 보낸 값으로 판정한다
+      const asked = { kind: req.kind, char: req.char, position };
       const data = await requiredChar({
         lastName: query.lastName,
         // 한자 입력이면 항렬자 모드 — 발음은 백엔드가 한자의 음으로 자동 도출
         requiredChar: isHanja ? "" : req.char,
         requiredHanja: isHanja ? req.char : undefined,
-        position,
+        position: asked.position,
         birthDate: query.birthDate,
         birthTime: query.birthTime || undefined,
         // 엔진이 소문자로 비교하므로 그대로 전달 — "Male"·"Soft"로 보내면 컨트롤러
@@ -257,6 +264,10 @@ function RequiredCharForm({
       if (!isHanja && list.length > 0 && list.every((c) => (c.hanjaOptions?.length ?? 0) <= 1)) {
         query.notice = requiredSyllableNote(req.char);
       }
+      // 年 처럼 끝 자리 본음이 거르는 낱말인 항렬자 — 0개면 그 까닭을, '어디든'에서 첫 글자 이름만 나왔으면 결과 위에 알린다(실제 결과로 확인한 뒤에만)
+      query.emptyReason = requiredCharEmptyReason(asked, list.length);
+      const tailNotice = requiredCharTailNotice(asked, list.map((c) => c.position));
+      if (tailNotice) query.notice = query.notice ? `${query.notice} ${tailNotice}` : tailNotice;
       showResult({
         data: wrapAsSmartResponse(
           list,
@@ -509,12 +520,20 @@ function RequiredCharForm({
           <h2 className="mb-3 text-2xl font-medium text-navy">
             추천 결과를 찾지 못했어요
           </h2>
-          <p className="mb-6 text-sm text-muted-foreground">
-            조건을 바꿔서 다시 시도해주세요
+          {/* 까닭을 아는 0개(年 끝 자리 — ./empty-reason)는 그 문장, 그 밖은 일반 문장 */}
+          <p className="mx-auto mb-6 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {result.query.emptyReason ?? "조건을 바꿔서 다시 시도해주세요"}
           </p>
-          <Button variant="outline" onClick={handleReset}>
-            조건 바꿔서 다시 추천받기
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Button variant="outline" onClick={handleReset}>
+              조건 바꿔서 다시 추천받기
+            </Button>
+            {result.query.emptyReason && (
+              <Link href="/search" className="text-sm text-navy underline underline-offset-4">
+                이름 추천으로 가기
+              </Link>
+            )}
+          </div>
         </div>
       )}
     </div>
