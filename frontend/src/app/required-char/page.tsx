@@ -89,7 +89,7 @@ function wrapAsSmartResponse(
       },
     ],
     totalCount: names.length,
-    // 엔진이 점수순으로 정렬해 보낸다 — 첫 후보가 1위
+    // 엔진이 실명(출생 10명 이상) 먼저·그 안은 점수순으로 보낸다 — 첫 후보가 1위
     topPick: names.length
       ? {
           categoryType: "required-char",

@@ -184,10 +184,11 @@ test("영어 이름을 비운 결과의 머리 문장은 참이다 — 같은 �
     for (const c of list) counts.set(c.english, (counts.get(c.english) ?? 0) + 1);
     assert.ok([...counts.values()].some((n) => n > 1), `성 ${len}자·${gender}: 같은 영어 이름이 두 장 이상`);
   }
-  // 버그 재현(성 김·2025-03-02·성별 무관·영어 이름 비움)에서 서버가 준 첫 카드와 같다 — 시뮬레이션이 엔진과 어긋나지 않았는지
+  // 버그 재현(성 김·2025-03-02·성별 무관·영어 이름 비움)에서 서버가 준 첫 카드와 같다 — 시뮬레이션이 엔진과 어긋나지 않았는지.
+  // 2026-12-01 이름 품질 묶음 gate G5 가 지도에서 Daniel '단열'(斷熱)을 지워 둘째 카드가 빠졌다(Daniel 은 다니엘만 남고 '엘' 한자가 없어 0장)
   assert.deepEqual(
     defaultDualList(1, "none").slice(0, 5).map((c) => `${c.english} ${c.korean}`),
-    ["Philip 필립", "Daniel 단열", "John 요한", "Peter 피터", "Noah 노아"]
+    ["Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언"]
   );
   assert.ok(!RESULT_CODE.includes("카드마다 영어 이름이 달라요"), "옛 거짓 문장");
   assert.match(RESULT_CODE, /영어 이름을 모았어요\. 카드마다 영어 이름을 함께 적었어요\./);
