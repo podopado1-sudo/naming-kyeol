@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (3,690 테스트, 2026-12-01 이름 품질 묶음 gate·required 갈래 뒤 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (4,000 테스트, 2026-12-01 이름 품질 묶음 합친 뒤 런타임 검증·재훑기 반영 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.2 (App Router) + React 19.2 + TypeScript 5
@@ -96,7 +96,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 3,690개, 2026-12-01 이름 품질 묶음 gate·required 갈래 뒤)
+# 테스트 실행 (NameForm.slnx 경유 — 4,000개, 2026-12-01 이름 품질 묶음 뒤)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -125,7 +125,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-01 three 갈래 뒤 864개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-01 이름 품질 묶음 합친 뒤 870개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -338,6 +338,10 @@ D:\MyDev\NameForm\
   표: 생성 전용 낱말 `ForbiddenWordData.GeneratedEverydayNouns`(중립 — 실명 10명 미만만, `GeneratedEverydayNouns_AllUnderTenRealNames` 가 고정)·`GeneratedNegativeOrKinshipWords`(부정·놀림·친족 —
   실명 무관, 맨 끝 '낱말로 먼저 읽히는 말' 줄 = 실명 10~350명: 우선·인재·주선·원주 …, 부모 엔진에서 옮긴 서민·보석·성경 …, 필수 글자의 실명 먼저 순서·화·병 면제 뒤 1~10위에 새로 오른
   낱말 실명 — 부정 정부·병기·애미·산아 등 12, 낱말 먼저 영화·진화·누가·하다·문자·건강 등 84, required 반박 검토). 줄 주석이 한자·뜻(·실명 수)이다.
+  여섯 갈래를 합친 뒤 dump-gen 전 격자를 엔진별로 다시 훑어(+ 항목별 반박) 중립 1,017(실명 0)·부정 131·낱말로 먼저 읽히는 말 175 를 더 넣었다(가결·가상·강의·이상·경우 —
+  필수 글자 짝 음절이 만든 한자어가 대부분. 1단계에서 이름으로 남긴 강연·동기·미리·보정·수비·해일·형식·종형은 다시 넣지 않음). 새 낱말 이름이 보이면 같은 절차로 덤프를 다시 훑는다.
+  출생 10~19명 이름은 엔진이 짝을 고른 경우 이름 자체 통계로 성별을 본다(`LeansOppositeGender` — (f+2)/(n+4), 사용자가 끝 음절을 고르면 11/27 짝 음절 원칙 그대로).
+  /evaluate '참고할 점'은 막지 않는 성 경계(`SurnameBoundaryCautions`)를 '성 경계 — 성씨와 이어 읽으면 'X'(으)로 들릴 수 있음' 한 줄로 싣는다(ExplanationEngine.BuildCautions).
   `SurnameBoundaryData`: 막는 (성, 이름 앞부분) 47쌍(노 + 예X '노예'·복성 가운데 경계 황보 + 지X '보지'·독고 + 인X '고인'), 성명 전체 15(이호선·이하선·이유식·최대한·여아 요청의 남성미),
   악명 인물 6(김정은·김정일·김일성·이완용·고유정·이영학 — 다른 유명인은 막지 않는다), 주의만 20(허 + 영X·강 + 도X·유 + 서X — 큰 성 × 흔한 첫 음절, 관문은 보지 않고
   `BoundaryCautionFor` 로 찾기만 한다. 카드 '참고할 점'에 싣는 일은 뜻 갈래 몫). 이름 단위 낱말 표를 성 경계에 통째로 걸지 않는다(걸면 성명 474개·흔한 실명 49개가 빠졌다).
@@ -353,7 +357,7 @@ D:\MyDev\NameForm\
   (`IsNegativeHomophoneName`·`IsGeneratedWordName`, 원형과 첫 음절 두음 꼴) + 요청 성별과 반대로 70% 이상 기우는 실명(출생 20명 이상 2음절만 `LeansOppositeGender`)이고,
   그 앞에서 `data/pure-korean-name-overrides.json` 의 exclude 14 를 런타임 제외한다(`RuntimeExcludedNames` — 사전에서는 지우지 않는다, /name pk 판정의 출발점).
   `CommonRejectReason`·`CompletedNameRejectReason`(두음 자모·생활어·끝 '-자'·어색한 짝 음절)은 부르지 않는다 — 사전 이름은 사람이 고른 고유어. 거르기 순서는
-  제외·사전 성별·관문 → 톤. 사전은 이름 하나에 한 줄(295개, 추천에 나올 수 있는 이름 281 = 295 − exclude 14 — /pure-korean 메타 문구가 이 수를 쓰고 프런트
+  제외·사전 성별·관문 → 톤. 사전은 이름 하나에 한 줄(281개 — 합친 뒤 관형형·어간 조각 14 를 더 지움, 추천에 나올 수 있는 이름 267 = 281 − exclude 14 — /pure-korean 메타 문구가 이 수를 쓰고 프런트
   `tests/fix1127-specialty-pages.test.mjs` 가 엔진 소스·overrides 를 직접 센다). genderFit = 출생 통계(20명 이상) 여성 비 0.8 이상 female·0.2 이하 male·사이 neutral
   (`PureKoreanDictionaryQualityTests` 는 반대로 70% 이상 기울면 실패 — 푸름·푸른·밝음·버들처럼 male 인데 여성 비 0.5~0.7 인 이름은 남는다), 같은 이름 두 줄을 합칠 때 톤이 갈렸으면 neutral
 - **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
@@ -1029,6 +1033,9 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 ### 백엔드
 - **API Key 인증**: 현재 단순 키 검증 — 본격 인증/인가 시스템 필요 (OAuth, JWT 등). 운영은 `Authentication__Enabled=false` 상태
 - **EF Core warning**: `Candidate.Reasons` 컬렉션에 ValueComparer 미설정 (동작엔 문제 없지만 경고 발생)
+- **희귀 성씨 성씨별 다양성(2026-12-01 이름 품질 묶음을 합친 뒤)**: 종합 점수 재정렬(11/27 결정)이 성씨 소리를 거의 보지 않아, 소리 부류가 같은 성(봉·편·빈·반·범·필·용·왕·옹·김·금·감)의
+  남아·강함 상위 10 이 8~9개씩 겹친다(8개 이상 쌍 12 — 합치기 전 6, weak 由→遊·童 과 낱말 표가 성씨와 무관하게 같던 상위 우재·형지·성지·하주·재용을 더 남겼다).
+  이름은 실명이고 같은 10개는 `Rare_SameSoundClassSurnames_NoLongerIdentical` 가 막는다. 고치려면 재정렬에 성씨 발음 조화를 섞어야 한다(11/27 결정과 부딪힘 — 사용자 결정)
 - **[결정 대기] 2026-12-01 이름 품질 묶음(뜻 갈래)에서 남긴 것**:
   - 기본 추천 풀(`NamePoolEngine`)은 약자 −3000 을 점수에 넣어 음절을 줄 세운다 — 硏 weak 뒤 standard 탭 태연 泰硏(출생 5,702명) 100줄(최고 1위)이 0. 필수 글자처럼(`RequiredCharEngine.RankByReading`)
     음절 점수를 약자 포함 최고점으로 바꾸면 이름이 돌아오지만 풀 점수가 배정 글자와 다른 글자의 오행·성별 가산을 쓰게 된다(革/爀 결정과 부딪힘) — standard 덤프로 잰 뒤 정할 것
