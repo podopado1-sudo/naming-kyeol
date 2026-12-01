@@ -10,8 +10,9 @@ using Xunit.Abstractions;
 namespace NameForm.Tests;
 
 /// <summary>
-/// 이름 품질 묶음 ranking 갈래(2026-12-01 결정표 K1~K3) — 쌍둥이 세트는 실명(출생 20명 이상) 짝, 성씨마다 다른 순위(결정적), 사실대로의 테마 문장.
-/// 기대값은 엔진 점수를 다시 쓰지 않고 출생 통계 원자료(NameGenderData)·평가 경로(ScoringService.AssignedHanja)·손 사례로 따로 본다.
+/// 이름 품질 묶음 ranking 갈래(2026-12-01 결정표 K1~K3) — 쌍둥이 세트는 실명(출생 20명 이상) 짝, 성씨마다 다른 순위(결정적), 사실대로의 테마 문장
+/// (카드에 보이는 훈 기준 — 같은 날 반박 검토 뒤, 사전 갈래 칸이 아니라), 톤 요청은 이름을 빼지 않음.
+/// 기대값은 엔진 점수를 다시 쓰지 않고 출생 통계 원자료(NameGenderData)·평가 경로(ScoringService.AssignedHanja)·사전 훈 문자열·손 사례로 따로 본다.
 /// 낱말 표(ForbiddenWordData)에 기대는 단언(특정 이름이 나온다/안 나온다)은 두지 않는다 — 표는 gate 갈래가 바꾼다. 입력은 지어낸 값.
 /// </summary>
 public class TwinQuality1201Tests
@@ -167,15 +168,19 @@ public class TwinQuality1201Tests
                 // 영문 코드(NATURE·VIRTUE·Soft·Strong)를 싣지 않는다
                 Assert.DoesNotMatch("[A-Za-z]", set.ThemeDescription);
                 if (set.Theme == "공유글자") continue;
-                var cards = new List<IReadOnlyList<HanjaData.HanjaInfo?>>();
+                var cards = new List<(string Name, IReadOnlyList<HanjaData.HanjaInfo?> Hanja)>();
                 foreach (var n in set.Names)
-                    cards.Add((await scoring.EvaluateAsync(n.Name, lastName, date, gender, "neutral", birthTime)).AssignedHanja);
-                Assert.All(cards, c => Assert.All(c, h => Assert.NotNull(h)));
+                    cards.Add((n.Name, (await scoring.EvaluateAsync(n.Name, lastName, date, gender, "neutral", birthTime)).AssignedHanja));
+                Assert.All(cards, c => Assert.All(c.Hanja, h => Assert.NotNull(h)));
+                // 카드 '한자 뜻' 줄의 훈(그 음절로 읽는 훈 조각에서 독음을 뗀 것)을 테스트 안에서 따로 구해 테마 훈 표와 맞댄다 — 사전의 갈래 칸(Category·TonePref)은 보지 않는다
+                var huns = cards.SelectMany(c => c.Hanja.Select((h, i) => (Hanja: h!, Syllable: c.Name[i], Hun: CardHun(h!, c.Name[i])))).ToList();
                 if (set.Theme == "공유의미")
                 {
                     meaningSets++;
-                    var category = new[] { "자연", "덕목", "개념" }.Single(c => set.ThemeDescription == $"'{c}' 의미를 공유하는 이름 세트");
-                    Assert.All(cards, c => Assert.All(c, h => Assert.Equal(category, h!.Category)));
+                    var theme = TwinNameEngine.MeaningThemeHuns.Keys.Single(t => set.ThemeDescription == $"'{t}' 의미를 공유하는 이름 세트");
+                    Assert.All(huns, x => Assert.True(TwinNameEngine.MeaningThemeHuns[theme].Contains(x.Hun)
+                        && TwinNameEngine.MeaningThemeOf(x.Hanja, x.Syllable) == theme,
+                        $"{lastName}{string.Join("/", set.Names.Select(n => n.Name))} '{theme}': {x.Hanja.Character} '{x.Hun}'"));
                 }
                 else
                 {
@@ -183,12 +188,136 @@ public class TwinQuality1201Tests
                     var tone = set.ThemeDescription.StartsWith("부드러운 톤", StringComparison.Ordinal) ? HanjaData.TonePreference.Soft
                         : set.ThemeDescription.StartsWith("강한 톤", StringComparison.Ordinal) ? HanjaData.TonePreference.Strong
                         : throw new Xunit.Sdk.XunitException($"모르는 톤 문장: {set.ThemeDescription}");
-                    Assert.All(cards, c => Assert.All(c, h => Assert.Equal(tone, h!.TonePref)));
+                    Assert.All(huns, x => Assert.True(TwinNameEngine.ToneThemeHuns[tone].Contains(x.Hun)
+                        && TwinNameEngine.ToneThemeOf(x.Hanja, x.Syllable) == tone, $"{tone}: {x.Hanja.Character} '{x.Hun}'"));
                 }
             }
         }
         _out.WriteLine($"{birthDate} {gender}: 공유의미 {meaningSets} · 공유톤 {toneSets}");
         Assert.True(meaningSets + toneSets > 0, "공유의미·공유톤 세트가 하나도 없어 단언이 비었다");
+    }
+
+    /// <summary>카드 '한자 뜻' 줄의 훈 — 그 음절로 읽는 훈 조각(GlossForReading)에서 끝의 독음과 괄호 두음 꼴을 뗀 것(엔진의 VisibleHun 을 쓰지 않고 따로).</summary>
+    private static string CardHun(HanjaData.HanjaInfo h, char syllable)
+    {
+        var gloss = HanjaData.GlossForReading(h.Meaning, syllable.ToString());
+        var cut = gloss.Contains('(') ? gloss[..gloss.IndexOf('(')].TrimEnd() : gloss;
+        return cut.Contains(' ') ? cut[..cut.LastIndexOf(' ')] : "";
+    }
+
+    [Theory]
+    // 반박 검토(12/01)가 '자연'·'덕목' 세트에서 찾은 카드 한자 — 사전 갈래 칸(분류기 값)은 자연·덕목이지만 보이는 훈은 아니다
+    [InlineData("然", '연', "그럴", null)]
+    [InlineData("周", '주', "두루", null)]
+    [InlineData("亨", '형', "형통할", null)]
+    [InlineData("民", '민', "백성", null)]
+    [InlineData("健", '건', "굳셀", null)]
+    [InlineData("至", '지', "이를", null)]
+    [InlineData("麟", '린', "기린", null)]
+    [InlineData("勝", '승', "이길", null)]
+    // 훈이 그 테마의 낱말인 글자
+    [InlineData("海", '해', "바다", "자연")]
+    [InlineData("蓮", '연', "연꽃", "자연")]
+    [InlineData("星", '성', "별", "자연")]
+    [InlineData("夏", '하', "여름", "자연")]
+    [InlineData("仁", '인', "어질", "덕목")]
+    [InlineData("義", '의', "옳을", "덕목")]
+    // 훈 글자는 같지만 뜻이 다른 글자(동형이의 훈) — 月 '달'(하늘의 달) ↔ 甘 '달'(달다), 石 '돌' ↔ 旋 '돌'(돌다), 義 '옳을' ↔ 可 '옳을'(허락)
+    [InlineData("月", '월', "달", "자연")]
+    [InlineData("甘", '감', "달", null)]
+    [InlineData("石", '석', "돌", "자연")]
+    [InlineData("旋", '선', "돌", null)]
+    [InlineData("可", '가', "옳을", null)]
+    public void Twin_MeaningTheme_FollowsVisibleHun(string character, char syllable, string expectedHun, string? expectedTheme)
+    {
+        var h = HanjaData.FindByCharacter(character);
+        Assert.NotNull(h);
+        Assert.Equal(expectedHun, CardHun(h!, syllable)); // 기대값은 사전 훈 문자열 그대로
+        Assert.Equal(expectedHun, TwinNameEngine.VisibleHun(h!, syllable));
+        Assert.Equal(expectedTheme, TwinNameEngine.MeaningThemeOf(h!, syllable));
+    }
+
+    [Theory]
+    // 반박 검토의 '강한 톤' 세트 예랑=叡朗(밝을·밝을)·태연=兌然 — 톤 칸(분류기 값)은 Strong 이지만 보이는 훈은 굳센 결이 아니다
+    [InlineData("叡", '예', "밝을", "Neutral")]
+    [InlineData("朗", '랑', "밝을", "Neutral")]
+    [InlineData("然", '연', "그럴", "Neutral")]
+    [InlineData("健", '건', "굳셀", "Strong")]
+    [InlineData("勝", '승', "이길", "Strong")]
+    [InlineData("柔", '유', "부드러울", "Soft")]
+    [InlineData("仁", '인', "어질", "Neutral")]
+    public void Twin_ToneTheme_FollowsVisibleHun(string character, char syllable, string expectedHun, string expectedTone)
+    {
+        var h = HanjaData.FindByCharacter(character);
+        Assert.NotNull(h);
+        Assert.Equal(expectedHun, CardHun(h!, syllable));
+        Assert.Equal(Enum.Parse<HanjaData.TonePreference>(expectedTone), TwinNameEngine.ToneThemeOf(h!, syllable));
+    }
+
+    [Fact]
+    public async Task Twin_MeaningSets_NeverShowReviewedNonThemeHanja()
+    {
+        // 반박 검토가 든 세트(연주=然周·주형=周亨·민권=民淃·민건=民健 '자연', 지인=至麟 '덕목')의 글자가 공유의미 세트 카드에 나오지 않는다(같은 날 2025-03-02, 시각 없음 카드).
+        var reviewed = new[] { "然", "周", "亨", "民", "健", "至", "麟" };
+        var y = _yongshin.Calculate(_saju.CalculateChart(Birth));
+        int meaning = 0;
+        foreach (var lastName in new[] { "김", "이", "박", "최", "정", "오" })
+        foreach (var gender in new[] { "male", "female", "none" })
+        foreach (var set in await Engine().GenerateTwinSetsAsync(lastName, Birth, gender, "neutral", 2, null))
+        {
+            if (set.Theme != "공유의미") continue;
+            meaning++;
+            foreach (var n in set.Names)
+                Assert.All(HanjaSelector.Select(n, gender, y.PrimaryYongshin, y.Heeshin, y.Gishin), h => Assert.DoesNotContain(h!.Character, reviewed));
+        }
+        _out.WriteLine($"공유의미 세트 {meaning}");
+        Assert.True(meaning > 0, "공유의미 세트가 하나도 없어 단언이 비었다");
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 톤 요청은 점수로만 — 이름을 빼지 않는다
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("male")]
+    [InlineData("female")]
+    [InlineData("none")]
+    public void Twin_ToneRequest_KeepsSameCandidates(string gender)
+    {
+        // 반박 검토(12/01) — 반대 톤 배정 한자로 이름을 빼던 때 김·2025-03-02 후보: 남 4,205 → 부드러움 1,498, 여 2,143 → 강함 455
+        var engine = Engine();
+        var neutral = engine.CandidatePool("김", Birth, gender, "neutral", null).Select(c => c.Name).ToList();
+        Assert.True(neutral.Count > 1500, $"{gender}: 후보 {neutral.Count}");
+        foreach (var tone in new[] { "soft", "strong", "Soft" })
+            Assert.Equal(neutral, engine.CandidatePool("김", Birth, gender, tone, null).Select(c => c.Name).ToList());
+    }
+
+    [Theory]
+    // 옛 규칙에서 톤 요청 때문에 빠진 흔한 실명(반박 검토 표 — 배정 한자의 톤 칸): 도현 炫·건희 健(남·부드러움), 성민·성현 星(남·강함), 다연·도연 然(여·부드러움), 가은 婽·나은 娜(여·강함)
+    [InlineData("male", "soft", "도현")]
+    [InlineData("male", "soft", "건희")]
+    [InlineData("male", "strong", "성민")]
+    [InlineData("male", "strong", "성현")]
+    [InlineData("female", "soft", "다연")]
+    [InlineData("female", "soft", "도연")]
+    [InlineData("female", "strong", "가은")]
+    [InlineData("female", "strong", "나은")]
+    public void Twin_ToneRequest_KeepsCommonRealName(string gender, string tone, string name)
+    {
+        Assert.NotNull(NameGenderData.NameCounts(name, minTotal: 1000)); // 출생 1,000명 넘는 흔한 실명 — 통계 원자료로 먼저 확인
+        Assert.Contains(Engine().CandidatePool("김", Birth, gender, tone, null), c => c.Name == name);
+    }
+
+    [Fact]
+    public async Task Twin_AlwaysFillsTenSets_WhenThemesAreRare()
+    {
+        // 공유의미·공유톤 세트가 드물어도 서비스가 보이는 10세트를 채운다(갈래 상한을 넘는 공유글자로) — 한 이름 두 세트까지는 그대로
+        foreach (var (lastName, gender) in new[] { ("김", "male"), ("황보", "female"), ("피", "none") })
+        {
+            var sets = await Engine().GenerateTwinSetsAsync(lastName, Birth, gender, "neutral", 2, null);
+            Assert.True(sets.Count >= TwinNameEngine.FillSets, $"{lastName}/{gender}: {sets.Count}세트");
+            Assert.All(sets.SelectMany(s => s.Names).GroupBy(n => n), g => Assert.True(g.Count() <= TwinNameEngine.MaxSetsPerName, g.Key));
+        }
     }
 
     [Fact]

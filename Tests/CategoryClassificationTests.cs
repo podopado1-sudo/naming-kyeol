@@ -78,6 +78,8 @@ public class CategoryClassificationTests
             {
                 hanja.Meaning = originalMeaning;
                 hanja.Category = originalCategory;
+                // 고친 사이에 다른 테스트가 쌍둥이 엔진을 불렀다면 그때의 배정이 static 캐시에 남지 않게(12/01 반박 검토 nit)
+                NameForm.Application.Engines.TwinNameEngine.ClearCaches();
             }
         }
     }

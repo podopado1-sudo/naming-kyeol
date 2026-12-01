@@ -16,11 +16,17 @@ namespace NameForm.Application.Engines;
 ///   SurnameRejectReason)이 거른다. 옛 점수는 한자 관련도(수천 점)가 성씨 연음(250점)을 덮어 89성의 상위 세트가 김과 평균 87% 같았다.
 ///   같은 입력이면 같은 결과다(모든 정렬의 마지막 기준이 Ordinal).</item>
 /// <item>K3 — 테마 문장은 화면에 보이는 배정 한자의 사실이다. 공유의미·공유톤은 세트의 모든 이름·모든 음절의 배정 한자(<see cref="HanjaSelector.Select"/> —
-///   ScoringService·HarmonyEngine 과 같은 용신 배정)가 같은 뜻 갈래(자연·덕목·개념)·같은 톤일 때만 만들고, 출생 시각을 몰라도 참이도록 하루의
+///   ScoringService·HarmonyEngine 과 같은 용신 배정)의 <b>보이는 훈</b>(카드 이유 줄 '한자 뜻'과 같은 <see cref="HanjaData.GlossForReading"/> — 끝의 독음을 뗀 것)이
+///   그 테마의 훈 표(<see cref="MeaningThemeHuns"/>·<see cref="ToneThemeHuns"/>)에 그대로 있을 때만 만들고, 출생 시각을 몰라도 참이도록 하루의
 ///   모든 시각(15분 간격)에서 나올 수 있는 용신 조합마다 확인한다. 옛 엔진은 독음별 내부 대표 글자의 영문 갈래('NATURE')를 적어,
-///   카드의 佑正·允珠 아래에 '자연 의미'가 붙었다(344줄). 세트 안에서 같은 한자를 쓰는 것은 막지 않는다(공유글자 세트는 돌림자다).</item>
+///   카드의 佑正·允珠 아래에 '자연 의미'가 붙었다(344줄). 첫 고침(282290c)은 사전의 갈래 칸(HanjaInfo.Category·TonePref)을 비교했는데, 그 칸은
+///   근거 문장의 부분 문자열로 매긴 분류기 값이라(周 '두루'·民 '백성'·勝 '이길' → 자연, 麟 '기린' → 덕목, 叡 '밝을' → Strong) 같은 덤프에서
+///   '자연' 세트 241개 중 213개가 카드 훈에 자연 뜻이 하나도 없었다(然周 '그럴·두루'·周亨·民健). 세트 안에서 같은 한자를 쓰는 것은 막지 않는다(공유글자 세트는 돌림자다).</item>
+/// <item>톤 요청(soft·strong)은 점수로만 반영한다(<see cref="PersonalFit"/>의 톤 몫) — 반대 톤 배정 한자로 이름을 빼면 '모든 용신 조합' 조건까지 겹쳐
+///   흔한 실명이 대량으로 빠졌다(김·2025-03-02 남·부드러움 후보 4,205 → 1,498, 도현 20,087명 炫 · 여·강함 2,143 → 455, 가은 13,832명 婽).
+///   요청 톤과 반대인 톤 세트(강한 톤 요청의 부드러운 톤 세트)만 만들지 않는다. 반대 성별 배정 한자는 그대로 뺀다(인기 300 손실 0~2명).</item>
 /// </list>
-/// 패턴: 공유글자(첫/끝 음절이 같은 실명), 공유의미(배정 한자 뜻 갈래), 공유톤(배정 한자 톤).
+/// 패턴: 공유글자(첫/끝 음절이 같은 실명), 공유의미(보이는 훈이 자연·덕목 표에), 공유톤(보이는 훈이 부드러운·굳센 결 표에).
 /// CoherenceScore = 세트 이름 점수 평균(0~80) + 고르기 보너스(0~20).
 /// </summary>
 public class TwinNameEngine : ITwinNameEngine
@@ -57,8 +63,126 @@ public class TwinNameEngine : ITwinNameEngine
     /// <summary>내지 않는 세트의 조화도 — 화면이 '조화도가 낮아요'로 적는 구간(55 미만). 이만한 세트가 하나도 없으면 가장 나은 것을 그대로 낸다.</summary>
     public const int MinCoherence = 55;
 
-    /// <summary>뜻 갈래(HanjaInfo.Category) — 테마 문장에 그대로 적는 한글 이름. '기타'는 세트를 만들지 않는다.</summary>
-    public static readonly IReadOnlyList<string> MeaningCategories = new[] { "자연", "덕목", "개념" };
+    /// <summary>
+    /// 엔진이 채우려는 세트 수 — 서비스(TwinNameService)가 보이는 10세트. 갈래 상한(첫 4·끝 4·의미 5·톤마다 1)을 지켜 고른 세트가 이보다 적으면
+    /// (공유의미·공유톤 세트가 없는 입력 — 훈 표에 맞는 실명 짝이 드물다) 남은 공유글자 세트로 이만큼까지 채운다.
+    /// </summary>
+    public const int FillSets = 10;
+
+    // ═══════════════════════════════════════════════════════════════
+    // 테마 훈 표 — 카드에 보이는 훈(독음을 뗀 것)이 이 표에 '그대로' 있어야 그 테마다(낱말 일부·활용형으로 맞추지 않는다)
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// 공유의미 테마(테마 문장의 한글 이름) → 그 테마로 세는 보이는 훈. 2026-12-01 이 작업에서 실명 풀 음절 × 성별 3 × 실제 용신 조합의 배정 한자 훈 691가지와
+    /// 사전의 같은 훈 글자 전부를 읽고 고른 것이다(사람 검수 표가 아니다 — 새 훈을 넣을 때도 같은 덤프로 동형이의 훈을 볼 것).
+    /// 자연 = 하늘·물·땅·날씨·철·풀과 나무(짐승·옥·쇠·빛 일반은 넣지 않았다), 덕목 = 어짊·바름·정성·공경·겸손 같은 덕을 이르는 훈.
+    /// '개념'(옛 갈래)은 사람이 읽어 참·거짓을 가를 낱말 표가 없어 세트를 만들지 않는다.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> MeaningThemeHuns = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+    {
+        ["자연"] = new HashSet<string>(StringComparer.Ordinal)
+        {
+            // 하늘·해·달·별·날씨·철
+            "하늘", "햇빛", "햇살", "볕", "아침 해", "햇살 치밀", "달", "달 밝을", "별", "구름", "상서로운 구름", "구름 낄", "구름 일",
+            "비", "비 갤", "비 올", "바람", "이슬", "서리", "노을", "무지개", "새벽", "남기", "봄", "여름", "가을", "겨울",
+            // 물
+            "바다", "큰 바다", "물", "물결", "잔물결", "큰물", "강", "시내", "내", "샘", "못", "호수", "여울", "물가", "물가 언덕",
+            "물 맑을", "물 졸졸 흐를", "물 굽이쳐 흐를", "물 돌아 흐르는 모양",
+            // 땅·산
+            "메", "뫼", "산", "봉우리", "산 우뚝할", "산 작고 높을", "언덕", "산기슭", "골짜기", "들", "땅", "평평한 땅", "흙", "돌", "푸른 돌",
+            "바위", "너럭바위", "모래", "동산",
+            // 풀과 나무
+            "숲", "수풀", "나무", "소나무", "오동나무", "자작나무", "녹나무", "계수나무", "박달나무", "전나무", "대나무", "측백", "버들",
+            "산앵두", "산앵두나무", "능금나무", "야자나무", "꽃", "꽃부리", "꽃술", "연꽃", "가시연꽃", "노랑어리연꽃", "국화", "난초", "매화", "매화나무",
+            "장미", "치자나무 꽃", "도라지", "원추리", "칡", "지초", "향초", "풀", "잎", "싹", "차 싹", "뿌리", "열매",
+        },
+        ["덕목"] = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "어질", "착할", "덕", "큰 덕", "옳을", "의로울", "바를", "곧을", "참", "참될", "예도", "인륜", "슬기", "슬기로울", "지혜", "믿을",
+            "정성", "정성스러울", "공경", "공경할", "공손할", "겸손할", "사양할", "삼갈", "절제할", "검소할", "부지런할", "효도", "충성",
+            "은혜", "사랑", "사랑할", "너그러울", "화목할", "도타울",
+        },
+    };
+
+    /// <summary>공유톤 테마(톤) → 그 톤으로 세는 보이는 훈(<see cref="MeaningThemeHuns"/> 와 같은 방식으로 고른 것). 사전의 톤 칸(TonePref)은 보지 않는다.</summary>
+    public static readonly IReadOnlyDictionary<HanjaData.TonePreference, IReadOnlySet<string>> ToneThemeHuns = new Dictionary<HanjaData.TonePreference, IReadOnlySet<string>>
+    {
+        [HanjaData.TonePreference.Soft] = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "부드러울", "순할", "온화할", "따뜻할", "고울", "아름다울", "예쁠", "아리따울", "고요할", "조용할", "잠잠할", "편안할", "편안", "너그러울",
+        },
+        [HanjaData.TonePreference.Strong] = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "굳셀", "굳을", "강할", "날랠", "용맹할", "용감할", "씩씩할", "세찰", "강직할", "호걸", "위엄", "이길",
+        },
+    };
+
+    /// <summary>
+    /// 훈 글자가 같아도 뜻이 다른 글자(동형이의 훈) — 표의 훈 가운데 이 글자들만 그 테마로 센다. 사전의 같은 훈 글자 전부를 읽고 고른 것:
+    /// 달(月 — 甘·甛·甜 '달다'·懸 '매달'·拈 빠짐), 돌(石 — 旋·廻·循·巡·斡·週 '돌다'·晬·朞 '돌(첫 생일)' 빠짐), 들(들판 — 擧·擡·擎 '들다'·入 '들어가다'·們 빠짐),
+    /// 비(雨 — 帚·彗 '빗자루' 빠짐), 물(水·河 — 咬·嘬·齧·齦 '물다' 빠짐), 풀(풀과 풀포기 — 解·釋·卸·抒 '풀다' 빠짐),
+    /// 바를(正·佶·匡·柾·靕 — 剔·搠·垸 '바르다(칠하다·발라내다)' 빠짐), 옳을(義·誼·韙·是·昰 — 可·哿 '옳다(허락)' 빠짐),
+    /// 믿을(信·訫 — 恃·怙 '기대다' 빠짐), 사랑할(惗·憓·寵 — 嬖 '총애하는 첩' 빠짐).
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ThemeHunOnly = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+    {
+        ["달"] = Chars("月囝"),
+        ["돌"] = Chars("石磈"),
+        ["들"] = Chars("坪坰埜墅郊野"),
+        ["비"] = Chars("雨㲾"),
+        ["물"] = Chars("水河"),
+        ["풀"] = Chars("卉艸草芔莽蔡"),
+        ["바를"] = Chars("正佶匡柾靕"),
+        ["옳을"] = Chars("義誼韙是昰"),
+        ["믿을"] = Chars("信訫"),
+        ["사랑할"] = Chars("惗憓寵"),
+    };
+
+    /// <summary>표의 훈이라도 테마로 세지 않는 글자 — 釘 '못'(쇠못)·腺 '샘'(몸의 샘)·險 '검소할'(첫 뜻이 '험할').</summary>
+    private static readonly IReadOnlySet<string> ThemeExcludedHanja = Chars("釘腺險");
+
+    private static HashSet<string> Chars(string s)
+        => s.EnumerateRunes().Select(r => r.ToString()).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 카드에 보이는 훈 — 이름 음절로 읽는 훈 조각(<see cref="HanjaData.GlossForReading"/> — 카드 이유 줄 '한자 뜻'·/evaluate 의미 메모와 같다)에서
+    /// 끝의 독음(과 괄호 두음 꼴)을 뗀 것. 然 + '연' → "그럴", 蓮 + '연' → "연꽃", 훈이 없으면 빈 문자열.
+    /// </summary>
+    public static string VisibleHun(HanjaData.HanjaInfo h, char syllable)
+    {
+        var seg = HanjaData.GlossForReading(h.Meaning, syllable.ToString());
+        int paren = seg.IndexOf('(');
+        if (paren > 0) seg = seg[..paren].TrimEnd();
+        int lastSpace = seg.LastIndexOf(' ');
+        return lastSpace <= 0 ? string.Empty : seg[..lastSpace].Trim();
+    }
+
+    /// <summary>보이는 훈이 훈 표에 그대로 있는가(동형이의 훈은 <see cref="ThemeHunOnly"/> 의 글자만, <see cref="ThemeExcludedHanja"/> 는 빼고).</summary>
+    public static bool HunInTheme(HanjaData.HanjaInfo h, char syllable, IReadOnlySet<string> huns)
+    {
+        if (ThemeExcludedHanja.Contains(h.Character)) return false;
+        var hun = VisibleHun(h, syllable);
+        if (hun.Length == 0 || !huns.Contains(hun)) return false;
+        return !ThemeHunOnly.TryGetValue(hun, out var only) || only.Contains(h.Character);
+    }
+
+    /// <summary>보이는 훈의 공유의미 테마('자연'·'덕목') — 표에 없으면 null.</summary>
+    public static string? MeaningThemeOf(HanjaData.HanjaInfo h, char syllable)
+        => MeaningThemeHuns.FirstOrDefault(kv => HunInTheme(h, syllable, kv.Value)).Key;
+
+    /// <summary>보이는 훈의 공유톤 테마(Soft·Strong) — 표에 없으면 Neutral.</summary>
+    public static HanjaData.TonePreference ToneThemeOf(HanjaData.HanjaInfo h, char syllable)
+        => ToneThemeHuns.Where(kv => HunInTheme(h, syllable, kv.Value)).Select(kv => kv.Key).DefaultIfEmpty(HanjaData.TonePreference.Neutral).First();
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Character, char Syllable), (string? Meaning, HanjaData.TonePreference Tone)> ThemeCache = new();
+
+    /// <summary>
+    /// (배정 한자, 음절)의 두 테마 — 후보 4천여 × 용신 조합 × 음절마다 훈 조각을 다시 자르면 요청이 두 배 넘게 느려져(덤프 동시 30 평균 79 → 190ms)
+    /// 글자·음절마다 한 번만 구해 둔다(배정 공간이 닫혀 있어 천여 칸).
+    /// </summary>
+    private static (string? Meaning, HanjaData.TonePreference Tone) ThemesOf(HanjaData.HanjaInfo h, char syllable)
+        => ThemeCache.GetOrAdd((h.Character, syllable), _ => (MeaningThemeOf(h, syllable), ToneThemeOf(h, syllable)));
 
     public async Task<List<TwinNameSet>> GenerateTwinSetsAsync(
         string lastName,
@@ -69,22 +193,10 @@ public class TwinNameEngine : ITwinNameEngine
         List<string>? existingSiblingNames)
     {
         childCount = Math.Clamp(childCount, 2, 3);
-        // 아래 비교가 모두 소문자 리터럴이다 — 'Female'·'Strong' 으로 와도 성별·톤이 빠지지 않게(필수 글자 엔진과 같은 정규화)
-        gender = (gender ?? "none").Trim().ToLowerInvariant();
-        tone = (tone ?? "neutral").Trim().ToLowerInvariant();
-        // 아래는 male·female 만 따로 본다 — 그 밖의 값은 none 으로 접어 배정 한자 캐시 키가 요청 문자열마다 늘지 않게(배정도 같은 Neutral 이다)
-        if (gender is not ("male" or "female")) gender = "none";
-        lastName ??= string.Empty;
+        tone = NormalizeTone(tone);
 
-        // 1. 사주 → 부족/강한 오행(개인화 점수), 용신 조합(배정 한자)
-        var sajuChart = _sajuService.CalculateChart(birthDate);
-        var lacking = sajuChart.MissingElements ?? new List<string>();
-        var strong = sajuChart.FiveElementCount
-            .Where(kv => kv.Value >= 2).Select(kv => kv.Key).ToList();
-        var scenarios = YongshinScenarios(birthDate);
-
-        // 2. 실명 후보 — 공용 관문 + 배정 한자(모든 용신 조합에서 쓸 수 있는 글자, 요청 성별·톤과 반대 아님)
-        var candidates = BuildCandidates(lastName, gender, tone, scenarios, lacking, strong, existingSiblingNames);
+        // 1~2. 실명 후보 — 공용 관문 + 배정 한자(모든 용신 조합에서 쓸 수 있는 글자, 요청 성별과 반대 아님 — 톤은 점수로만)
+        var candidates = CandidatePool(lastName, birthDate, gender, tone, existingSiblingNames);
 
         // 3. 세트 — 테마마다 후보 세트를 만들고 조화도 순으로 고른다
         var sets = new List<BuiltSet>();
@@ -96,12 +208,40 @@ public class TwinNameEngine : ITwinNameEngine
         return await Task.FromResult(PickSets(DistinctBuilt(sets)));
     }
 
+    private static string NormalizeTone(string? tone) => (tone ?? "neutral").Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// 세트를 짓는 후보 풀(점수 높은 순이 아니라 실명 풀 순서 — Ordinal). 요청과 같은 정규화를 거친다 — 성별·톤은 소문자(필수 글자 엔진과 같은 정규화),
+    /// male·female 밖의 성별은 none(배정도 같은 Neutral 이라 캐시 키가 요청 문자열마다 늘지 않게).
+    /// 톤은 이름을 빼지 않고 점수(<see cref="PersonalFit"/>)에만 쓴다 — 같은 성·날짜·성별이면 톤마다 같은 이름들이 든다.
+    /// </summary>
+    public List<TwinCandidate> CandidatePool(string? lastName, DateTime birthDate, string? gender, string? tone, List<string>? existingSiblingNames)
+    {
+        gender = (gender ?? "none").Trim().ToLowerInvariant();
+        if (gender is not ("male" or "female")) gender = "none";
+        tone = NormalizeTone(tone);
+        lastName ??= string.Empty;
+
+        // 사주 → 부족/강한 오행(개인화 점수), 용신 조합(배정 한자)
+        var sajuChart = _sajuService.CalculateChart(birthDate);
+        var lacking = sajuChart.MissingElements ?? new List<string>();
+        var strong = sajuChart.FiveElementCount
+            .Where(kv => kv.Value >= 2).Select(kv => kv.Key).ToList();
+        var scenarios = YongshinScenarios(birthDate);
+        return BuildCandidates(lastName, gender, tone, scenarios, lacking, strong, existingSiblingNames);
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 후보 — 실명 + 공용 관문 + 배정 한자
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>세트 후보 이름 하나 — 점수(0~1, 성씨마다 다름)와 용신 조합별 배정 한자(음절 순서).</summary>
-    public sealed record TwinCandidate(string Name, double Score, IReadOnlyList<IReadOnlyList<HanjaData.HanjaInfo>> Assigned);
+    public sealed record TwinCandidate(string Name, double Score, IReadOnlyList<IReadOnlyList<HanjaData.HanjaInfo>> Assigned)
+    {
+        /// <summary>모든 용신 조합·모든 음절의 배정 한자가 조건을 채우는가(음절과 함께 본다 — 보이는 훈은 음절마다 다르다).</summary>
+        public bool AllAssigned(Func<HanjaData.HanjaInfo, char, bool> predicate)
+            => Assigned.All(row => row.Select((h, i) => predicate(h, Name[i])).All(ok => ok));
+    }
 
     private static readonly Lazy<IReadOnlyList<(string Name, long Births, double FemaleRatio)>> RealNamePoolLazy = new(() =>
         NameGenderData.DistinctiveNames(RealNameMinBirths, long.MaxValue)
@@ -142,8 +282,9 @@ public class TwinNameEngine : ITwinNameEngine
                 foreach (var syllable in name)
                 {
                     var h = Assign(syllable, s);
-                    // 카드의 '한자 뜻' 줄이 늘 두 글자가 되게 — 쓸 수 있는 한자가 없는 음절(봄·빛)이 든 이름은 넣지 않는다(옛 엔진도 한자 독음으로만 지었다)
-                    if (h == null || !HanjaSelector.IsUsableNameHanja(h) || OppositeGender(h, gender) || OppositeTone(h, tone)) { ok = false; break; }
+                    // 카드의 '한자 뜻' 줄이 늘 두 글자가 되게 — 쓸 수 있는 한자가 없는 음절(봄·빛)이 든 이름은 넣지 않는다(옛 엔진도 한자 독음으로만 지었다).
+                    // 톤은 거르지 않는다(점수만) — 톤 칸은 분류기 값이라 반대 톤으로 빼면 도현(炫)·가은(婽) 같은 흔한 실명이 통째로 빠졌다(머리말)
+                    if (h == null || !HanjaSelector.IsUsableNameHanja(h) || OppositeGender(h, gender)) { ok = false; break; }
                     row.Add(h);
                 }
                 assigned.Add(row);
@@ -199,9 +340,16 @@ public class TwinNameEngine : ITwinNameEngine
         (gender == "male" && h.GenderPref == HanjaData.GenderPreference.Female)
         || (gender == "female" && h.GenderPref == HanjaData.GenderPreference.Male);
 
-    private static bool OppositeTone(HanjaData.HanjaInfo h, string tone) =>
-        (tone == "soft" && h.TonePref == HanjaData.TonePreference.Strong)
-        || (tone == "strong" && h.TonePref == HanjaData.TonePreference.Soft);
+    /// <summary>
+    /// 배정 한자·관문 캐시를 비운다 — 공유 사전 항목을 잠깐 고치는 테스트(HanjaDictionaryMutationCollection)가 되돌린 뒤 부른다.
+    /// 고친 사이에 다른 테스트가 쌍둥이 엔진을 부르면 그때의 배정이 프로세스 끝까지 캐시에 남을 수 있다. 운영에서는 사전이 바뀌지 않아 부를 일이 없다.
+    /// </summary>
+    public static void ClearCaches()
+    {
+        AssignCache.Clear();
+        GateCache.Clear();
+        ThemeCache.Clear();
+    }
 
     /// <summary>
     /// 배정 한자를 고를 용신 조합(주 용신·희신·기신) — 첫째는 출생 시각 없는 원국(/twin 기본·/search), 나머지는 같은 날 하루의 모든 시각(15분 간격)에서 나오는 조합.
@@ -316,38 +464,38 @@ public class TwinNameEngine : ITwinNameEngine
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 패턴 2 — 공유의미 (배정 한자의 뜻 갈래가 모두 같다)
+    // 패턴 2 — 공유의미 (보이는 훈이 모두 같은 테마의 훈 표에 — 자연·덕목)
     // ═══════════════════════════════════════════════════════════════
 
     private static IEnumerable<BuiltSet> SharedMeaningSets(List<TwinCandidate> candidates, int childCount)
     {
-        foreach (var category in MeaningCategories)
+        foreach (var theme in MeaningThemeHuns.Keys)
         {
-            var eligible = ByScore(candidates.Where(c => c.Assigned.All(row => row.All(h => h.Category == category)))).ToList();
+            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Meaning == theme))).ToList();
             for (int i = 0; i < MeaningSetsPerCategory && (i + 1) * childCount <= eligible.Count; i++)
                 yield return BuildSet(eligible.Skip(i * childCount).Take(childCount).ToList(), "공유의미",
-                    $"'{category}' 의미를 공유하는 이름 세트", "meaning");
+                    $"'{theme}' 의미를 공유하는 이름 세트", "meaning");
         }
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 패턴 3 — 공유톤 (배정 한자의 톤이 모두 같다 — Soft/Strong)
+    // 패턴 3 — 공유톤 (보이는 훈이 모두 같은 톤의 훈 표에 — 부드러운 결·굳센 결)
     // ═══════════════════════════════════════════════════════════════
 
     private static IEnumerable<BuiltSet> SharedToneSets(List<TwinCandidate> candidates, int childCount, string tone)
     {
         var tones = new[]
         {
-            (Tone: HanjaData.TonePreference.Soft, Label: "부드러운 톤", Skip: tone == "strong"),
-            (Tone: HanjaData.TonePreference.Strong, Label: "강한 톤", Skip: tone == "soft"),
+            (Tone: HanjaData.TonePreference.Soft, Label: "부드러운 톤", Feel: "부드러운", Skip: tone == "strong"),
+            (Tone: HanjaData.TonePreference.Strong, Label: "강한 톤", Feel: "굳센", Skip: tone == "soft"),
         };
-        foreach (var (tonePref, label, skip) in tones)
+        foreach (var (tonePref, label, feel, skip) in tones)
         {
-            if (skip) continue; // 요청 톤과 반대 톤 세트는 만들지 않는다(옛 엔진은 반대 톤 글자를 풀에서 뺐다)
-            var eligible = ByScore(candidates.Where(c => c.Assigned.All(row => row.All(h => h.TonePref == tonePref)))).ToList();
+            if (skip) continue; // 요청 톤과 반대 톤 세트는 만들지 않는다(톤 요청이 세트를 바꾸는 자리 — 이름은 점수로만)
+            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Tone == tonePref))).ToList();
             for (int i = 0; i < ToneSetsPerTone && (i + 1) * childCount <= eligible.Count; i++)
                 yield return BuildSet(eligible.Skip(i * childCount).Take(childCount).ToList(), "공유톤",
-                    $"{label} 공유 — 같은 톤의 이름 세트", "tone");
+                    $"{label} 공유 — 한자 뜻이 모두 {feel} 결인 이름 세트", "tone");
         }
     }
 
@@ -408,6 +556,7 @@ public class TwinNameEngine : ITwinNameEngine
     /// <summary>
     /// 정렬된 세트에서 앞에서부터 고른다(탐욕): 한 이름은 <see cref="MaxSetsPerName"/> 세트까지, 갈래마다 상한(첫글자 4·끝글자 4·의미 5 — 톤은 톤마다 하나만 만든다),
     /// 조화도 <see cref="MinCoherence"/> 이상(그런 세트가 없으면 가리지 않는다), 모두 <see cref="MaxSets"/> 세트까지.
+    /// 그래도 <see cref="FillSets"/>(서비스가 보이는 10)에 못 미치면 갈래 상한 없이 남은 세트로 채운다(한 이름 두 세트·조화도 하한은 그대로).
     /// 서비스가 이 세트의 이름을 모두 채점하므로 상한이 곧 채점 비용이다(옛 엔진은 17세트).
     /// </summary>
     private static List<TwinNameSet> PickSets(List<BuiltSet> ordered)
@@ -420,18 +569,31 @@ public class TwinNameEngine : ITwinNameEngine
     {
         var used = new Dictionary<string, int>(StringComparer.Ordinal);
         var perKind = new Dictionary<string, int>(StringComparer.Ordinal);
-        var picked = new List<TwinNameSet>();
+        var picked = new List<BuiltSet>();
+        bool TryPick(BuiltSet b, bool capped)
+        {
+            if (b.Set.CoherenceScore < minCoherence || picked.Contains(b)) return false;
+            int cap = b.Kind switch { "first" => MaxFirstCharSets, "last" => MaxLastCharSets, "meaning" => MaxMeaningSets, _ => int.MaxValue };
+            if (capped && perKind.GetValueOrDefault(b.Kind) >= cap) return false;
+            if (b.Set.Names.Any(n => used.GetValueOrDefault(n) >= MaxSetsPerName)) return false;
+            perKind[b.Kind] = perKind.GetValueOrDefault(b.Kind) + 1;
+            foreach (var n in b.Set.Names) used[n] = used.GetValueOrDefault(n) + 1;
+            picked.Add(b);
+            return true;
+        }
         foreach (var b in ordered)
         {
             if (picked.Count >= MaxSets) break;
-            if (b.Set.CoherenceScore < minCoherence) continue;
-            int cap = b.Kind switch { "first" => MaxFirstCharSets, "last" => MaxLastCharSets, "meaning" => MaxMeaningSets, _ => int.MaxValue };
-            if (perKind.GetValueOrDefault(b.Kind) >= cap) continue;
-            if (b.Set.Names.Any(n => used.GetValueOrDefault(n) >= MaxSetsPerName)) continue;
-            perKind[b.Kind] = perKind.GetValueOrDefault(b.Kind) + 1;
-            foreach (var n in b.Set.Names) used[n] = used.GetValueOrDefault(n) + 1;
-            picked.Add(b.Set);
+            TryPick(b, capped: true);
         }
-        return picked;
+        // 갈래 상한으로 서비스가 보일 10세트가 차지 않으면(공유의미·공유톤 세트가 없거나 적은 입력) 남은 세트를 조화도 순으로 더한다 — 상한은
+        // 공유의미·공유톤 세트의 자리를 남기려는 것이지 세트 수를 줄이려는 것이 아니다
+        foreach (var b in ordered)
+        {
+            if (picked.Count >= FillSets) break;
+            TryPick(b, capped: false);
+        }
+        // 조화도 순(ordered 순서)으로 돌려준다
+        return ordered.Where(picked.Contains).Select(b => b.Set).ToList();
     }
 }
