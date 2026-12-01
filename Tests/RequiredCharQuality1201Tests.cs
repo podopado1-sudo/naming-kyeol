@@ -291,6 +291,47 @@ public class RequiredCharQuality1201Tests
     }
 
     // ═══════════════════════════════════════════════════════════════
+    // Q3 — 0개 까닭: 프런트 표(TAIL_BLOCKED_HANJA) = 엔진이 끝 자리에 본음(한 글자 금칙어)을 쓰는 항렬자
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task FrontendTailBlockedTable_MatchesEngine()
+    {
+        // 엔진 기준: 첫 자리 꼴과 본음이 다르고, 본음이 면제되지 않는 한 글자 금칙어인 항렬자(한자만 넣으면 끝 자리 X본음 이 모두 걸러진다)
+        var expected = HanjaData.HanjaDictionary.Values
+            .Where(h => h.Character.Length == 1)
+            .Select(h => (h, forms: RequiredCharEngine.ReadingFormsOf(h)))
+            .Where(x => x.forms.Lead != x.forms.Base && x.forms.Base.Length == 1
+                && ForbiddenWordData.ForbiddenWords.Contains(x.forms.Base) && !RequiredCharEngine.IsExemptForbiddenSyllable(x.forms.Base))
+            .Select(x => $"{x.h.Character}:{x.forms.Base}:{x.forms.Lead}")
+            .OrderBy(s => s, StringComparer.Ordinal).ToList();
+        var ts = File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "app", "required-char", "empty-reason.ts"));
+        var start = ts.IndexOf("TAIL_BLOCKED_HANJA", StringComparison.Ordinal);
+        Assert.True(start >= 0, "empty-reason.ts 에 TAIL_BLOCKED_HANJA 가 없다");
+        var body = ts[start..ts.IndexOf("};", start, StringComparison.Ordinal)];
+        var actual = Regex.Matches(body, "\"(.)\": \\{ base: \"(.)\", lead: \"(.)\" \\}")
+            .Select(m => $"{m.Groups[1].Value}:{m.Groups[2].Value}:{m.Groups[3].Value}")
+            .OrderBy(s => s, StringComparer.Ordinal).ToList();
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, actual);
+
+        // 화면 문장이 참인지 — 표의 항렬자는 끝 자리 0개, 첫 자리는 첫 자리 꼴로 결과가 있다
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var entry in actual)
+        {
+            var parts = entry.Split(':');
+            Assert.Empty(await engine.GenerateCandidatesAsync("김", "", "last", Birth, "none", "neutral", requiredHanja: parts[0]));
+            var first = await engine.GenerateCandidatesAsync("김", "", "first", Birth, "none", "neutral", requiredHanja: parts[0]);
+            Assert.NotEmpty(first);
+            Assert.All(first, c => Assert.StartsWith(parts[2], c.Name, StringComparison.Ordinal));
+            // 글자 칸에 첫 자리 꼴을 함께 넣으면(/search) 끝 자리도 나온다 — 안내 문장의 '글자 ○과 함께'
+            var typed = await engine.GenerateCandidatesAsync("김", parts[2], "last", Birth, "none", "neutral", requiredHanja: parts[0]);
+            Assert.NotEmpty(typed);
+            Assert.All(typed, c => Assert.EndsWith(parts[2], c.Name, StringComparison.Ordinal));
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
     // Q4 — 항렬자 독음 400 문장
     // ═══════════════════════════════════════════════════════════════
 
