@@ -251,6 +251,28 @@ public class RequiredCharQuality1201Tests
         Assert.InRange(du.IndexOf("연두"), 0, 2);
     }
 
+    [Theory]
+    // 반박 검토 should 2·3 — 실명 먼저 순서로 1위에 오른 낱말 실명(정부 10·누가 16·하다 69·병기 24·원화 20)과 화·병이 풀리며 처음 나온 낱말 실명(영화 190·진화 103)은
+    // 생성 낱말 표로 빠진다(R2). 결과는 그대로 나온다(부·누·다는 남은 실명이 없어 1위가 실명 아닌 조합이 된다 — 거르지 않고 순서만)
+    [InlineData("부", "last", "male", "정부")]
+    [InlineData("누", "first", "none", "누가")]
+    [InlineData("다", "last", "male", "하다")]
+    [InlineData("병", "first", "male", "병기")]
+    [InlineData("화", "last", "male", "원화")]
+    [InlineData("화", "last", "female", "영화")]
+    [InlineData("화", "last", "none", "진화")]
+    public async Task PromotedWordNames_AreNotGenerated(string ch, string pos, string gender, string word)
+    {
+        Assert.True(RawReal(word), word); // 실명이라 실명 먼저 순서가 끌어올리던 이름이다
+        Assert.True(ForbiddenWordData.IsGeneratedWordName(word), word);
+        foreach (var ln in new[] { "김", "이", "박" })
+        {
+            var names = (await new RequiredCharEngine(_saju).GenerateCandidatesAsync(ln, ch, pos, Birth, gender, "neutral")).Select(c => c.Name).ToList();
+            Assert.NotEmpty(names);
+            Assert.DoesNotContain(word, names);
+        }
+    }
+
     [Fact]
     public async Task Ordering_DoesNotChangeHowManyNamesComeBack()
     {
