@@ -23,9 +23,9 @@ namespace NameForm.Api.Tools;
 /// 추천 기록 저장소는 요청(스코프)마다 새 메모리 저장소라 DB 를 쓰지 않는다. 경고 이상 로그(엔진 한 갈래 실패 '스마트 추천 카테고리 실패' 등)는 모아 summary 에 적는다.
 ///
 /// 격자(지어낸 입력만 — 실제 사람 정보 없음). 성: 흔한 성 65(작업 지시의 '흔한 성 60개' 목록 그대로 — 세면 65개) + 희귀·복성 24 = 89.
-/// 생년월일 2025-03-02(smart 는 2026-01-20 도), 시각 없음(rare-surname 은 09:30 도), 톤 neutral.
+/// 생년월일 2025-03-02(smart 는 2026-01-20 도), 시각 없음(rare-surname 은 09:30 도), 톤 neutral(smart·twin 은 흔한 성 10 에 soft·strong 도).
 ///   smart          모든 성 × 성별 3 × 생년월일 2 (톤 neutral) + 흔한 성 10 × 성별 3 × 생년월일 2 × 톤 soft·strong
-///   twin           모든 성 × 성별 3 × 자녀 2 + 흔한 성 10 × 성별 3 × 자녀 3
+///   twin           모든 성 × 성별 3 × 자녀 2 + 흔한 성 10 × 성별 3 × 자녀 3 (톤 neutral) + 흔한 성 10 × 성별 3 × 자녀 2 × 톤 soft·strong
 ///   required-char  성 김·이·박·최·허·남궁 × (이름에 흔한 음절 — 출생 통계 첫 자리 상위 120 ∪ 끝 자리 상위 120(한글 음절만, 159개) + 항렬자 한자 27) × 위치 3 × 성별 3
 ///                  (약 1만 호출이지만 호출당 수십 ms 라 줄이지 않는다 — 2026-12-01 첫 실행 기준)
 ///   rare-surname   희귀·복성 24 + 흔한 성 5 × 성별 3 × 시각 없음·09:30, 개수 20(화면 최대)
@@ -537,25 +537,27 @@ public static class GenerationDump
         // twin
         {
             var jobs = new List<Job>();
-            void Add(string s, string g, int children) => jobs.Add(new Job
+            void Add(string s, string g, int children, string tone = "neutral") => jobs.Add(new Job
             {
                 Index = jobs.Count,
-                Input = In(("lastName", s), ("birthDate", BirthDate), ("gender", g), ("tone", "neutral"), ("childCount", children)),
+                Input = In(("lastName", s), ("birthDate", BirthDate), ("gender", g), ("tone", tone), ("childCount", children)),
                 Run = async sp =>
                 {
                     var controller = ActivatorUtilities.CreateInstance<TwinNameController>(sp);
                     return Unwrap(await controller.GenerateTwinNames(new TwinNameRequestDto
                     {
-                        LastName = s, BirthDate = BirthDate, Gender = g, Tone = "neutral", ChildCount = children,
+                        LastName = s, BirthDate = BirthDate, Gender = g, Tone = tone, ChildCount = children,
                     }));
                 },
             });
             foreach (var s in AllSurnames) foreach (var g in Genders) Add(s, g, 2);
             foreach (var s in common10) foreach (var g in Genders) Add(s, g, 3);
+            // 톤 요청 경로(2026-12-01 반박 검토 — 이 격자가 neutral 뿐이라 soft·strong 의 후보 손실을 잰 적이 없었다)
+            foreach (var tone in new[] { "soft", "strong" }) foreach (var s in common10) foreach (var g in Genders) Add(s, g, 2, tone);
             specs.Add(new EngineSpec
             {
                 Name = "twin", Endpoint = "POST /api/v1/twin-names",
-                Grid = "모든 성 89 × 성별 3 × 자녀 2 + 흔한 성 10 × 성별 3 × 자녀 3, 생년월일 2025-03-02·톤 neutral",
+                Grid = "모든 성 89 × 성별 3 × 자녀 2 + 흔한 성 10 × 성별 3 × 자녀 3(톤 neutral) + 흔한 성 10 × 성별 3 × 자녀 2 × 톤 soft·strong, 생년월일 2025-03-02",
                 Jobs = jobs, Flatten = FlattenTwin,
             });
         }

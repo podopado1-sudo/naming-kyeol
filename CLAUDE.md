@@ -211,6 +211,10 @@ D:\MyDev\NameForm\
           │                               조화 성별 보정(글자마다 +5/−3)은 쓸 수 없는 글자(불용·뜻 없음 — `IsUsableNameHanja` 거짓)를 건너뛴다(미학 성별 보너스와 같은 규칙.
           │                               자동 배정은 그런 글자를 고르지 않아 자동 경로 결과는 그대로). 계약은 아래 'API 엔드포인트'의 한자 입력 계약 요약
           │     RankerEngine            → 최종 점수 = aesthetic * 0.7 + harmony * 0.3
+          │                               순위 = `RankerEngine.RankOrder`(2026-12-01 K4): 앞 줄(`IsFrontTier` — 실명 = 출생 통계 10명 이상(`RealNameMinBirths`), 또는 사용자가 청한
+          │                               갈래의 후보: 이중 이름 음역(`EnglishEquivalent`)·부모 기반(`NamingModel`) — 이 두 갈래는 결정표 K4 '실명 여부' 밖의 확장) 먼저, 그 안은
+          │                               종합 → 미학 점수 → 들어온 순서. 거르지 않는다(앞 줄이 10개 미만이면 실명 아닌 이름도 상위 10), 카드 점수는 그대로라 뒤 줄 점수가 더 높을 수 있다.
+          │                               SmartRecommendationService 는 그 위에 반대 성별 노트(GenderNote) 있는 이름을 탭 아래로(안정 정렬)
           │     ExplanationEngine       → 추천 이유 3줄 생성
           │     RarityScoringEngine     → 희귀도/독창성 점수
           │
@@ -250,7 +254,17 @@ D:\MyDev\NameForm\
           │                               성 칸이 빈 전체 이름('김민수')을 나누는 것은
           │                               SmartRecommendationService(옛 /search 꼴 방어 — `Utils/ParentNameSplit`, 프런트 splitParentName 과 같은 규칙)뿐, 엔진은 나누지 않는다
           │                               (생성은 그대로 — 한울림 보호. 성 칸이 빈 3자 이상 이름은 나눈 이름 부분·성 + 이름을 거르기 목록에만 더해 '민수'·'박 + 지훈'을 막는다)
-          │     TwinNameEngine          → 쌍둥이 (공유글자/공유의미/공유톤 세트)
+          │     TwinNameEngine          → 쌍둥이 (공유글자/공유의미/공유톤 세트) — 2026-12-01 이름 품질 묶음 K1~K3 로 다시 짬:
+          │                               세트 이름 = 실명 짝(출생 통계 20명 이상 2음절, `RealNamePool` 6,314명) + 공용 관문(IsTrendyName + CompletedNameRejectReason, (성, 성별) 캐시).
+          │                               배정 한자(`HanjaSelector.Select` — ScoringService 와 같은 용신 배정)가 없거나 쓸 수 없는 글자이거나 요청 성별과 반대인 음절이 든 이름은 뺀다 —
+          │                               시각 없음 + 그날 하루 모든 시각(15분 간격)의 용신 조합 전부에서. 톤 요청은 이름을 빼지 않고 점수(배정 한자 개인화의 톤 몫)와
+          │                               반대 톤 세트를 만들지 않는 데만 쓴다(옛 반대 톤 제외는 김·2025-03-02 남·부드러움 후보 4,205 → 1,498 — 도현·건희가 빠졌다).
+          │                               이름 점수(0~1)의 36%가 성씨 쪽(EvalSurnameFlow·성 ↔ 첫 음절 음령오행·초성 겹침) — 성씨마다 다시 매기고 모든 정렬 끝이 Ordinal(결정적).
+          │                               공유의미('자연'·'덕목')·공유톤('부드러운 톤'·'강한 톤')은 세트 모든 이름·음절의 **보이는 훈**(GlossForReading 에서 독음을 뗀 것 — 카드
+          │                               이유 줄 '한자 뜻'과 같다)이 그 테마의 훈 표(`MeaningThemeHuns`·`ToneThemeHuns` — 이 작업에서 배정 훈 691가지·사전의 같은 훈 글자를 읽고 고른 표,
+          │                               사람 검수 표 아님)에 그대로 있을 때만, 위의 모든 용신 조합에서 — 동형이의 훈(甘 '달'·旋 '돌'·可 '옳을')은 `ThemeHunOnly` 글자만.
+          │                               사전 갈래 칸(Category·TonePref)은 분류기 값이라 보지 않는다('개념' 갈래는 표가 없어 세트 없음 — 12/01 덤프 357호출: 공유의미 550세트 · 공유톤 0).
+          │                               공유글자 첫 4·끝 4·의미 5·톤마다 1 상한, 그래도 10세트가 안 차면 남은 공유글자로 채운다(FillSets), 한 이름 두 세트까지, 조화도 55 미만은 내지 않음
           │     DualNameEngine          → 영어+한자 이중 이름 (영한 음역 지도 data/english_korean_names.json → 음절마다 한자 배정)
           │                               ⚠️ 2026-10-28 안 1a: 대표 한자 = 같은 (이름, 출생일, 출생 시각, 성별)의 /evaluate 배정 — 요청마다 용신을 한 번 계산해
           │                               `HanjaSelector.Select`(1순위 용신·희신·기신, 사주 실패 시 용신 없이 — HarmonyEngine 과 같다). 뜻 = 음절마다 `GlossForReading`
@@ -259,7 +273,8 @@ D:\MyDev\NameForm\
           │     RequiredCharEngine      → 필수 글자 포함
           │     PureKoreanNameEngine    → 순우리말 이름
           │     ThreeSyllableEngine     → 3글자 이름
-          │     CreativeNamingEngine    → 창작/창의 작명
+          │     CreativeNamingEngine    → 창작/창의 작명 — 옛 세대 이름(`GenerationNameData.IsOldGenerationName` — 표의 유행 끝 1990 이하, 시대 무관 이름 제외:
+          │                               영희·영수·상수·은주)은 거르지 않고 선별·표시 순서 맨 뒤로(2026-12-01 K6 — 12/01 덤프 창의 줄 421 → 0, 영희 최고 1위였다)
           │     NameReversalEngine      → 뒤집기/변형 이름
           │
           │  ※ 상호 엔진은 이 파이프라인에 들어오지 않는다 (아래 별도 항목)
@@ -329,7 +344,7 @@ D:\MyDev\NameForm\
   (문·무·파·책·칼·옷 — `OneSyllableCollisionWords`)이면 실명(출생 10명 이상)일 때만 통과(`HasLooseOneSyllableCommonWord` — 추문·문구·항문 차단, 정문·재무·문수·무진 통과).
   낱말 표는 생성 결과 덤프를 사람이 보고 채운 것이다 — 새 낱말 이름은 덤프(`dotnet run -- dump-gen <출력폴더>` — names.json·fullnames.json)로 다시 볼 것
 - **'담고 싶은 의미'(결정 A)**: `MeaningKeywordHanja` — 키워드 → 훈이 맞는 한자(음절마다 한 자). 기본 풀이 그 음절을 넣고, `RecommendationService` 가 HanjaPicks 로 채점해 카드 한자·뜻 줄이 키워드 한자가 되며,
-  `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 하한보다 낮은 키워드 후보뿐이면 0장. 11/27 덤프의 허 + 바다(해선 48)가 그 예였지만 성 경계 감점 정리 뒤로는 허해선 85 가 1위라 예가 아니다)
+  `CandidateDto/SmartNameCandidateDto.EvaluateHanja`('海*')가 '상세 보기'·저장에 실린다. `RankerEngine` 은 상위 10 에 키워드 후보를 3개까지 올린다(점수 그대로, 10위 − 10점 하한 — 2026-12-01 부터 10위는 `RankOrder`(실명 앞 줄 먼저)의 열째 줄이라 점수 10위가 아닐 수 있고, 올릴 후보도 같은 차례로 고른다. 하한보다 낮은 키워드 후보뿐이면 0장. 11/27 덤프의 허 + 바다(해선 48)가 그 예였지만 성 경계 감점 정리 뒤로는 허해선 85 가 1위라 예가 아니다)
 - **필수 글자**: 순서의 첫 열쇠는 실명 여부(출생 10명 이상 — `RequiredCharEngine.RealNameMinBirths`, 2026-12-01 required.Q2), 그 안은 점수순(안정 정렬). 거르지 않고 순서만이라 빈 결과·50개 미만 호출 수는
   그대로다. any 모드 캡 없음(자리마다 35(실명 먼저) 뒤 실명 먼저·점수순 50). 고른 화·병·炳 은 위 공용 관문의 면제로 실명만 나온다(옛 결과는 모든 자리·성별 0개).
   0개일 때 아는 까닭(年·撚·碾·秊 끝 자리 — 본음 '년')은 화면이 문장으로 알린다(`frontend/src/app/required-char/empty-reason.ts` 표 — `RequiredCharQuality1201Tests.FrontendTailBlockedTable_MatchesEngine`
@@ -420,9 +435,12 @@ D:\MyDev\NameForm\
 ### 카테고리 정렬 우선순위 (탭 UX)
 `standard` → `pure-korean` → `three-syllable` → `creative` → `parent-based` → `required-char` → `dual-name` → `twin` → `rare-surname`
 
-### TopPick (2026-04-21 추가)
-모든 카테고리 후보 중 최고점을 `SmartRecommendationResponseDto.TopPick`에 노출.
-사용자가 전체 탭을 돌지 않아도 핵심 추천을 즉시 파악 가능.
+### TopPick (2026-04-21 추가, 2026-12-01 실명 우선)
+`SmartRecommendationService.BuildTopPick` 이 `SmartRecommendationResponseDto.TopPick` 하나를 고른다 — 사용자가 전체 탭을 돌지 않아도 핵심 추천을 즉시 파악 가능.
+standard(한자 이름) 탭 안에서 **성별 노트(`GenderNote` — 반대 성별로 기우는 실명) 없는 이름 → 실명(출생 통계 10명 이상, `RankerEngine.RealNameMinBirths`) → 점수** 순으로 첫째.
+standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점. 노트가 실명보다 먼저다(의도 — standard 탭 1위와 같은 이름): 노트 없는 실명이 없고 노트 없는 실명 아닌 이름이 있으면
+그 이름이 Top Pick 이다(12/01 덤프 654회에서 0번). 탭이 앞 줄에 두는 이중 이름 음역·부모 기반 후보도 Top Pick 에서는 실명일 때만 앞선다.
+옛 문구 '모든 카테고리 후보 중 최고점'은 2026-04 첫 구현 때 것이다(카테고리마다 점수 척도가 달라 standard 우선으로 바뀌었다).
 
 ## API 엔드포인트
 
@@ -1147,8 +1165,10 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   경로라 성별 반영 — 기존 동작)
 - **/smart 가 선호 오행을 넘기지 않는다**: `SmartRecommendationService` 가 `PreferredFiveElement` 를 standard 요청에 넘기지 않아 /search 의 선호 오행이 버려진다 —
   랭커 자원오행 +8·음령 +5 는 POST /api/v1/recommendations 를 직접 부를 때만 작동한다(넘길지 별도 결정)
-- **쌍둥이 '공유의미' 세트 설명**: 테마 설명에 영문 카테고리 코드가 그대로 나온다("'NATURE' 의미를 공유하는 이름 세트" — TwinNameEngine 177 이 CategoryMajor 를 그대로
-  넣음, 결정 ③ 전부터). 테마는 쌍둥이 엔진 내부 글자의 카테고리 기준이라 카드에 보이는 배정 한자(이유의 '한자 뜻')의 카테고리와 다를 수 있다
+- ~~**쌍둥이 '공유의미' 세트 설명**~~ (2026-12-01 이름 품질 묶음 K3 해결): 옛 테마 설명은 영문 카테고리 코드("'NATURE' 의미를 공유하는 이름 세트")였고 엔진 내부 글자 기준이라
+  카드 한자(佑正·允珠)와 맞지 않았다. 지금은 한글 문장이고 카드에 보이는 훈이 테마 훈 표에 있을 때만 만든다(아래 '추천 엔진 파이프라인'의 TwinNameEngine 줄).
+  사전의 갈래 칸(`HanjaInfo.Category`·`TonePref`)은 근거 문장의 부분 문자열로 매긴 분류기 값이라(周 '두루'·民 '백성' → 자연, 麟 '기린' → 덕목, 叡 '밝을' → Strong)
+  테마 판정에 쓰지 않는다 — 다른 화면에서 이 칸을 '뜻'으로 말할 때도 같은 함정이다. 프런트 `lib/twin-sets.ts` 의 영문 코드 대체 분기는 이제 닿지 않는다(남겨 둠)
 - ~~**이중 이름 대표 한자가 /evaluate·standard 탭과 다르다**~~ (2026-10-28 안 1a — 사용자 승인으로 해결): 옛 `DualNameEngine` 은 `UsableByReading` 을 Category 점수
   (덕목 3 > 자연 2 > 개념 1)로 다시 정렬해 첫 글자를 골라 weak 양보·빈출·성별·용신을 보지 않았다 — 카드 한자가 '이 이름 평가하기' 링크의 /evaluate(출생일·시각·성별을 싣는다)와
   달랐고(필립 筆岦 ↔ 남 駜粒·여 熚粒), 대안이 있는데 weak 글자(단=壇·비=備·사=赦·피=彼·하=何 등 14음절), 남·여 요청에 반대 성별 글자(노아(남)=璐娥·루나(여)=壘羅),
@@ -1254,6 +1274,8 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 - **[별도 결정] /search 후보 풀은 출생 시각을 쓰지 않는다**: `NamePoolEngine`(· `RequiredCharEngine` · `TwinNameEngine`)이 `CalculateChart(birthDate)` 를 시각 없이 불러 풀의 '없는 오행 · 2개 이상인 오행'을 정한다.
   그래서 사주 계산 수정의 영향은 **시각을 넣은 요청에도** 미친다 — 시각 있는 요청의 70.0%에서 한자 이름 top10 이 바뀌고(/evaluate 로는 '바뀐 것 없음'인 입력도 65.1%), 사용자에게 '시각을 넣었으면 안 바뀐다'고 말할 수 없다.
   수정 뒤 풀은 '넣은 날짜의 일주', 조화 점수(`HarmonyEngine`)는 '보정한 시각의 일주'를 써서 0시대(서울 시계 00:00~00:32) 출생은 두 원국의 일주가 하루 다르다(수정 전에는 풀이 늘 전날 일주). 풀 엔진에 시각을 넘길지는 따로 정한다.
+  (2026-12-01 `TwinNameEngine`: 개인화 점수의 부족·과다 오행은 여전히 시각 없는 원국이지만, 배정 한자·테마 확인은 시각 없음 + 그날 하루 모든 시각(15분 간격)의 용신 조합을 모두 본다 —
+  요청에 시각이 있든 없든 카드 한자로 참인 테마만 낸다. 2015~2026년 모든 날 분 단위 대조에서 15분 격자 밖 조합 0)
 - ~~**옛 엔드포인트의 출생 시각 · 날짜 파싱이 느슨하다**~~ (2026-11-27 해결 — 공용 엄격 파서 `BirthInput`, 형식·범위가 틀리면 400, TwinNameService 의 DateTime.Now 대체값 제거, 위 '서버 묶음 BE-1~6'. 아래는 옛 기록): `TimeSpan.TryParse` 가 '5'를 5일 · '1.02:00'을 1일 2시간 · '-01:00'을 전날 23시로 받아 `CalculateChart` 가 다른 날짜의 원국을 내고, '24:00' · '25:00'은 조용히 버려 시각 없음(보정 없음 · 낮 12시 기준)으로 계산한다
   (`NameAnalysisService` · `RecommendationService` · `SmartRecommendationService` · `TwinNameService` · `RecommendationsController`). /dual-name · /parent-based · /rare-surname 의 `BirthDate` 는 길이 제한 없이 `DateTime.TryParse` 라 '…Z' · '+09:00' 이 붙으면
   서버 지역 시간으로 바뀐 날짜를 쓴다(개발 PC = 한국 시간, 운영 = UTC 에서 날짜가 갈릴 수 있다 — 남아 있는 서버 시간대 의존). 화면(type=date · type=time)에서는 닿지 않고 API 직접 호출이나 손으로 만든 주소에서만 난다.

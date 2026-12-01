@@ -11,6 +11,7 @@ namespace NameForm.Application.Engines;
 ///   - 자원오행(배정 한자 오행 — Candidate.SyllableHanja) 일치: +8점
 ///   - 음령오행(초성 오행) 일치: +5점
 ///   - 둘 다 일치: +13점 (상한 100)
+/// 순위는 실명 우선(<see cref="RankOrder"/> — 2026-12-01 K4): 실명(출생 10명 이상)·사용자가 청한 갈래 후보가 앞 줄, 그 안은 점수순. 점수는 바꾸지 않는다.
 /// </summary>
 public class RankerEngine : IRankerEngine
 {
@@ -65,24 +66,56 @@ public class RankerEngine : IRankerEngine
         }
 
         var ranked = candidates
-            .OrderByDescending(c => c.FinalScore)
-            .ThenByDescending(c => c.AestheticScore)
+            .OrderBy(c => c, RankOrder)
             .ToList();
 
         if (keywordHanja is { Count: > 0 })
-            ranked = ReserveKeywordSlots(ranked, keywordHanja);
+            ranked = ReserveKeywordSlots(ranked, keywordHanja, RankOrder);
 
         return await Task.FromResult(ranked);
     }
+
+    /// <summary>실명으로 세는 출생 통계 하한(2008~2019 출생신고 합) — 생성 전용 중립 낱말 표·한 글자 생활어 문턱과 같은 10명.</summary>
+    public const long RealNameMinBirths = 10;
+
+    /// <summary>
+    /// 앞 줄 후보인가 — 실명(출생 <see cref="RealNameMinBirths"/>명 이상)이거나, 사용자가 직접 청한 갈래의 후보(이중 이름 — 넣은 영어 이름의 음역,
+    /// 부모 기반 — 부모 이름·키워드)다. 기본 풀(NamePoolEngine)이 독음을 이어 지은 실명 아닌 이름(한리 125줄·호지 39줄 — 11/30 덤프 standard 상위 10)은 뒤 줄로 간다.
+    /// </summary>
+    public static bool IsFrontTier(Candidate c)
+        => NameGenderData.NameCounts(c.Name, RealNameMinBirths) != null
+           || !string.IsNullOrEmpty(c.EnglishEquivalent)
+           || !string.IsNullOrEmpty(c.NamingModel);
+
+    /// <summary>
+    /// 순위 기준(2026-12-01 이름 품질 묶음 K4) — 앞 줄(<see cref="IsFrontTier"/>) 먼저, 그 안은 종합 점수(FinalScore) 내림차순, 같으면 미학 점수(옛 기준 그대로 —
+    /// 그래도 같으면 들어온 순서, 안정 정렬). 거르지 않는다 — 실명 아닌 이름도 목록에 남고, 앞 줄이 10개 미만이면 상위 10 에도 든다.
+    /// 카드 점수는 그대로라 뒤 줄 이름의 점수가 앞 줄 이름보다 높을 수 있다.
+    /// </summary>
+    public static readonly IComparer<Candidate> RankOrder = Comparer<Candidate>.Create((a, b) =>
+    {
+        int c = IsFrontTier(b).CompareTo(IsFrontTier(a));
+        if (c != 0) return c;
+        c = b.FinalScore.CompareTo(a.FinalScore);
+        return c != 0 ? c : b.AestheticScore.CompareTo(a.AestheticScore);
+    });
+
+    /// <summary>점수 기준(키워드 자리 고르기의 옛 순서) — 종합 점수 내림차순, 같으면 미학 점수 내림차순.</summary>
+    private static readonly IComparer<Candidate> ScoreOrder = Comparer<Candidate>.Create((a, b) =>
+    {
+        int c = b.FinalScore.CompareTo(a.FinalScore);
+        return c != 0 ? c : b.AestheticScore.CompareTo(a.AestheticScore);
+    });
 
     /// <summary>카드 배정 한자(SyllableHanja)에 키워드 한자가 있는 후보인가.</summary>
     public static bool HasKeywordHanja(Candidate c, IReadOnlyCollection<string> keywordHanja)
         => c.SyllableHanja != null && c.SyllableHanja.Any(ch => ch != null && keywordHanja.Contains(ch));
 
-    /// <summary>점수순 목록에서 상위 10 의 키워드 후보 자리를 <see cref="KeywordMinInTop"/> 개까지 채운다(점수는 그대로, 상위 10 과 나머지는 각각 점수순).
-    /// 10위 점수 − <see cref="KeywordScoreFloorGap"/> 보다 낮은 키워드 후보는 올리지 않는다(적으면 적게).</summary>
-    public static List<Candidate> ReserveKeywordSlots(List<Candidate> ranked, IReadOnlyCollection<string> keywordHanja)
+    /// <summary>점수순 목록에서 상위 10 의 키워드 후보 자리를 <see cref="KeywordMinInTop"/> 개까지 채운다(점수는 그대로, 상위 10 과 나머지는 각각 <paramref name="order"/> 순 —
+    /// 주지 않으면 점수순, 랭커는 <see cref="RankOrder"/>). 10위 점수 − <see cref="KeywordScoreFloorGap"/> 보다 낮은 키워드 후보는 올리지 않는다(적으면 적게).</summary>
+    public static List<Candidate> ReserveKeywordSlots(List<Candidate> ranked, IReadOnlyCollection<string> keywordHanja, IComparer<Candidate>? order = null)
     {
+        order ??= ScoreOrder;
         var top = ranked.Take(KeywordTopWindow).ToList();
         var rest = ranked.Skip(KeywordTopWindow).ToList();
         int need = KeywordMinInTop - top.Count(c => HasKeywordHanja(c, keywordHanja));
@@ -96,10 +129,8 @@ public class RankerEngine : IRankerEngine
         var demote = top.Where(c => !HasKeywordHanja(c, keywordHanja)).Reverse()
             .Take(Math.Max(0, promote.Count - room)).ToList();
 
-        var newTop = top.Except(demote).Concat(promote)
-            .OrderByDescending(c => c.FinalScore).ThenByDescending(c => c.AestheticScore).ToList();
-        var newRest = rest.Except(promote).Concat(demote)
-            .OrderByDescending(c => c.FinalScore).ThenByDescending(c => c.AestheticScore).ToList();
+        var newTop = top.Except(demote).Concat(promote).OrderBy(c => c, order).ToList();
+        var newRest = rest.Except(promote).Concat(demote).OrderBy(c => c, order).ToList();
         return newTop.Concat(newRest).ToList();
     }
 

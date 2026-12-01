@@ -309,9 +309,16 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         // 성씨 특화 후보(소리 패턴 — reservable)에 먼저 min(ReservedTailoredSlots, count) 자리를 준다. 실명 풀 점수(성씨 시드 지터 ×35, 상한 없음 —
         // 120~130)가 특화 후보(100 상한 + 고유 가산 12)를 늘 이겨, 성 '김'으로 50개를 받아도 특화 후보가 0개였다(2026-11-27 creative-surname-tailored-missing).
         // 특화 표가 없는 성씨는 예전과 같다(화면 문구가 그 경우를 따로 적는다 — creative/page.tsx)
+        // 옛 세대 이름(GenerationNameData.IsOldGenerationName — 유행 끝 1990 이하: 영희·영수·상수·은주)은 거르지 않고 맨 뒤로(2026-12-01 이름 품질 결정 K6).
+        // 실명 풀 점수(성씨 시드 지터 ×35)가 세대를 보지 않아 12/01 덤프(고치기 전) /smart 창의 탭에서 영희 46줄·최고 1위, 은주 48줄·4위, 영수 2위, 상수 5위였다
+        // (옛 세대 이름 60개가 /creative·/smart 창의 줄 421 — 고친 뒤 0).
+        // 실명이고(은주 2008~2019 1,186명) 세대 판정은 표 기준이라 빼지 않는다 — 다른 후보가 모자랄 때만 결과에 든다.
         var result = new List<CreativeNameCandidate>();
         var firstSyllableCount = new Dictionary<char, int>();
-        var ordered = candidates.OrderByDescending(c => c.CreativityScore).ToList();
+        var ordered = candidates
+            .OrderBy(c => GenerationNameData.IsOldGenerationName(c.Name))
+            .ThenByDescending(c => c.CreativityScore)
+            .ToList();
         var reservedSlots = Math.Min(ReservedTailoredSlots, count);
         foreach (var c in ordered.Where(reservable.Contains))
         {
@@ -339,7 +346,11 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         // 의미 있게 분산시킨다. 그 뒤 표시 점수 기준으로 재정렬(내림차순 계약 유지).
         foreach (var c in result)
             c.CreativityScore = CalculateDisplayScore(lastName, c, normalizedGender);
-        result = result.OrderByDescending(c => c.CreativityScore).ToList();
+        // 옛 세대 이름은 표시 점수와 무관하게 맨 뒤(K6 — 위 선별과 같은 차례). 다른 후보가 모자라 든 경우에만 내림차순이 거기서 끊긴다
+        result = result
+            .OrderBy(c => GenerationNameData.IsOldGenerationName(c.Name))
+            .ThenByDescending(c => c.CreativityScore)
+            .ToList();
 
         // 실명 풀 후보의 뜻 풀이는 최종 결과에만 적용(전수 한자 조회 비용 회피)
         FillRealNameMeanings(result);
