@@ -119,18 +119,9 @@ public class RequiredCharEngine : IRequiredCharEngine
 
         allHanja = FilterGenderTone(allHanja, gender, tone);
 
-        // 발음별 대표 한자 (개인화 점수 최고) + 정렬
-        //    약한 한자(嬪 아내·眼 눈 등)는 같은 발음에 대안이 있으면 양보 — 배제가 아니라 뒤로(발음 소실 없음).
-        var rankedByReading = allHanja
-            .GroupBy(h => h.Reading)
-            .Select(g => g
-                .OrderBy(h => HanjaData.IsWeakGivenNameHanja(h.Character) ? 1 : 0)
-                .ThenByDescending(h => CalcPersonalizedScore(h, lackingElements, strongElements, gender, tone))
-                .ThenBy(h => h.Character, StringComparer.Ordinal)
-                .First())
-            .Select(h => (hanja: h, score: CalcPersonalizedScore(h, lackingElements, strongElements, gender, tone)))
-            .OrderByDescending(x => x.score)
-            .ToList();
+        // 발음별 대표 한자 + 정렬 — RankByReading(약자는 보이는 글자에서만 양보하고, 음절 줄 세우기는 약자 포함 최고점)
+        var rankedByReading = RankByReading(allHanja,
+            h => CalcPersonalizedScore(h, lackingElements, strongElements, gender, tone));
 
         // 짝 글자가 둘째 음절(필수 글자가 앞) — 상위 80개로 후보 풀 제한
         var trailingPool = rankedByReading.Take(PartnerPoolSize).ToList();
@@ -280,6 +271,35 @@ public class RequiredCharEngine : IRequiredCharEngine
         var sounds = string.Join("·", HanjaInput.AcceptedSyllables(hanja));
         return $"'{ch}'{KoreanUtils.EunNeun(ch)} 항렬자 {hanja.Character}({sounds})의 독음이 아니에요. 글자 칸을 비우거나 {sounds} 가운데 하나를 넣어 주세요.";
     }
+
+    /// <summary>
+    /// 짝 음절 후보를 독음마다 하나로 모아 점수순으로 줄 세운다.
+    /// <list type="bullet">
+    /// <item>보이는 글자(<c>hanja</c>)는 약한 한자(嬪 아내·眼 눈·津 나루·涯 물가)가 같은 독음에 대안이 있으면 양보한다 — 대안 가운데 점수가 가장 높은 글자.</item>
+    /// <item>줄 세우는 점수(<c>score</c>)는 그 독음의 쓸 수 있는 글자 전체(약자 포함) 최고점이다 — 약자 양보는 보이는 글자만 바꾸고 음절을 풀(80칸) 밖으로 밀지 않는다(발음 소실 없음).</item>
+    /// </list>
+    /// 2026-12-01 이름 품질 묶음: 옛 코드는 양보한 대표 글자의 점수로 음절을 줄 세워, 津·涯·童·微 를 weak 로 넣자 그 글자가 용신 오행(+350)을 주던 날짜에
+    /// 진·애·동·미가 풀에서 통째로 빠졌다 — 김 + 서 첫 자리 2025-03-02 에서 진 15위(津 水) → 190위(鎭 金), 김·음절 159·성별 3·출생일 14 격자(13,356호출)에서
+    /// 서진·우진·유진·예진·진우·하진·동현 등 출생 1,000명 이상 이름 70개가 696번 빠졌다. 같은 날 weak 의 뜻은 '涯 대신 愛를 보인다'(결정표 required.Q6)였다.
+    /// 이 규칙은 그 전부터 있던 약자에도 같다(雨·友 의 우처럼 약자가 최고점인 독음이 그만큼 앞으로 — 격자 측정은 CLAUDE.md weak 절 '필수 글자 짝 음절 풀').
+    /// 기본 추천 풀(NamePoolEngine)은 약자 −3000 을 점수에 넣는 다른 규칙 그대로다(革/爀 — 결정 대기).
+    /// </summary>
+    public static List<(HanjaData.HanjaInfo hanja, double score)> RankByReading(
+        IEnumerable<HanjaData.HanjaInfo> usable, Func<HanjaData.HanjaInfo, double> score)
+        => usable
+            .GroupBy(h => h.Reading)
+            .Select(g =>
+            {
+                var scored = g.Select(h => (h, s: score(h))).ToList();
+                var shown = scored
+                    .OrderBy(x => HanjaData.IsWeakGivenNameHanja(x.h.Character) ? 1 : 0)
+                    .ThenByDescending(x => x.s)
+                    .ThenBy(x => x.h.Character, StringComparer.Ordinal)
+                    .First().h;
+                return (hanja: shown, score: scored.Max(x => x.s));
+            })
+            .OrderByDescending(x => x.score)
+            .ToList();
 
     /// <summary>
     /// 짝 글자가 첫 음절(필수 글자가 뒤)일 때의 후보 풀 — 두음법칙에 걸리는 독음(룡·린·련·뇨·례 등)을 빼고,

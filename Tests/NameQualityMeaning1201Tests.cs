@@ -1,12 +1,14 @@
 using NameForm.Application.Engines;
 using NameForm.Application.Engines.Data;
+using NameForm.Application.Engines.Utils;
+using NameForm.Application.Services;
 using Xunit;
 
 namespace NameForm.Tests;
 
 /// <summary>
-/// 2026-12-01 이름 품질 묶음 — 뜻(meaning) 갈래: /evaluate '참고할 점'이 미학 표의 이름 안 부정 연상·생활어 충돌을 말한다,
-/// 미학 노트의 글자 수는 한글 수사(상호 쪽은 CompanyNameQuality1201Tests).
+/// 2026-12-01 이름 품질 묶음 — 뜻(meaning) 갈래: /evaluate '참고할 점'이 미학 표의 부정 연상(이름 안·성 경계 낱말)·생활어 충돌을 말한다,
+/// 미학 노트의 글자 수는 한글 수사, 추천 근거 줄에 카테고리 꼬리 없음, 필수 글자 짝 음절의 약자 양보(상호 쪽은 CompanyNameQuality1201Tests).
 /// 기대 문장은 손으로 적었다(엔진의 문장 조립 함수를 부르지 않는다).
 /// </summary>
 public class NameQualityMeaning1201Tests
@@ -64,10 +66,77 @@ public class NameQualityMeaning1201Tests
     [Fact]
     public async Task Cautions_SurnameBoundaryLine_Unchanged()
     {
-        // 성+이름 낱말(이상한)은 옛 줄 그대로 — 이름 안 줄과 겹쳐 두 번 말하지 않는다
+        // 성+이름 낱말(이상한)은 옛 줄 그대로 — 같은 자리를 미학 노트 꼴로 한 번 더 말하지 않는다
         var ex = await _explanation.GenerateDetailedReasonsAsync("상한", "이", 70, 70, 60, "none", "neutral", null);
         Assert.Contains(ex.Cautions, c => c.StartsWith("부정 연상 — 성씨+이름 → ", StringComparison.Ordinal));
         Assert.DoesNotContain(ex.Cautions, c => c.StartsWith("부정 연상 — 성씨+이름이 ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    // 반박 검토(2026-12-01): 성과 이름 경계의 부정 용언·구는 성+이름 낱말 표 밖이라 위 줄이 말하지 않는데, 옛 코드는 경계 항목을 모두 건너뛰어
+    // 미학 표에만 '성씨+이름이 '허해진'으로 읽힘'(감점)이 있었다 — 해진은 출생 697명 실명, 허·추는 흔한 성
+    [InlineData("허", "해진", "허해진")]
+    [InlineData("추", "해진", "추해진")]
+    public async Task Cautions_SurnameBoundaryNegativeWord_LikeAestheticNote(string lastName, string name, string word)
+    {
+        var aesthetic = await new AestheticEngine().CalculateScoreWithBreakdownAsync(name, lastName, "neutral", "none");
+        Assert.Contains($"부정 연상 감점 — 성씨+이름이 '{word}'으로 읽힘", aesthetic.Notes);
+
+        var ex = await _explanation.GenerateDetailedReasonsAsync(name, lastName, 70, 70, 60, "none", "neutral", null);
+        Assert.Contains($"부정 연상 — 성씨+이름이 '{word}'으로 읽힘", ex.Cautions);
+        Assert.Single(ex.Cautions, c => c.Contains(word, StringComparison.Ordinal));
+    }
+
+    // ── 추천 근거 줄: '— X + Y 카테고리 조합' 꼬리 없음(결정표 meaning.reasonLine) ──
+
+    [Fact]
+    public async Task MeaningEvidence_NoCategoryTail()
+    {
+        // 옛 줄 '書(서, 글 서) + 津(진, 나루 진) — 자연 + 덕목 카테고리 조합' — 자동 분류가 사실과 달랐다(津 '나루' = 덕목)
+        var picks = new[] { HanjaData.FindByCharacter("書"), HanjaData.FindByCharacter("眞") };
+        var reasons = await _explanation.GenerateReasonsAsync("서진", 80, 70, picks, "김");
+        Assert.Contains("한자 뜻 — 書(서, 글 서) + 眞(진, 참 진)", reasons);
+
+        var ex = await _explanation.GenerateDetailedReasonsAsync("서진", "김", 80, 70, 60, "none", "neutral", null, picks);
+        Assert.Equal("書(서, 글 서) + 眞(진, 참 진)", ex.MeaningNote);
+        Assert.DoesNotContain(reasons.Concat(ex.Strengths).Append(ex.MeaningNote), s => s.Contains("카테고리", StringComparison.Ordinal));
+    }
+
+    // ── 필수 글자: 약자 양보는 보이는 글자만 바꾸고 음절을 풀에서 빼지 않는다 ──
+
+    private readonly RequiredCharEngine _required = new(new SajuCalculationService());
+
+    [Theory]
+    // 반박 검토(2026-12-01) 격자(김 · 음절 159 · first/last · 성별 3 · 출생일 14 = 13,356호출)에서 津·童·涯 weak 뒤 짝 음절 진·동·애가 풀(80칸)에서 통째로 빠졌다 —
+    // 서진(출생 25,535)·동현(9,253)·애진. 기점 8b8449c 에 있던 이름이 다시 나오고, 짝 한자는 약자가 아닌 글자(鎭·東·愛 …)다.
+    [InlineData("서", "first", 2025, 3, 2, "서진", 0x6D25)]  // 津 나루
+    [InlineData("현", "last", 2024, 3, 15, "동현", 0x7AE5)]  // 童 아이
+    [InlineData("진", "last", 2024, 2, 15, "애진", 0x6DAF)]  // 涯 물가
+    public async Task RequiredChar_WeakPartnerHanja_KeepsSyllable(string ch, string position, int y, int m, int d, string expected, int weakCodepoint)
+    {
+        var cands = await _required.GenerateCandidatesAsync("김", ch, position, new DateTime(y, m, d), "none", "neutral");
+        var cand = Assert.Single(cands, c => c.Name == expected);
+        // 짝 음절 칸 — 첫 자리 필수면 끝 칸, 끝 자리 필수면 첫 칸('鎭(진압할 진, 메울 전)')
+        var partner = (position == "first" ? cand.HanjaOptions[^1] : cand.HanjaOptions[0])[..1];
+        Assert.NotEqual(char.ConvertFromUtf32(weakCodepoint), partner);
+        Assert.False(HanjaData.IsWeakGivenNameHanja(partner), $"{expected}: 짝 한자 {partner} 가 약자");
+    }
+
+    [Fact]
+    public void RankByReading_WeakHanja_YieldsShownGlyphOnly()
+    {
+        // 津 이 그 음절의 최고점이어도 음절 점수는 그대로(9000)이고, 보이는 글자는 약자가 아닌 글자
+        var jin = HanjaData.FindByReading("진").Where(h => h.Reading == "진" && HanjaSelector.IsUsableNameHanja(h)).ToList();
+        var (shown, score) = Assert.Single(RequiredCharEngine.RankByReading(jin, h => h.Character == "津" ? 9000 : 100));
+        Assert.Equal(9000, score);
+        Assert.NotEqual("津", shown.Character);
+        Assert.False(HanjaData.IsWeakGivenNameHanja(shown.Character));
+
+        // 약자뿐인 음절은 약자를 그대로 보인다(대안이 없으면 양보할 곳이 없다)
+        var onlyWeak = jin.Where(h => HanjaData.IsWeakGivenNameHanja(h.Character)).ToList();
+        Assert.True(onlyWeak.Count >= 2);
+        var (weakShown, _) = Assert.Single(RequiredCharEngine.RankByReading(onlyWeak, h => h.Character == "震" ? 50 : 10));
+        Assert.Equal("震", weakShown.Character);
     }
 
     // ── 미학 노트: 복성 + 긴 이름의 글자 수 ──
