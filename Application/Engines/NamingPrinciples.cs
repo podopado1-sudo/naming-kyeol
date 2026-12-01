@@ -571,14 +571,19 @@ public static class NamingPrinciples
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 생성 경로 공용 거르기 (2026-11-27 BE-4 — 기본 추천·쌍둥이·필수 글자·순우리말·3글자·창의·부모 기반이 함께 쓴다)
+    // 생성 경로 공용 거르기 (2026-11-27 BE-4, 2026-12-01 이름 품질 묶음)
     // ═══════════════════════════════════════════════════════════════
     //
     // 옛 코드는 같은 규칙을 엔진마다 따로 두거나 빠뜨렸다 — 성과 같은 첫 글자(이 + 이X)는 부모 기반에만, 두음·부정 동음은 기본 추천에만 있었고,
     // 성+이름 전체를 한 글자 금칙어(피·화·독)로 검사해 성 '피'·'독고'의 순우리말·쌍둥이·필수 글자가 0개였다.
-    // 세 단계: ① SurnameRejectReason — 사전에서 고른 이름(순우리말·3글자 큐레이션·창의 실명)도 받는 성 관련 검사,
-    // ② CommonRejectReason — 한자 독음을 이어 붙여 만든 이름(기본 추천·쌍둥이·필수 글자)의 낱말·두음 검사,
-    // ③ CompletedNameRejectReason — 완성 이름 품질(어색한 짝 음절·이름 단위 성별)까지(쌍둥이·필수 글자).
+    // 단계와 쓰는 곳(호출부 그대로 — CLAUDE.md '생성 경로 공용 관문'과 같게 유지):
+    // ① SurnameRejectReason — 성 관련 검사(성과 같은 첫 글자·금칙어 이름 안/성 경계·성 경계 손 표·성명 전체 표). 기본 추천(외자·3음절 경로 포함)·
+    //    순우리말·3글자 큐레이션·창의, 그리고 ②·③ 안에서. 이중 이름(기본 목록)은 이름 안 한 글자 금칙어만 뺀 ChosenNameSurnameRejectReason(음역 소피아·피터),
+    //    부모 기반은 성 경계·성명 전체 손 표만 SurnameWordRejectReason 으로 따로 부른다(나머지는 그 엔진의 QualityRejectReason 이 이미 본다)
+    // ② CommonRejectReason — ① + 독음을 이어 붙인 이름의 두음·생활어·낱말 이름(WordNameRejectReason)·'-자'/'-숙' 검사. 기본 추천·3글자 조합 폴백
+    // ③ CompletedNameRejectReason — ② + 완성 이름 품질(어색한 짝 음절·이름 단위 성별). 쌍둥이·필수 글자·희귀 성씨
+    // 낱말 이름(WordNameRejectReason — 원형과 두음 꼴)은 ②·③ 밖에서 창의(실명 풀·낱말 패턴)·부모 기반이 따로 부른다(2026-12-01).
+    // 이중 이름 기본 목록은 낱말 표를 원형으로만 본다(음역은 두음이 없다 — DualNameEngine.DefaultListRejectReason).
     // 반환은 이유 코드(통과면 null) — 테스트·덤프가 어느 검사에서 걸렸는지 본다.
 
     /// <summary>
@@ -589,36 +594,89 @@ public static class NamingPrinciples
         => !string.IsNullOrEmpty(lastName) && !string.IsNullOrEmpty(name) && lastName.Contains(name[0]);
 
     /// <summary>
-    /// ① 성 관련 공용 검사 — 성과 같은 첫 글자, 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어(천 + 민X = 천민).
+    /// ① 성 관련 공용 검사 — 성과 같은 첫 글자, 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어(천 + 민X = 천민),
+    /// 성 경계 손 표·성명 전체 표(<see cref="SurnameWordRejectReason"/> — 노 + 예X '노예'·이 + 호선 '이호선'·김정은, 2026-12-01).
     /// 성 글자 안에만 있는 금칙어(피·화·독)는 성 탓이라 세지 않는다(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>).
     /// </summary>
     /// <param name="allowSurnameStart">성과 같은 첫 글자를 허용 — 사용자가 그 글자를 첫 자리에 두라고 직접 고른 경우(필수 글자 '첫 글자' 모드)뿐</param>
-    public static string? SurnameRejectReason(string? lastName, string name, bool allowSurnameStart = false)
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절이 만든 성 경계(이 + 별을 고른 '이별수')와 그 음절 하나가 한 글자 금칙어인 것(화·병)은
+    /// 보지 않는다(그 글자를 넣으라는 것이 요청이다). 성명 전체 표는 그래도 막는다(이 + '호'를 골라도 이호선 하나만 빠진다). 없으면 -1</param>
+    /// <param name="gender">요청 성별(male·female) — 성별 한정 성명(여아의 남성미)에만 쓴다. 모르면 null(성별 한정 항목은 막지 않는다)</param>
+    public static string? SurnameRejectReason(string? lastName, string name, bool allowSurnameStart = false, int fixedIndex = -1, string? gender = null)
     {
         if (string.IsNullOrEmpty(name)) return "empty";
         if (!allowSurnameStart && StartsWithChildSurname(lastName, name)) return "child-surname";
-        if (ForbiddenWordData.ContainsForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
+        if (ForbiddenWordData.ContainsForbiddenWord(name, fixedIndex) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
+        return SurnameWordRejectReason(lastName, name, fixedIndex, gender);
+    }
+
+    /// <summary>
+    /// ① 에서 이름 안 한 글자 금칙어(피·화·독)만 뺀 성 관련 검사 — 영어 이름의 소리를 옮긴 이름에 쓴다(2026-12-01 이중 이름 기본 목록:
+    /// 소피아·피터 — 한 글자 금칙어 '피'). 두 글자 이상 금칙어(이름 안)·성 경계 금칙어·성 경계 손 표·성명 전체 표는 그대로 본다.
+    /// </summary>
+    /// <param name="checkChildSurname">성과 같은 첫 글자(이 + 이준)도 볼지 — 이중 이름 기본 목록은 옛 동작대로 보지 않는다(false)</param>
+    public static string? ChosenNameSurnameRejectReason(string? lastName, string name, string? gender = null, bool checkChildSurname = true)
+    {
+        if (string.IsNullOrEmpty(name)) return "empty";
+        if (checkChildSurname && StartsWithChildSurname(lastName, name)) return "child-surname";
+        if (ForbiddenWordData.ContainsMultiSyllableForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
+        return SurnameWordRejectReason(lastName, name, -1, gender);
+    }
+
+    /// <summary>
+    /// 성 + 이름을 이어 읽은 말의 손 표(<see cref="SurnameBoundaryData"/>, 2026-12-01 이름 품질 묶음) — 통과면 null.
+    /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 고른 음절이 앞부분이면 건너뜀),
+    /// full-name-word = 성명 전체가 낱말(이호선·이하선·이유식·최대한, 여아 남성미), full-name-block = 악명 인물과 같은 성명(김정은·이완용).
+    /// 이름 단위 낱말 표는 경계에 걸지 않는다(검증 실측: 걸면 성명 474개·흔한 실명 49개가 빠졌다). 부모 기반(QualityRejectReason)·이중 이름 기본 목록이 직접 부른다.
+    /// </summary>
+    public static string? SurnameWordRejectReason(string? lastName, string name, int fixedIndex = -1, string? gender = null)
+    {
+        if (string.IsNullOrEmpty(lastName) || string.IsNullOrEmpty(name)) return null;
+        if (SurnameBoundaryData.IsFullNameBlocked(lastName, name)) return "full-name-block";
+        if (SurnameBoundaryData.IsFullNameWord(lastName, name, gender)) return "full-name-word";
+        if (SurnameBoundaryData.BoundaryWordFor(lastName, name, fixedIndex) != null) return "surname-boundary";
         return null;
     }
 
     /// <summary>
-    /// ② 독음을 이어 붙여 만든 이름의 공용 검사 — ① + 두음 위반 첫 음절(자모 규칙) + 생활어 충돌(한 글자 생활어는 고른 자리 밖에 들고 실명이 아니면 —
-    /// <see cref="HasLooseOneSyllableCommonWord"/>) + 부정 동음 이름 + 생성 전용 낱말 이름
-    /// (<see cref="ForbiddenWordData.IsGeneratedWordName"/> — 우천·남아·유아·용서·내용, 원형과 두음 적용형 둘 다) + 끝 음절 '자'(옛 세대 '-자(子)' 꼴 — 윤자·영자).
+    /// 이름이 생성 전용 낱말 이름이거나 부정 동음 이름인가 — 원형과 두음 적용형(련민 → 연민·룡도 → 용도) 둘 다(통과면 null).
+    /// negative-homophone = <see cref="ForbiddenWordData.IsNegativeHomophoneName"/>(원형), word-name = <see cref="ForbiddenWordData.IsGeneratedWordName"/>(원형) 또는 두음 꼴이 둘 중 하나.
+    /// ②(<see cref="CommonRejectReason"/>) 안에서 쓰고, 사전·실명에서 이름을 고르는 창의·부모 기반이 따로 부른다(2026-12-01).
     /// </summary>
-    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자' 검사는 건너뛴다. 없으면 -1</param>
-    public static string? CommonRejectReason(string? lastName, string name, int fixedIndex = -1, bool allowSurnameStart = false)
+    public static string? WordNameRejectReason(string name)
     {
-        var reason = SurnameRejectReason(lastName, name, allowSurnameStart);
-        if (reason != null) return reason;
-        if (fixedIndex != 0 && ViolatesInitialDueum(name[0])) return "dueum";
-        if (ForbiddenWordData.IsCollisionWithCommonWord(name) || HasLooseOneSyllableCommonWord(name, fixedIndex)) return "common-word";
+        if (string.IsNullOrEmpty(name)) return null;
         if (ForbiddenWordData.IsNegativeHomophoneName(name)) return "negative-homophone";
         if (ForbiddenWordData.IsGeneratedWordName(name)) return "word-name";
         var dueumName = ApplyInitialDueum(name[0]) + name[1..];
         if (dueumName != name && (ForbiddenWordData.IsGeneratedWordName(dueumName) || ForbiddenWordData.IsNegativeHomophoneName(dueumName)))
             return "word-name";
-        if (name.Length == 2 && name[1] == '자' && fixedIndex != 1) return "old-generation";
+        return null;
+    }
+
+    /// <summary>
+    /// 옛 세대 끝 음절 — '-자(子)'(윤자·영자)와 '-숙(淑)'(호숙·예숙 — 2026-12-01, 실명 0명이 필수 글자·쌍둥이에 나왔다). 출생 통계 2008~2019 에서
+    /// 끝 '숙'은 589명으로 '자' 1,030명보다 적다. 끝 '철'(4,160명)·'순'(940명)은 지금도 쓰여 거르지 않는다.
+    /// </summary>
+    public static bool HasOldGenerationLastSyllable(string name)
+        => name.Length == 2 && name[1] is '자' or '숙';
+
+    /// <summary>
+    /// ② 독음을 이어 붙여 만든 이름의 공용 검사 — ① + 두음 위반 첫 음절(자모 규칙) + 생활어 충돌(한 글자 생활어는 고른 자리 밖에 들고 실명이 아니면 —
+    /// <see cref="HasLooseOneSyllableCommonWord"/>) + 부정 동음 이름·생성 전용 낱말 이름(<see cref="WordNameRejectReason"/> — 우천·남아·유아·용서·내용, 원형과 두음 적용형 둘 다)
+    /// + 끝 음절 '자'·'숙'(옛 세대 꼴 — 윤자·영자·호숙, <see cref="HasOldGenerationLastSyllable"/>).
+    /// </summary>
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자'·'숙'·한 글자 금칙어·성 경계 검사는 건너뛴다. 없으면 -1</param>
+    /// <param name="gender">요청 성별 — ① 의 성별 한정 성명(여아의 남성미)에만. 모르면 null</param>
+    public static string? CommonRejectReason(string? lastName, string name, int fixedIndex = -1, bool allowSurnameStart = false, string? gender = null)
+    {
+        var reason = SurnameRejectReason(lastName, name, allowSurnameStart, fixedIndex, gender);
+        if (reason != null) return reason;
+        if (fixedIndex != 0 && ViolatesInitialDueum(name[0])) return "dueum";
+        if (ForbiddenWordData.IsCollisionWithCommonWord(name) || HasLooseOneSyllableCommonWord(name, fixedIndex)) return "common-word";
+        reason = WordNameRejectReason(name);
+        if (reason != null) return reason;
+        if (HasOldGenerationLastSyllable(name) && fixedIndex != 1) return "old-generation";
         return null;
     }
 
@@ -671,7 +729,7 @@ public static class NamingPrinciples
     /// </summary>
     public static string? CompletedNameRejectReason(string? lastName, string name, string? gender, int fixedIndex = -1, bool allowSurnameStart = false)
     {
-        var reason = CommonRejectReason(lastName, name, fixedIndex, allowSurnameStart);
+        var reason = CommonRejectReason(lastName, name, fixedIndex, allowSurnameStart, gender);
         if (reason != null) return reason;
         if (HasAwkwardSyllable(name, fixedIndex)) return "awkward-syllable";
         if (gender is "male" or "female" && LeansOppositeGender(name, gender, fixedIndex)) return "opposite-gender";
