@@ -527,45 +527,6 @@ public class CompanyNamingEngine : ICompanyNamingEngine
             : $"{part.Symbol}({part.Meaning})";
 
     /// <summary>
-    /// 키워드 어근을 상호 앞머리에 두고 어미(빛·담·뜰 …)를 이어도 말이 되는지 — 혼자 쓰는 명사만 잇는다(2026-12-01, 1127 런타임 검증 '따뜻빛'·'보관함빛').
-    /// <list type="bullet">
-    /// <item>조사 '의'를 뗀 말(사랑의 → 사랑)과 명사에 붙는 '-스러운·-로운·-다운'을 뗀 말(정성·향기·꽃)은 명사라 잇는다.</item>
-    /// <item>'-움'·'-임' 명사형의 어간(새로움 → 새로·즐거움 → 즐거·반짝임 → 반짝)은 형용사·동사 어간이라 잇지 않는다.</item>
-    /// <item>'-한·-함·-하는·-러운'을 뗀 어근은 혼자 쓰는 명사일 때만 — 한자어(다정 多情·행복 幸福·사랑 — 음절마다 한자 독음이 있음)나 축 어휘(꽃·빛)는 잇고,
-    ///   따뜻·깨끗·넉넉처럼 독음 없는 음절이 든 어근과 첩어 어근(단단·튼튼)은 잇지 않는다. 판정은 어림이다(포근은 독음이 있어 잇는다).</item>
-    /// <item>원형을 지키려고 자르지 않은 물건·부사 낱말(보관함·잠수함·최대한·무책임 — <see cref="NounsEndingLikeHada"/>·<see cref="NounsEndingLikeIm"/>)은
-    ///   앞머리로 세우지 않는다. 그 밖의 3음절 명사(강아지·물고기)는 11/27 결정대로 통째로 잇는다.</item>
-    /// </list>
-    /// </summary>
-    private static bool CanHeadCompound(KeywordRoot root)
-    {
-        if (!root.Clipped)
-            return !NounsEndingLikeHada.Contains(root.Text) && !NounsEndingLikeIm.Contains(root.Text);
-        return root.Ending switch
-        {
-            // 명사에 붙는 끝 — 조사 '의', 명사 + 스럽다·롭다·답다(정성스러운·향기로운·꽃다운)
-            "의" or "스러운" or "스런" or "로운" or "다운" => true,
-            "움" or "임" => false,
-            // 하다 어근(따뜻한·다정함·사랑하는)과 '-러운'(부드러운)은 혼자 쓰는 명사일 때만
-            _ => IsStandaloneNounRoot(root.Text),
-        };
-    }
-
-    private static bool IsStandaloneNounRoot(string root)
-    {
-        if (CompanyNamingData.Axes.Values.Any(a => a.Korean.Any(k => k.Text == root))) return true;
-        if (CompanyNamingData.KoreanTailRoots.Any(t => t.Root.Text == root)) return true;
-        if (root.Length == 2 && root[0] == root[1]) return false; // 첩어 어근(단단·튼튼)
-        return root.All(ch => HanjaData.FindByReading(ch.ToString()).Count > 0);
-    }
-
-    /// <summary>앞머리로 세우지 않은 키워드 어근의 안내 — 까닭대로(혼자 쓰지 않는 어간 / 물건·부사 낱말)</summary>
-    private static string NotCompoundableNotice(string topic, string label, KeywordRoot root)
-        => root.Clipped
-            ? $"{label}에서 딴 '{root.Text}'{KoreanUtils.EunNeun(root.Text)} 혼자 쓰는 말이 아니라 뒤에 말을 이으면 상호로 어색해 이름에 넣지 않았어요."
-            : $"{topic} 뒤에 말을 이어 상호로 만들면 어색해 이름에 넣지 않았어요.";
-
-    /// <summary>
     /// 키워드를 이름에 넣을 수 있는 어근으로 다듬는다. 한글이 아니면 null.
     ///
     /// 예전에는 1~2음절 한글만 재료가 됐다. "정성스러운"을 넣으면 이름에 흔적도 안 남아
@@ -928,13 +889,6 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                 continue;
             }
 
-            // 생성 단계가 앞머리로 세우지 않은 어근 — 조건(결·글자 수)과 무관한 까닭이라 푸는 법을 말하지 않는다
-            if (!CanHeadCompound(keywordRoot.Value))
-            {
-                notices.Add(NotCompoundableNotice(topic, label, keywordRoot.Value));
-                continue;
-            }
-
             // 결·글자 수와 무관하게 이 어근은 어느 어미와도 쓴 대로 읽히지 않는다 (삶·앎 — 겹받침).
             // 조건 탓으로 돌려 "바꾸면 들어갈 수 있어요"라고 하면 거짓 약속이 된다 — 이유를 말한다.
             if (JoinsNoTail(root))
@@ -1069,8 +1023,6 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         {
             // 재료는 어미를 뗀 어근 또는 3음절까지의 원형 — 4음절 이상 원형은 만들지 않는다(옛 절단 조각 '무지'·'강아'를 만들지 않는다)
             if (ClipKeywordRoot(kw) is not { TooLong: false } keywordRoot) continue;
-            // 혼자 쓰지 않는 어간(따뜻·새로)·물건 낱말(보관함)은 앞머리로 세우지 않는다 — '따뜻빛'·'보관함빛'(안내는 BuildKeywordNotices)
-            if (!CanHeadCompound(keywordRoot)) continue;
             var root = keywordRoot.Text;
 
             foreach (var (b, keyB) in CompanyNamingData.KoreanTailRoots)

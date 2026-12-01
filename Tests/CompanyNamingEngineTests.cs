@@ -221,9 +221,9 @@ public class CompanyNamingEngineTests
 
     [Theory]
     [InlineData("정성스러운", "정성")]
-    [InlineData("향기로운", "향기")]
+    [InlineData("따뜻함", "따뜻")]
+    [InlineData("새로움", "새로")]
     [InlineData("다정한", "다정")]
-    // 따뜻함·새로움은 혼자 쓰지 않는 어간이라 2026-12-01 부터 잇지 않는다(CompanyNameQuality1201Tests.Company_AdjectiveStem_NotJoined)
     public async Task Generate_InflectedKeyword_LeavesRootInName(string keyword, string root)
     {
         // 예전에는 1~2음절만 재료가 돼서 "정성스러운"은 이름에 흔적도 안 남았다
