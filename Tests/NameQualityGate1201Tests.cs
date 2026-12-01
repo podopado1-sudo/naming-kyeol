@@ -1,0 +1,433 @@
+using NameForm.Application.Engines;
+using NameForm.Application.Engines.Data;
+using NameForm.Application.Services;
+
+namespace NameForm.Tests;
+
+/// <summary>
+/// 2026-12-01 이름 품질 묶음 — gate 갈래(결정표 q1201 decisions.json gate G1~G5·G8·G10, M1).
+/// 생성 결과가 낱말 표·성 경계 손 표·성명 전체 표와 겹치지 않는지 엔진마다 고정한다(사용자가 넣은 값 — 필수 글자에서 고른 음절이 만든 경계,
+/// 이중 이름에 직접 넣은 영어 이름 — 과 이중 이름의 '조지' 음역은 뺀다).
+/// 기대값은 관문 함수(NamingPrinciples.*RejectReason)를 쓰지 않고 표 자료(ForbiddenWordData·SurnameBoundaryData 의 집합)와
+/// 이 파일의 두음 함수·앞부분 맞추기·출생 통계 원자료로 따로 센다. 입력은 모두 지어낸 값(성·부모 이름·키워드, 2025-03-02).
+/// </summary>
+public class NameQualityGate1201Tests
+{
+    private static readonly DateTime Birth = new(2025, 3, 2);
+    private static readonly string[] Genders = { "none", "male", "female" };
+    private readonly SajuCalculationService _saju = new();
+    private readonly YongshinCalculationService _yongshin = new();
+
+    public NameQualityGate1201Tests()
+    {
+        HanjaData.LoadExternalData();
+        NameGenderData.LoadExternalData();
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 독립 기대값 — 표 자료 + 이 파일의 규칙
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>생성 전용 낱말 표 둘 + 부정 동음 표(자료 그대로의 합집합).</summary>
+    private static readonly HashSet<string> WordTable = ForbiddenWordData.GeneratedEverydayNouns
+        .Concat(ForbiddenWordData.GeneratedNegativeOrKinshipWords)
+        .Concat(ForbiddenWordData.NegativeHomophoneNames)
+        .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 첫 음절 두음 꼴 — 이 파일에서 따로 쓴 규칙(한글 맞춤법 제10~12항): 초성 ㄹ 은 ㅣ·ㅑ·ㅕ·ㅖ·ㅛ·ㅠ 앞에서 ㅇ, 그 밖의 모음 앞에서 ㄴ,
+    /// 초성 ㄴ 은 ㅣ·ㅑ·ㅕ·ㅖ·ㅛ·ㅠ 앞에서 ㅇ. 음절 = 0xAC00 + (초성 × 21 + 중성) × 28 + 종성 — 초성 ㄴ 2·ㄹ 5·ㅇ 11.
+    /// </summary>
+    private static string DueumForm(string name)
+    {
+        char c = name[0];
+        if (c < 0xAC00 || c > 0xD7A3) return name;
+        int code = c - 0xAC00, lead = code / 588, vowel = code % 588 / 28, tail = code % 28;
+        bool iotized = vowel is 2 or 6 or 7 or 12 or 17 or 20;
+        int newLead = lead switch
+        {
+            5 => iotized ? 11 : 2,
+            2 when iotized => 11,
+            _ => lead,
+        };
+        return (char)(0xAC00 + (newLead * 21 + vowel) * 28 + tail) + name[1..];
+    }
+
+    private static bool InWordTable(string name, bool withDueum = true)
+        => WordTable.Contains(name) || (withDueum && WordTable.Contains(DueumForm(name)));
+
+    /// <summary>막는 성 경계 쌍에 걸리는가 — 고른 음절 자리가 그 쌍의 앞부분 안이면 사용자 선택이라 세지 않는다.</summary>
+    private static string? BoundaryHit(string lastName, string name, int fixedIndex = -1)
+    {
+        foreach (var w in SurnameBoundaryData.SurnameBoundaryWords)
+            if (w.Surname == lastName && name.StartsWith(w.Prefix, StringComparison.Ordinal)
+                && !(fixedIndex >= 0 && fixedIndex < w.Prefix.Length))
+                return w.Reading;
+        return null;
+    }
+
+    /// <summary>성명 전체 표(성별 한정 항목은 그 성별 요청만)·악명 인물 표에 걸리는가.</summary>
+    private static bool FullNameHit(string lastName, string name, string? gender)
+        => SurnameBoundaryData.FullNameBlock.Contains(lastName + name)
+           || (SurnameBoundaryData.FullNameWords.TryGetValue(lastName + name, out var only) && (only == null || only == gender));
+
+    private static void AssertNone(List<string> bad, string what)
+        => Assert.True(bad.Count == 0, $"{what} — {bad.Count}건:\n" + string.Join("\n", bad.Distinct().Take(40)));
+
+    // ═══════════════════════════════════════════════════════════════
+    // 표 위생
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public void Tables_NoOverlapBetweenWordTables()
+    {
+        var both = ForbiddenWordData.GeneratedEverydayNouns.Intersect(ForbiddenWordData.GeneratedNegativeOrKinshipWords).ToList();
+        Assert.True(both.Count == 0, "중립 표와 부정 표에 함께 있는 말: " + string.Join(" ", both));
+    }
+
+    [Fact]
+    public void BoundaryTables_ReadingIsSurnameTailPlusPrefix()
+    {
+        // 이어 읽은 말 = 성의 끝부분 + 이름 앞부분(복성 가운데 경계는 성의 둘째 음절부터 — 황보 + 지 → '보지')
+        foreach (var w in SurnameBoundaryData.SurnameBoundaryWords.Concat(SurnameBoundaryData.SurnameBoundaryCautions))
+        {
+            Assert.True(w.Reading.Length >= 2 && (w.Surname + w.Prefix).EndsWith(w.Reading, StringComparison.Ordinal)
+                        && w.Reading.EndsWith(w.Prefix, StringComparison.Ordinal), $"{w.Surname}|{w.Prefix} → {w.Reading}");
+        }
+        Assert.Equal(47, SurnameBoundaryData.SurnameBoundaryWords.Count);
+        Assert.Equal(20, SurnameBoundaryData.SurnameBoundaryCautions.Count);
+        // 막는 쌍과 주의 쌍은 겹치지 않는다
+        Assert.Empty(SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix))
+            .Intersect(SurnameBoundaryData.SurnameBoundaryCautions.Select(w => (w.Surname, w.Prefix))));
+        Assert.All(SurnameBoundaryData.FullNameWords.Keys.Concat(SurnameBoundaryData.FullNameBlock), k => Assert.Equal(3, k.Length));
+    }
+
+    [Theory]
+    // 사용자 결정·검증 다수결로 '낱말로 먼저 읽히는 말' 줄에 넣은 실명 10~350명(괄호 — 결정표 births)
+    [InlineData("우선", 103)]
+    [InlineData("인재", 149)]
+    [InlineData("예선", 344)]
+    [InlineData("주선", 162)]
+    [InlineData("원주", 123)]
+    [InlineData("무선", 11)]
+    [InlineData("보석", 257)] // 부모 엔진 WordLikeRealNames 에서 옮김
+    public void WordFirst_AreRealNamesBetweenTenAnd350(string name, long births)
+    {
+        Assert.Contains(name, ForbiddenWordData.GeneratedNegativeOrKinshipWords);
+        var n = NameGenderData.NameCounts(name, minTotal: 10);
+        Assert.NotNull(n);
+        Assert.Equal(births, n!.Value.m + n.Value.f);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 손 사례 — 결정표 gate.engines 의 check 칸
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("노", "예린", -1, null, "surname-boundary")]
+    [InlineData("노", "하린", -1, null, null)]
+    [InlineData("이", "별수", 0, null, null)]                 // 필수 글자 첫 자리에 사용자가 '별'을 고른 이별수
+    [InlineData("이", "별수", -1, null, "surname-boundary")]
+    [InlineData("이", "별찬해", -1, null, "surname-boundary")] // 엔진이 고른 별
+    [InlineData("이", "수별", 0, null, null)]                 // 경계 밖의 별은 이별이 아니다
+    [InlineData("독고", "인주", -1, null, "surname-boundary")] // 복성 가운데 경계(고인)
+    [InlineData("황보", "지윤", -1, null, "surname-boundary")]
+    [InlineData("이", "하선", -1, null, "full-name-word")]
+    [InlineData("이", "호선", -1, null, "full-name-word")]
+    [InlineData("이", "호선", 0, null, "full-name-word")]     // 필수 글자에서 '호'를 골라도 이호선 하나만 빠진다
+    [InlineData("오", "호선", -1, null, "full-name-word")]
+    [InlineData("박", "하선", -1, null, null)]
+    [InlineData("이", "호준", -1, null, null)]
+    [InlineData("김", "정은", -1, null, "full-name-block")]
+    [InlineData("박", "정은", -1, null, null)]
+    [InlineData("남", "성미", -1, "female", "full-name-word")]
+    [InlineData("남", "성미", -1, "male", null)]
+    [InlineData("남", "성미", -1, null, null)]
+    [InlineData("허", "영준", -1, null, null)]                // 큰 성 × 흔한 첫 음절은 주의만(막지 않음)
+    [InlineData("피", "하늘", -1, null, null)]                // 피 + 해·고만 막는다
+    [InlineData("피", "해솔", -1, null, "surname-boundary")]
+    public void SurnameRejectReason_BoundaryAndFullNameTables(string lastName, string name, int fixedIndex, string? gender, string? expected)
+        => Assert.Equal(expected, NamingPrinciples.SurnameRejectReason(lastName, name, fixedIndex: fixedIndex, gender: gender));
+
+    [Fact]
+    public void BoundaryCaution_IsNotBlockedButFindable()
+    {
+        Assert.Null(NamingPrinciples.SurnameRejectReason("허", "영호"));
+        Assert.Equal("허영", SurnameBoundaryData.BoundaryCautionFor("허", "영호")?.Reading);
+        Assert.Null(SurnameBoundaryData.BoundaryCautionFor("김", "치호", fixedIndex: 0)); // 사용자가 고른 '치'
+        Assert.Null(SurnameBoundaryData.BoundaryCautionFor("허", "준영"));
+    }
+
+    [Theory]
+    [InlineData("화연", 0, null)]         // 필수 글자 첫 자리 '화' — 그 글자를 넣으라는 것이 요청이다(결정표 required Q1)
+    [InlineData("화연", -1, "forbidden")]
+    [InlineData("연화", 0, "forbidden")]  // 고른 자리 밖의 한 글자 금칙어는 그대로
+    [InlineData("연화", 1, null)]
+    [InlineData("화병", 0, "forbidden")]  // 고른 음절에 걸친 두 글자 금칙어는 그대로
+    [InlineData("병준", 0, null)]
+    public void SurnameRejectReason_FixedSyllable_OneSyllableForbiddenWordExempt(string name, int fixedIndex, string? expected)
+        => Assert.Equal(expected, NamingPrinciples.SurnameRejectReason("김", name, fixedIndex: fixedIndex));
+
+    [Theory]
+    [InlineData("호숙", -1, "old-generation")] // 실명 0 — 필수 글자 '호' 첫 자리·쌍둥이에 나왔다
+    [InlineData("예숙", -1, "old-generation")]
+    [InlineData("우숙", -1, "old-generation")]
+    [InlineData("호숙", 1, null)]              // 사용자가 끝 '숙'을 고르면 통과
+    [InlineData("숙희", -1, null)]             // 첫 자리 '숙'은 그대로
+    [InlineData("민철", -1, null)]             // '-철'·'-순'은 지금도 쓰여 거르지 않는다(끝 '철' 4,160명)
+    [InlineData("우선", -1, "word-name")]      // 낱말로 먼저 읽히는 말(실명 103)
+    [InlineData("류람", 0, "word-name")]       // 두음 꼴 유람
+    [InlineData("태교", -1, "word-name")]
+    [InlineData("재수", -1, "word-name")]      // 11/27 판단을 뒤집음
+    [InlineData("소한", -1, "word-name")]      // 최 + 소한
+    public void CommonRejectReason_OldGenerationAndNewWordTables(string name, int fixedIndex, string? expected)
+        => Assert.Equal(expected, NamingPrinciples.CommonRejectReason("김", name, fixedIndex));
+
+    [Theory]
+    [InlineData("김", "미수", "word-name")]      // 부모 탭 덤프의 생성 낱말(미수·정성·수재·경영·수양·유사·소요·미로)
+    [InlineData("김", "정성", "word-name")]
+    [InlineData("김", "수재", "word-name")]
+    [InlineData("김", "경영", "word-name")]
+    [InlineData("김", "수양", "word-name")]
+    [InlineData("김", "유사", "word-name")]
+    [InlineData("김", "소요", "word-name")]
+    [InlineData("김", "미로", "word-name")]
+    [InlineData("김", "환희", "word-name")]      // 흔한 실명 10개는 부모 엔진 표에 남는다
+    [InlineData("김", "보석", "word-name")]      // 공용 표로 옮긴 것도 계속 걸린다
+    [InlineData("김", "정은", "full-name-block")] // 어머니 은정 뒤집기 1위였다
+    [InlineData("노", "예준", "surname-boundary")]
+    [InlineData("이", "상한", "negative-full-name")] // 미학 접두 표가 먼저 잡는다(성명 전체 표에도 있다)
+    public void ParentQualityRejectReason_NewTables(string lastName, string name, string expected)
+        => Assert.Equal(expected, ParentBasedNamingEngine.QualityRejectReason(name, lastName, Array.Empty<string>(), Array.Empty<string>()));
+
+    [Fact]
+    public void ParentQualityRejectReason_GenderOnlyFullName()
+    {
+        Assert.Equal("full-name-word", ParentBasedNamingEngine.QualityRejectReason("성미", "남", Array.Empty<string>(), Array.Empty<string>(), "female"));
+        Assert.NotEqual("full-name-word", ParentBasedNamingEngine.QualityRejectReason("성미", "남", Array.Empty<string>(), Array.Empty<string>(), "male"));
+    }
+
+    [Theory]
+    [InlineData("미아", "female", "word-name")]        // 迷兒
+    [InlineData("로자", "female", "old-generation")]   // Rosa 는 로사가 남는다
+    [InlineData("로사", "female", null)]               // 두음 꼴 '노사'는 보지 않는다(음역)
+    [InlineData("해리", "male", "opposite-gender")]    // 해리 845명 여 89%
+    [InlineData("해리", "female", null)]
+    [InlineData("조지", "male", null)]                 // George 의 표준 음역 — 낱말 표 예외
+    [InlineData("소피아", "female", null)]             // 한 글자 금칙어 '피'는 음역에 대지 않는다
+    [InlineData("피터", "male", null)]
+    [InlineData("필립", "male", null)]                 // 출생 통계 없는 음역은 성별을 보지 않는다
+    public void DualDefaultList_RejectReason(string koreanName, string gender, string? expected)
+        => Assert.Equal(expected, DualNameEngine.DefaultListRejectReason("김", koreanName, gender));
+
+    [Fact]
+    public void EnglishMap_DanielAndEthan_WordTransliterationsRemoved()
+    {
+        var daniel = EnglishKoreanNameMap.FindByEnglishName("Daniel").SelectMany(m => m.Korean).ToList();
+        var ethan = EnglishKoreanNameMap.FindByEnglishName("Ethan").SelectMany(m => m.Korean).ToList();
+        Assert.Equal(new[] { "다니엘" }, daniel); // 斷熱
+        Assert.Equal(new[] { "이든" }, ethan);    // 異端
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 엔진 출력 ∩ 표 = 공집합 (G10 ①)
+    // ═══════════════════════════════════════════════════════════════
+
+    [Fact]
+    public async Task Creative_Output_AvoidsTables_AndKeepsThirtyPerCall()
+    {
+        var engine = new CreativeNamingEngine();
+        var bad = new List<string>();
+        var shortCalls = new List<string>();
+        foreach (var ln in new[] { "김", "이", "박", "고", "하", "노", "모", "구", "추", "허", "채", "남", "설", "매" })
+        foreach (var g in Genders)
+        {
+            var cands = await engine.GenerateCandidatesAsync(ln, g, "neutral", 30);
+            if (cands.Count < 30) shortCalls.Add($"{ln}/{g}: {cands.Count}");
+            foreach (var c in cands)
+            {
+                if (InWordTable(c.Name)) bad.Add($"{ln}/{g} 낱말 {c.FullName}");
+                if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"{ln}/{g} 성 경계 {c.FullName}({r})");
+                if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{g} 성명 {c.FullName}");
+            }
+        }
+        AssertNone(bad, "창의 출력이 표에 걸림");
+        Assert.True(shortCalls.Count == 0, "30개를 못 채운 호출: " + string.Join(", ", shortCalls));
+    }
+
+    [Fact]
+    public async Task DualDefaultList_Output_AvoidsTables()
+    {
+        var engine = new DualNameEngine(_saju, _yongshin);
+        var bad = new List<string>();
+        foreach (var ln in new[] { "김", "이", "노", "피", "허" })
+        foreach (var g in Genders)
+        {
+            var list = await engine.GenerateDualNamesAsync(ln, null, Birth, g, "neutral");
+            Assert.NotEmpty(list);
+            foreach (var c in list)
+            {
+                var n = c.KoreanName;
+                if (n != "조지" && WordTable.Contains(n)) bad.Add($"{ln}/{g} 낱말 {n}");
+                if (BoundaryHit(ln, n) is { } r) bad.Add($"{ln}/{g} 성 경계 {ln}{n}({r})");
+                if (FullNameHit(ln, n, g)) bad.Add($"{ln}/{g} 성명 {ln}{n}");
+                if (n.EndsWith('자')) bad.Add($"{ln}/{g} -자 {n}");
+                // 출생 통계(20명 이상)가 있는 이름은 요청 성별 반대로 70% 이상 기울면 안 된다 — 통계 원자료로 센다
+                if (g != "none" && NameGenderData.NameCounts(n) is { } cnt)
+                {
+                    double female = (double)cnt.f / (cnt.m + cnt.f);
+                    if ((g == "male" ? female : 1 - female) >= 0.70) bad.Add($"{ln}/{g} 반대 성별 {n}({cnt.m}/{cnt.f})");
+                }
+            }
+            var names = list.Select(c => c.KoreanName).ToList();
+            Assert.DoesNotContain("단열", names);
+            Assert.DoesNotContain("이단", names);
+            if (g == "female") Assert.Contains("소피아", names);
+            if (g == "male") Assert.Contains("피터", names);
+        }
+        AssertNone(bad, "이중 이름 기본 목록이 표에 걸림");
+    }
+
+    [Fact]
+    public async Task DualUserEnteredName_NotFiltered_AndEmptyResultHandled()
+    {
+        var engine = new DualNameEngine(_saju, _yongshin);
+        // 사용자가 넣은 영어 이름은 관문을 거치지 않는다 — Mia 는 미아(낱말 표)라도 그대로
+        var mia = await engine.GenerateDualNamesAsync("김", "Mia", Birth, "female", "neutral");
+        Assert.Contains(mia, c => c.KoreanName == "미아");
+        // Daniel 은 다니엘('엘' 음절에 쓸 한자 없음)만 남아 0개 — 예외 없이 빈 목록
+        var daniel = await engine.GenerateDualNamesAsync("김", "Daniel", Birth, "male", "neutral");
+        Assert.Empty(daniel);
+    }
+
+    [Fact]
+    public async Task Parent_Output_AvoidsTables()
+    {
+        var engine = new ParentBasedNamingEngine(new NamePoolEngine(_saju), new NameReversalEngine());
+        var bad = new List<string>();
+        var parents = new (string father, string mother)[] { ("성호", "은정"), ("민수", "지영"), ("재훈", "수진") };
+        foreach (var ln in new[] { "김", "노", "고", "이" })
+        foreach (var (father, mother) in parents)
+        foreach (var kw in new string?[] { null, "빛", "사랑", "희망" })
+        foreach (var g in Genders)
+        {
+            var cands = await engine.GenerateCandidatesAsync(ln, ln, father, "박", mother, kw, Birth, g, "neutral");
+            foreach (var c in cands)
+            {
+                if (InWordTable(c.Name)) bad.Add($"{ln}/{father}/{mother}/{kw}/{g} 낱말 {c.Name}");
+                if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"{ln}/{g} 성 경계 {ln}{c.Name}({r})");
+                if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{father}/{mother}/{g} 성명 {ln}{c.Name}");
+            }
+        }
+        AssertNone(bad, "부모 기반 출력이 표에 걸림");
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("female")]
+    public async Task Parent_KeywordLight_NoCheol(string gender)
+    {
+        // 결정표 M1 — '빛' 성별 무관 1~4위가 철호·철현·철희·철환(哲 '밝을 철' = 사리에 밝다)이었다
+        var engine = new ParentBasedNamingEngine(new NamePoolEngine(_saju), new NameReversalEngine());
+        foreach (var ln in new[] { "김", "이", "박" })
+        {
+            var cands = await engine.GenerateCandidatesAsync(ln, null, null, null, null, "빛", Birth, gender, "neutral");
+            Assert.True(cands.Count >= 5, $"{ln}: {cands.Count}");
+            Assert.DoesNotContain(cands, c => (c.Hanja ?? "").Contains('哲'));
+        }
+    }
+
+    [Fact]
+    public async Task StandardPoolAndTwin_Output_AvoidsTables()
+    {
+        var pool = new NamePoolEngine(_saju);
+        var twin = new TwinNameEngine(_saju);
+        var bad = new List<string>();
+        foreach (var ln in new[] { "김", "이", "노", "추", "고", "사", "오", "도" })
+        foreach (var g in Genders)
+        {
+            var names = (await pool.GenerateCandidatesAsync(ln, Birth, g, "neutral")).Select(n => (n, src: "기본")).ToList();
+            foreach (var set in await twin.GenerateTwinSetsAsync(ln, Birth, g, "neutral", 2, null))
+                names.AddRange(set.Names.Select(n => (n, src: "쌍둥이")));
+            foreach (var (n, src) in names)
+            {
+                if (InWordTable(n)) bad.Add($"{src} {ln}/{g} 낱말 {n}");
+                if (BoundaryHit(ln, n) is { } r) bad.Add($"{src} {ln}/{g} 성 경계 {ln}{n}({r})");
+                // 기본 추천 풀은 성별을 관문에 넘기지 않아 성별 한정 성명(여아 남성미)은 쌍둥이만 본다
+                if (FullNameHit(ln, n, src == "쌍둥이" ? g : null)) bad.Add($"{src} {ln}/{g} 성명 {ln}{n}");
+                if (n.Length == 2 && n[1] == '숙') bad.Add($"{src} {ln}/{g} -숙 {n}");
+            }
+        }
+        AssertNone(bad, "기본 추천·쌍둥이 출력이 표에 걸림");
+    }
+
+    [Fact]
+    public async Task RequiredChar_Output_AvoidsTables_ExceptUserChosenBoundary()
+    {
+        var engine = new RequiredCharEngine(_saju);
+        var bad = new List<string>();
+        int userChosenBoundary = 0;
+        foreach (var ln in new[] { "김", "이", "노", "추", "박", "오" })
+        foreach (var ch in new[] { "예", "별", "호", "하", "숙", "정", "수", "지", "주", "선" })
+        foreach (var pos in new[] { "first", "last", "any" })
+        foreach (var g in Genders)
+        {
+            foreach (var c in await engine.GenerateCandidatesAsync(ln, ch, pos, Birth, g, "neutral"))
+            {
+                int fixedIndex = c.Position == "first" ? 0 : 1;
+                if (InWordTable(c.Name)) bad.Add($"{ln}/{ch}/{pos}/{g} 낱말 {c.Name}");
+                if (BoundaryHit(ln, c.Name, fixedIndex) is { } r) bad.Add($"{ln}/{ch}/{pos}/{g} 성 경계 {ln}{c.Name}({r})");
+                else if (BoundaryHit(ln, c.Name) != null) userChosenBoundary++;
+                if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{ch}/{pos}/{g} 성명 {ln}{c.Name}");
+                if (c.Name[1] == '숙' && fixedIndex != 1) bad.Add($"{ln}/{ch}/{pos}/{g} -숙 {c.Name}");
+            }
+        }
+        AssertNone(bad, "필수 글자 출력이 표에 걸림");
+        // 사용자가 고른 음절이 만든 경계(이 + 별X '이별', 노 + 예X '노예')는 그대로 나온다 — 그 글자를 넣으라는 것이 요청이다
+        Assert.True(userChosenBoundary > 0, "사용자가 고른 음절의 경계 예외가 격자에서 한 번도 쓰이지 않았다");
+    }
+
+    [Fact]
+    public async Task RareSurname_Output_AvoidsTables()
+    {
+        var engine = new RareSurnameEngine();
+        var bad = new List<string>();
+        foreach (var ln in new[] { "독고", "황보", "제갈", "사", "빈", "탁", "봉", "피", "위", "변" })
+        foreach (var g in Genders)
+        {
+            var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, g, "neutral", 20);
+            foreach (var c in r.Candidates)
+            {
+                if (InWordTable(c.Name)) bad.Add($"{ln}/{g} 낱말 {c.Name}");
+                if (BoundaryHit(ln, c.Name) is { } b) bad.Add($"{ln}/{g} 성 경계 {ln}{c.Name}({b})");
+                if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{g} 성명 {ln}{c.Name}");
+            }
+        }
+        AssertNone(bad, "희귀 성씨 출력이 표에 걸림");
+    }
+
+    [Fact]
+    public async Task ThreeSyllableAndPureKorean_Output_AvoidsBoundaryAndFullNameTables()
+    {
+        // 두 엔진은 SurnameRejectReason 을 부르므로 성 경계·성명 전체 표가 따라 들어간다(낱말 표는 이 갈래 범위 밖 — 결정표 G6·G7)
+        var three = new ThreeSyllableEngine();
+        var pure = new PureKoreanNameEngine();
+        var bad = new List<string>();
+        foreach (var ln in new[] { "노", "이", "차", "엄", "하", "변", "사", "안", "피", "임" })
+        {
+            foreach (var type in new[] { "pure-korean", "hanja", "mixed" })
+                foreach (var c in await three.GenerateCandidatesAsync(ln, "none", "neutral", type, 30))
+                {
+                    if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"3글자 {ln}/{type} 성 경계 {ln}{c.Name}({r})");
+                    if (FullNameHit(ln, c.Name, null)) bad.Add($"3글자 {ln}/{type} 성명 {ln}{c.Name}");
+                }
+            foreach (var g in Genders)
+                foreach (var c in await pure.GenerateCandidatesAsync(ln, g, "neutral", 30))
+                {
+                    if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"순우리말 {ln}/{g} 성 경계 {ln}{c.Name}({r})");
+                    if (FullNameHit(ln, c.Name, g)) bad.Add($"순우리말 {ln}/{g} 성명 {ln}{c.Name}");
+                }
+        }
+        AssertNone(bad, "3글자·순우리말 출력이 성 경계·성명 표에 걸림");
+    }
+}

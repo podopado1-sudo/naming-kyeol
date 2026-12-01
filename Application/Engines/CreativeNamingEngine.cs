@@ -265,9 +265,15 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         // 유행 이름이 섞여 들어와도 출력 단계에서 일관되게 차단)
         candidates = candidates
             .Where(c => !ContainsForbiddenWord(c.FullName))
-            .Where(c => !NamingPrinciples.StartsWithChildSurname(lastName, c.Name)) // 공용 거르기 — 성과 같은 첫 글자(실명 풀의 이 + 이준, 2026-11-27 BE-4)
+            // 생성 경로 공용 관문 중 사전·실명에서 고른 이름에 맞는 것(2026-12-01 이름 품질 묶음 — 옛 거르기는 성과 같은 첫 글자·부정 동음뿐이라
+            // 실명 풀의 우선·인재·유람·인지·이산(실명이지만 낱말로 먼저 읽힘)·유아·소아(아이를 가리키는 말)와 고 + 인주·하 + 인주(성 경계)·유원지(성명 전체)가 1~8위에 올랐다):
+            //  · SurnameRejectReason — 성과 같은 첫 글자(이 + 이준)·금칙어(이름 안·성 경계)·성 경계 손 표·성명 전체 표(여아의 남성미는 요청 성별로).
+            //    공용 한 글자 금칙어(화·피)가 이름 안에 든 후보는 이 덤프에서 0줄이었다(매 + 화 '매화'는 외자 '화'라 아래 외자 화이트리스트에서 이미 빠진다)
+            //  · WordNameRejectReason — 부정 동음·생성 전용 낱말 표, 원형과 두음 꼴 둘 다
+            // CompletedNameRejectReason 은 걸지 않는다 — 두음 규칙이 ㄹ 첫소리 실명(라연 335·리윤 461)을, 어색 음절·생활어 규칙이 낱말 패턴(하늘·한빛)을 지운다
+            .Where(c => NamingPrinciples.SurnameRejectReason(lastName, c.Name, gender: normalizedGender) == null)
+            .Where(c => NamingPrinciples.WordNameRejectReason(c.Name) == null)
             .Where(c => !NamingPrinciples.IsTrendyName(c.Name))
-            .Where(c => !ForbiddenWordData.IsNegativeHomophoneName(c.Name))
             // 이름다움 게이트:
             //   · 2음절 — 이름다움≥0.40 통과(단어형 넓은·솟을·수풀 제거)
             //   · 1음절 — 좋은 외자 화이트리스트(별·솔·윤 등)만 통과,
