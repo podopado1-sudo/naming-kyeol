@@ -318,7 +318,9 @@ function countThreeSyllableCurated() {
 
 /**
  * 순우리말 사전 = PureKoreanNameEngine.BuildDictionary() 의 new("이름", …) 줄에서 서로 다른 이름 수.
- * 같은 이름이 두 번 실린 줄(늘봄·우람 등 19개)은 엔진이 이름으로 묶어(GroupBy) 한 번만 쓴다 — 줄 수(326)가 아니라 이름 수를 센다.
+ * 2026-12-01 이름 품질 묶음부터 사전은 이름 하나에 한 줄이다(옛 326줄·307이름 — 같은 이름 두 줄 18개를 합치고 낱말형 12개를 지워 295).
+ * 메타 문구의 수 = 추천에 나올 수 있는 이름 수(recommendable) = 사전 이름 − data/pure-korean-name-overrides.json 의 exclude(엔진이 런타임에
+ * 추천에서 빼는 한자어 낱말·한자 이름으로 흔한 이름 — PureKoreanNameEngine.RuntimeExcludedNames). 문구가 '…사전에서 … 추천합니다'라서다.
  */
 function countPureKoreanDictionary() {
   const src = fromRepo("Application/Engines/PureKoreanNameEngine.cs");
@@ -326,24 +328,31 @@ function countPureKoreanDictionary() {
   assert.ok(start > 0, "BuildDictionary 를 찾지 못했다");
   const body = src.slice(start, src.indexOf("};", start));
   const names = [...body.matchAll(/^\s*new\("([^"]+)"/gm)].map((m) => m[1]);
-  return { rows: names.length, distinct: new Set(names).size };
+  const distinct = new Set(names);
+  const exclude = Object.keys(JSON.parse(fromRepo("data/pure-korean-name-overrides.json")).exclude);
+  assert.ok(exclude.length > 0, "overrides exclude 가 비었다");
+  const recommendable = [...distinct].filter((n) => !exclude.includes(n));
+  return { rows: names.length, distinct: distinct.size, recommendable: recommendable.length, exclude };
 }
 
 test("메타 설명의 사전 개수 = 실제 데이터를 센 값(검색 스니펫·공유 카드)", () => {
   const three = countThreeSyllableCurated();
   const pure = countPureKoreanDictionary();
   assert.ok(three > 100 && pure.distinct > 200, "센 값이 비정상");
-  assert.ok(pure.rows >= pure.distinct);
+  assert.ok(pure.rows >= pure.distinct && pure.distinct > pure.recommendable && pure.recommendable > 200);
 
   const ts = read("app/three-syllable/layout.tsx");
   assert.ok(ts.includes(`3음절 이름 큐레이션 사전 ${three}개에서`), `three-syllable description = ${three}`);
   assert.ok(ts.includes(`"${three}개 큐레이션 3음절 이름에서`), `three-syllable OG = ${three}`);
   const pk = read("app/pure-korean/layout.tsx");
-  assert.ok(pk.includes(`도담 등 ${pure.distinct}개 큐레이션 사전에서`), `pure-korean description = ${pure.distinct}`);
-  assert.ok(pk.includes(`"${pure.distinct}개 큐레이션 사전에서`), `pure-korean OG = ${pure.distinct}`);
-  // 설명에 든 보기 이름은 사전에 있는 이름이다
+  assert.ok(pk.includes(`도담 등 ${pure.recommendable}개 큐레이션 사전에서`), `pure-korean description = ${pure.recommendable}`);
+  assert.ok(pk.includes(`"${pure.recommendable}개 큐레이션 사전에서`), `pure-korean OG = ${pure.recommendable}`);
+  // 설명에 든 보기 이름은 사전에 있고 추천에서 빼는 이름이 아니다
   const dict = fromRepo("Application/Engines/PureKoreanNameEngine.cs");
-  for (const n of ["가람", "다솜", "한결", "도담"]) assert.ok(dict.includes(`new("${n}"`), n);
+  for (const n of ["가람", "다솜", "한결", "도담"]) {
+    assert.ok(dict.includes(`new("${n}"`), n);
+    assert.ok(!pure.exclude.includes(n), `${n} 은 overrides exclude`);
+  }
   // 메타는 숫자 말고는 그대로 — 둘 다 openGraph 에 BASE_OPEN_GRAPH 를 펼친다(얕은 병합)
   for (const src of [ts, pk]) assert.ok(src.includes("...BASE_OPEN_GRAPH,"));
 });

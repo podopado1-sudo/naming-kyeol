@@ -584,6 +584,8 @@ public static class NamingPrinciples
     // ③ CompletedNameRejectReason — ② + 완성 이름 품질(어색한 짝 음절·이름 단위 성별). 쌍둥이·필수 글자·희귀 성씨
     // 낱말 이름(WordNameRejectReason — 원형과 두음 꼴)은 ②·③ 밖에서 창의(실명 풀·낱말 패턴)·부모 기반이 따로 부른다(2026-12-01).
     // 이중 이름 기본 목록은 낱말 표를 원형으로만 본다(음역은 두음이 없다 — DualNameEngine.DefaultListRejectReason).
+    // 순우리말은 ②·③ 을 부르지 않는다 — PureKoreanNameEngine.RejectReason 이 ① 에 부정 동음·생성 전용 낱말 표(원형과 첫 음절 두음 꼴)와
+    // 출생 20명 이상 2음절 실명의 LeansOppositeGender 만 더하고, 그 앞에서 overrides exclude 를 런타임 제외한다(2026-12-01).
     // 반환은 이유 코드(통과면 null) — 테스트·덤프가 어느 검사에서 걸렸는지 본다.
 
     /// <summary>
