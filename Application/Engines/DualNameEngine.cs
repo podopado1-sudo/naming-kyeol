@@ -85,6 +85,8 @@ public class DualNameEngine : IDualNameEngine
                     // 이름 길이 필터 (성+이름이 3~4음절)
                     var totalLength = lastName.Length + koreanName.Length;
                     if (totalLength < 3 || totalLength > 5) continue;
+                    // 우리가 골라 내놓는 목록이라 생성 경로 관문을 건다(2026-12-01 — 사용자가 넣은 영어 이름은 위 갈래라 거르지 않는다)
+                    if (DefaultListRejectReason(lastName, koreanName, normalizedGender) != null) continue;
 
                     var candidate = CreateCandidate(koreanName, mapping.English, normalizedGender, yongshin);
                     if (candidate != null)
@@ -98,6 +100,36 @@ public class DualNameEngine : IDualNameEngine
         }
 
         return await Task.FromResult(candidates);
+    }
+
+    /// <summary>
+    /// 낱말 표에 들어 있어도 이중 이름에서는 거르지 않는 음역 — 그 영어 이름의 유일한 표준 음역이다(조지 = George — '조지다' 속어로 부정 표에 있다).
+    /// </summary>
+    private static readonly HashSet<string> TransliterationExceptions = new(StringComparer.Ordinal) { "조지" };
+
+    /// <summary>
+    /// 영어 이름을 넣지 않은 기본 목록의 관문(2026-12-01 이름 품질 묶음) — 통과면 null. 기본 목록은 우리가 골라 내놓는 추천이라 다른 생성 경로처럼 거른다:
+    ///  · word-name·negative-homophone — 생성 전용 낱말 표·부정 동음, 원형만: 미아(Mia — 迷兒). 조지는 예외. 두음 꼴은 보지 않는다 — 음역은 적힌 대로 읽어
+    ///    두음이 일어나지 않는다(로사(Rosa)의 두음 꼴 '노사'가 낱말 표에 있다)
+    ///  · forbidden·surname-boundary·full-name-* — 성 경계 금칙어·성 경계 손 표·성명 전체 표·두 글자 이상 금칙어(<see cref="NamingPrinciples.ChosenNameSurnameRejectReason"/>).
+    ///    이름 안 한 글자 금칙어(피·화)는 음역에 대지 않는다(소피아·피터), 성과 같은 첫 글자도 옛 동작대로 보지 않는다
+    ///  · old-generation — 끝 '자'(로자 — Rosa 는 로사가 남는다)
+    ///  · opposite-gender — 출생 통계(20명 이상)가 있는 이름이 요청 성별과 반대로 뚜렷이 기울면(해리 845명 여 89% — 남아 목록에서 뺀다). 통계 없는 음역(필립)은 보지 않는다
+    /// 사용자가 직접 넣은 영어 이름(미아를 원해서 Mia 를 넣은 경우)은 이 관문을 거치지 않는다.
+    /// </summary>
+    public static string? DefaultListRejectReason(string lastName, string koreanName, string gender)
+    {
+        if (!TransliterationExceptions.Contains(koreanName))
+        {
+            if (ForbiddenWordData.IsNegativeHomophoneName(koreanName)) return "negative-homophone";
+            if (ForbiddenWordData.IsGeneratedWordName(koreanName)) return "word-name";
+        }
+        var surname = NamingPrinciples.ChosenNameSurnameRejectReason(lastName, koreanName, gender, checkChildSurname: false);
+        if (surname != null) return surname;
+        if (koreanName.EndsWith('자')) return "old-generation";
+        if (gender is "male" or "female" && NameGenderData.NameCounts(koreanName) != null
+            && NamingPrinciples.GenderLeanLabel(koreanName, gender) != null) return "opposite-gender";
+        return null;
     }
 
     /// <summary>

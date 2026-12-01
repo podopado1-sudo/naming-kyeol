@@ -1,6 +1,6 @@
 [
   {"english": "Philip", "korean": ["필립"], "gender": "male"},
-  {"english": "Daniel", "korean": ["다니엘", "단열"], "gender": "male"},
+  {"english": "Daniel", "korean": ["다니엘"], "gender": "male"},
   {"english": "Michael", "korean": ["마이클", "미카엘"], "gender": "male"},
   {"english": "David", "korean": ["다윗", "다비드"], "gender": "male"},
   {"english": "James", "korean": ["제임스"], "gender": "male"},
@@ -14,7 +14,7 @@
   {"english": "Lucas", "korean": ["루카스", "루카"], "gender": "male"},
   {"english": "Henry", "korean": ["헨리"], "gender": "male"},
   {"english": "Oliver", "korean": ["올리버"], "gender": "male"},
-  {"english": "Ethan", "korean": ["이단", "이든"], "gender": "male"},
+  {"english": "Ethan", "korean": ["이든"], "gender": "male"},
   {"english": "Ryan", "korean": ["라이언", "리안"], "gender": "male"},
   {"english": "Ian", "korean": ["이안"], "gender": "male"},
   {"english": "Sean", "korean": ["숀", "시안"], "gender": "male"},

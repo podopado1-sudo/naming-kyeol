@@ -218,7 +218,7 @@ public class DualNameEngineTests
         int alsoInStandard = 0, cards = 0;
         foreach (var (english, gender, birth, time) in new[]
         {
-            ("Daniel", "male", "2025-01-01", (string?)null), ("Daniel", "none", "2024-03-15", "09:30"), ("Noah", "male", "2024-03-15", "09:30"),
+            ("Isaac", "male", "2025-01-01", (string?)null), ("Sean", "none", "2024-03-15", "09:30"), ("Noah", "male", "2024-03-15", "09:30"),
             ("Sophia", "female", "2025-01-01", "21:00"), ("Hannah", "none", "2024-03-15", null), ("Sean", "male", "2021-07-08", "09:30"),
         })
         {
@@ -257,10 +257,11 @@ public class DualNameEngineTests
     public async Task Recommendation_DualCandidate_HanjaMeaning_IsGlossOfCardHanja()
     {
         // POST /recommendations 한 후보 안에서 Hanja(배정 한자)와 HanjaMeaning(이중 이름 엔진 뜻)이 다른 글자를 가리켰다(단열: 旦烈 ↔ 壇列 의 뜻).
+        // 단열(Daniel)은 2026-12-01 음역 지도에서 지웠다(斷熱 — 낱말로 먼저 읽힌다). 다니엘은 '엘' 음절에 쓸 한자가 없어 Daniel 은 0개라, 상위 10에 드는 시안(Sean)으로 본다
         // 엔진이 같은 입력(출생 시각 포함)의 배정을 고르니 HanjaMeaning 은 카드 Hanja 글자들의 독음 훈이다
         var (_, rec) = CreateRealServices();
         int checkedRows = 0;
-        foreach (var (english, gender, time) in new[] { ("Daniel", "male", (string?)"09:30"), ("Noah", "none", null), ("Sophia", "female", "03:00") })
+        foreach (var (english, gender, time) in new[] { ("Sean", "male", (string?)"09:30"), ("Noah", "none", null), ("Sophia", "female", "03:00") })
         {
             var res = await rec.CreateRecommendationAsync(new CreateRecommendationRequestDto
             {
