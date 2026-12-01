@@ -147,4 +147,43 @@ public class NameSeoFlagTests
         if (meanings.TryGetValue(name, out var mean) && !string.IsNullOrWhiteSpace(mean))
             Assert.Matches(EtymologyMean, mean);
     }
+
+    /// <summary>
+    /// 2026-12-01 이름 품질 묶음 계약 — 창의 탭 런타임 뜻(data/creative-name-meanings.json, CreativeMeaningData)은 /name 빌드 확정 뜻(name-seo.json mean)과 같다.
+    /// build_name_seo_data.py 의 모순 자동 교체는 name-seo 만 바꾸므로, 재생성 뒤 갈라지면 이 테스트가 잡는다(빌드 뜻을 json 에 되써 맞춘다 — CLAUDE.md 'creative-name-meanings').
+    /// 일부러 다르게 둔 이름은 <see cref="CreativeMeaningDivergenceAllowed"/> 에 까닭과 함께 적는다(지금 0명).
+    /// </summary>
+    [Fact]
+    public void CreativeMeanings_SameAsNameSeoMean()
+    {
+        var creative = JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "creative-name-meanings.json")))!;
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var names = doc.RootElement.GetProperty("names");
+        var diverged = new List<string>();
+        int compared = 0;
+        foreach (var (name, mean) in creative)
+        {
+            if (!names.TryGetProperty(name, out var rec)) continue;
+            compared++;
+            var seoMean = rec.TryGetProperty("mean", out var m) ? m.GetString() ?? "" : "";
+            if (!string.Equals(seoMean, mean ?? "", StringComparison.Ordinal) && !CreativeMeaningDivergenceAllowed.Contains(name))
+                diverged.Add($"{name}: json '{mean}' / name-seo '{seoMean}'");
+        }
+        Assert.True(compared >= 3000, $"대조한 이름 수가 비정상적으로 적다: {compared}");
+        Assert.True(diverged.Count == 0, $"창의 뜻과 /name 뜻이 다른 이름 {diverged.Count}명:\n" + string.Join("\n", diverged.Take(20)));
+    }
+
+    /// <summary>창의 뜻을 /name 뜻과 일부러 다르게 둔 이름(까닭을 주석으로). 지금 없음.</summary>
+    private static readonly HashSet<string> CreativeMeaningDivergenceAllowed = new(StringComparer.Ordinal);
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+    {
+        foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var dir = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "NameForm.csproj"))) return dir.FullName;
+        }
+        throw new InvalidOperationException("저장소 루트(NameForm.csproj)를 찾지 못함");
+    }
 }
