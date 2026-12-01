@@ -118,6 +118,20 @@ public class PureKoreanDictionaryQualityTests
         Assert.Equal(expected, entry.GenderFit);
     }
 
+    [Theory]
+    // 같은 이름 두 줄을 합칠 때 톤 — 두 줄이 갈렸으면 neutral(옛 동작은 어느 한 줄이든 soft·strong 거르기를 지났다)
+    [InlineData("이룸", "neutral")]   // strong · neutral
+    [InlineData("여울", "neutral")]   // soft · neutral
+    [InlineData("새벽솔", "neutral")] // strong · soft
+    [InlineData("새벽", "neutral")]   // neutral · soft
+    [InlineData("우람", "strong")]    // strong · strong
+    [InlineData("아름", "soft")]      // soft · soft
+    public void Dictionary_MergedRows_ToneFit(string name, string expected)
+    {
+        var entry = Assert.Single(PureKoreanNameEngine.DictionaryEntries, e => e.Name == name);
+        Assert.Equal(expected, entry.ToneFit);
+    }
+
     [Fact]
     public void Dictionary_RemovedWordLikeEntries_StayRemoved()
     {
@@ -184,6 +198,9 @@ public class PureKoreanDictionaryQualityTests
                 if (exclude.Contains(c.Name)) problems.Add($"{at}: 런타임 제외 이름");
                 if (removed.Contains(c.Name)) problems.Add($"{at}: 지운 항목");
                 if (wordTables.Contains(c.Name)) problems.Add($"{at}: 낱말 표·부정 동음");
+                // 첫 음절 두음 꼴(료리 → 요리)도 같은 표에 걸리면 안 된다
+                var dueum = NamingPrinciples.ApplyInitialDueum(c.Name[0]) + c.Name[1..];
+                if (dueum != c.Name && wordTables.Contains(dueum)) problems.Add($"{at}: 두음 꼴 {dueum} 이 낱말 표·부정 동음");
                 if (gender == "male" && c.GenderFit == "female") problems.Add($"{at}: 사전 female");
                 if (gender == "female" && c.GenderFit == "male") problems.Add($"{at}: 사전 male");
                 // 실명(20명 이상) 2음절은 요청 성별과 반대로 70% 이상 기울면 안 된다(사전 neutral 이어도 — 구름·우리 남아)
@@ -202,16 +219,39 @@ public class PureKoreanDictionaryQualityTests
     [Fact]
     public async Task Output_Grid_TabOf30_StaysFull()
     {
-        // 화면 최대 30개 — 지우기·런타임 제외·성별 관문 뒤에도 모든 성·성별에서 30개
+        // 화면 최대 30개 — 지우기·런타임 제외·성별 관문 뒤에도 모든 성·성별·톤에서 30개.
+        // 엔진은 관문을 톤보다 먼저 건다(톤으로 좁힌 목록이 개수를 채우는지를 관문 뒤 이름으로 센다). 지금 사전에서는 순서를 되돌려도(톤 → 관문)
+        // 이 격자가 30·50개 모두 그대로 채워져 순서 자체는 이 테스트가 붙잡지 못한다(2026-12-01 확인) — 톤 풀이 줄면 여기서 먼저 드러난다
         var engine = new PureKoreanNameEngine();
         var short_ = new List<string>();
         foreach (var lastName in Surnames)
         foreach (var gender in Genders)
+        foreach (var tone in new[] { "neutral", "soft", "strong" })
         {
-            var cands = await engine.GenerateCandidatesAsync(lastName, gender, "neutral", 30);
-            if (cands.Count != 30) short_.Add($"{lastName}/{gender}: {cands.Count}");
+            var cands = await engine.GenerateCandidatesAsync(lastName, gender, tone, 30);
+            if (cands.Count != 30) short_.Add($"{lastName}/{gender}/{tone}: {cands.Count}");
         }
         Assert.True(short_.Count == 0, string.Join(", ", short_));
+    }
+
+    [Theory]
+    // 공용 관문을 직접 — 지금 사전과 낱말 표가 겹치는 이름이 0 이라 추천 출력으로는 낱말·부정 동음·두음 줄을 붙잡을 수 없다.
+    // 이름은 지어낸 입력(사전 밖이어도 된다), 기대 사유는 손 표(ForbiddenWordData 표 원문에서 고름)
+    [InlineData("한", "예수", "none", "negative-homophone")]   // NegativeHomophoneNames 원형
+    [InlineData("한", "요리", "none", "word-name")]            // GeneratedEverydayNouns 원형
+    [InlineData("한", "이모", "none", "word-name")]            // GeneratedNegativeOrKinshipWords 원형
+    [InlineData("한", "례수", "none", "word-name")]            // 두음 꼴 예수(부정 동음)
+    [InlineData("한", "료리", "none", "word-name")]            // 두음 꼴 요리
+    [InlineData("한", "니모", "none", "word-name")]            // 두음 꼴 이모
+    [InlineData("한", "이삭", "female", "opposite-gender")]    // 출생 남 823·여 27
+    [InlineData("한", "구름", "male", "opposite-gender")]      // 사전 neutral · 여 71%
+    [InlineData("한", "이삭", "male", null)]
+    [InlineData("한", "구름", "female", null)]
+    [InlineData("한", "봄솔", "male", null)]                   // 출생 통계 없는 조어 — 사전 성별만 본다
+    [InlineData("이", "이슬", "female", "child-surname")]      // 성과 같은 첫 글자(SurnameRejectReason)
+    public void RejectReason_HandCases(string lastName, string name, string gender, string? expected)
+    {
+        Assert.Equal(expected, PureKoreanNameEngine.RejectReason(lastName, name, gender));
     }
 
     [Theory]
