@@ -553,7 +553,9 @@ public class RecommendationsController : ControllerBase
     }
 
     /// <summary>
-    /// 영어+한자 이중 이름 생성
+    /// 영어+한자 이중 이름 생성. 응답은 후보 배열 — 요청에 includeEmptyReason: true 가 있으면 DualNameResponseDto
+    /// ({candidates, emptyReason} — 영어 이름을 넣었는데 0개면 그 까닭, 2026-12-02). 반환 형식(ActionResult&lt;List&lt;…&gt;&gt;)은 옛 호출부
+    /// (dump-gen·테스트)가 그대로 컴파일되게 두었다 — 새 꼴은 Ok(object) 로 나간다
     /// </summary>
     [HttpPost("dual-name")]
     public async Task<ActionResult<List<DualNameCandidate>>> GenerateDualNames(
@@ -594,7 +596,15 @@ public class RecommendationsController : ControllerBase
 
             _logger.LogInformation("이중 이름 생성 완료: 후보수={CandidateCount}", candidates.Count);
             await _usageTracker.TrackAsync("endpoint", "dual-name");
-            return Ok(candidates);
+            if (!request.IncludeEmptyReason) return Ok(candidates);
+            return Ok(new DualNameResponseDto
+            {
+                Candidates = candidates,
+                // 까닭은 영어 이름 갈래의 0개에서만 — 엔진과 같은 판정(TransliterationRejectReason)이라 지어낸 까닭이 없다
+                EmptyReason = candidates.Count == 0
+                    ? DualNameEmptyReasonDto.From(DualNameEngine.ExplainEmptyResult(request.PreferredEnglishName))
+                    : null,
+            });
         }
         catch (InputValidationException ex)
         {

@@ -151,27 +151,82 @@ public class DualNameEngine : IDualNameEngine
     }
 
     /// <summary>
+    /// 영어 이름을 넣었는데 후보가 0일 때 그 까닭(2026-12-02 결정 — /dual-name 이 'Daniel 의 한글 표기 다니엘의 엘 음절에 쓸 한자가 없어요'처럼
+    /// 사실대로 알린다). 영어 이름이 비었으면 null. 엔진의 영어 이름 갈래와 같은 길을 따라간다 — 지도(<see cref="EnglishKoreanNameMap.FindByEnglishName"/>,
+    /// 대소문자 무시)의 한글 표기 + 직접 음역(<see cref="GenerateDirectPhonetics"/>, 지금은 늘 빈 목록)마다 <see cref="TransliterationRejectReason"/>
+    /// (<see cref="CreateCandidate"/> 의 관문 그대로). 표기가 하나도 없으면 not-in-map, 모든 표기에 까닭이 있으면 no-usable-transliteration.
+    /// 통과하는 표기가 하나라도 있으면(그러면 후보가 0일 수 없다) null — 까닭을 지어내지 않는다.
+    /// 후보가 있는지는 성별·출생일·시각과 무관하다(<see cref="TransliterationRejectReason"/> 주석) — 그래서 요청 값 없이 영어 이름만 받는다.
+    /// </summary>
+    public static DualNameEmptyReason? ExplainEmptyResult(string? preferredEnglishName)
+    {
+        if (string.IsNullOrEmpty(preferredEnglishName)) return null;
+        var transliterations = EnglishKoreanNameMap.FindByEnglishName(preferredEnglishName)
+            .SelectMany(m => m.Korean)
+            .Concat(GenerateDirectPhonetics(preferredEnglishName))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (transliterations.Count == 0)
+            return new DualNameEmptyReason(DualNameEmptyReason.NotInMap, Array.Empty<DualTransliterationRejection>());
+
+        var rejections = new List<DualTransliterationRejection>(transliterations.Count);
+        foreach (var korean in transliterations)
+        {
+            var rejection = TransliterationRejectReason(korean);
+            if (rejection == null) return null;
+            rejections.Add(rejection);
+        }
+        return new DualNameEmptyReason(DualNameEmptyReason.NoUsableTransliteration, rejections);
+    }
+
+    /// <summary>
+    /// 한글 음역 하나가 이중 이름 후보가 되지 못하는 까닭 — 통과면 null. <see cref="CreateCandidate"/> 가 이 함수를 관문으로 쓴다(검사 순서도 같다):
+    ///  · too-short — 한 음절(존·폴·샘 — 이중 이름 후보는 두 음절 이상)
+    ///  · forbidden-word — 엔진 금칙어(<see cref="ForbiddenWords"/>)가 든 표기(Words = 든 낱말, 지금 지도에는 없다)
+    ///  · not-hangul — 한글 음절만이 아닌 표기(지금 지도에는 없다)
+    ///  · no-hanja — 이름에 쓸 수 있는 한자(<see cref="HanjaSelector.HasUsableHanja"/> — 불용 아님·뜻 있음)가 없는 음절이 있다(Syllables = 그 음절, 나온 순서·겹침 없음).
+    ///    다니엘의 엘·이든의 든·레오의 레처럼 사전 독음이 아닌 음절과, 에(曀·恚)처럼 글자가 모두 불용인 음절이 함께 든다.
+    ///    <see cref="HanjaSelector.Select"/> 가 그 음절에 null 이나 뜻 없는 글자를 내는 것과 같은 판정이고 성별·용신과 무관하다(SelectForSyllable —
+    ///    불용 아닌 뜻 있는 글자가 있으면 늘 그중 하나를 고른다). <c>DualNameEmptyReason1202Tests</c> 가 지도 전수 × 성별 × 출생일로 대조한다
+    /// </summary>
+    public static DualTransliterationRejection? TransliterationRejectReason(string koreanName)
+    {
+        if (string.IsNullOrEmpty(koreanName) || koreanName.Length < 2)
+            return new DualTransliterationRejection(koreanName ?? string.Empty, DualTransliterationRejection.TooShort);
+
+        var forbidden = ForbiddenWords.Where(f => koreanName.Contains(f)).OrderBy(f => koreanName.IndexOf(f, StringComparison.Ordinal)).ToList();
+        if (forbidden.Count > 0)
+            return new DualTransliterationRejection(koreanName, DualTransliterationRejection.ForbiddenWord, Words: forbidden);
+
+        if (!koreanName.All(c => c >= 0xAC00 && c <= 0xD7A3))
+            return new DualTransliterationRejection(koreanName, DualTransliterationRejection.NotHangul);
+
+        var missing = koreanName.Select(c => c.ToString())
+            .Where(s => !HanjaSelector.HasUsableHanja(s))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (missing.Count > 0)
+            return new DualTransliterationRejection(koreanName, DualTransliterationRejection.NoHanja, Syllables: missing);
+
+        return null;
+    }
+
+    /// <summary>
     /// 한국어 음역에서 한자 배정을 찾아 DualNameCandidate 생성
     /// </summary>
     private static DualNameCandidate? CreateCandidate(
         string koreanName, string englishName, string gender,
         (string? Primary, string? Hee, string? Gi) yongshin)
     {
-        if (string.IsNullOrEmpty(koreanName) || koreanName.Length < 2)
-            return null;
-
-        // 금칙어 체크
-        if (ForbiddenWords.Any(f => koreanName.Contains(f)))
-            return null;
-
-        // 한글만 포함 확인
-        if (!koreanName.All(c => c >= 0xAC00 && c <= 0xD7A3))
+        // 길이·금칙어·한글·음절마다 쓸 한자 — 0개일 때 화면이 알리는 까닭(ExplainEmptyResult)과 같은 판정
+        if (TransliterationRejectReason(koreanName) != null)
             return null;
 
         // 음절마다 HanjaSelector.Select — /evaluate 배정(ScoringService.AssignedHanja)과 같은 함수·같은 인자.
         // 이름에 쓸 수 있는 글자(IsUsableNameHanja — 불용 아님·뜻 있음)가 없는 음절(에 = 曀·恚 모두 불용, 순우리말·외래 음절 레·클·스 등)이
         // 하나라도 있으면 이 이름은 한자 이중 이름으로 부적합 — 옛 규칙(UsableByReading 이 빈 음절)과 같은 탈락이다:
-        // Select 는 그런 음절에 null 이나 뜻 없는 글자(사전에 뜻 있는 글자가 아예 없는 음절)만 낸다.
+        // Select 는 그런 음절에 null 이나 뜻 없는 글자(사전에 뜻 있는 글자가 아예 없는 음절)만 낸다. 그런 음절은 위 관문(no-hanja)이 먼저 거르니
+        // 아래 검사는 안전망이다(관문과 Select 가 갈라지면 DualNameEmptyReason1202Tests 가 실패한다).
         var selected = HanjaSelector.Select(koreanName, gender, yongshin.Primary, yongshin.Hee, yongshin.Gi);
         if (selected.Count != koreanName.Length || selected.Any(h => h == null || !HanjaSelector.IsUsableNameHanja(h)))
             return null;
@@ -199,12 +254,52 @@ public class DualNameEngine : IDualNameEngine
 
     /// <summary>
     /// 영어 이름의 직접 음역 시도 (매핑 테이블에 없는 경우)
-    /// 간단한 영한 음역 규칙 적용
+    /// 간단한 영한 음역 규칙 적용. 0개일 때의 까닭(<see cref="ExplainEmptyResult"/>)도 이 목록을 본다 — 음역을 만들게 되면 지도에 없는 이름이
+    /// 'not-in-map' 대신 그 표기의 까닭으로 설명된다
     /// </summary>
-    private List<string> GenerateDirectPhonetics(string englishName)
+    private static List<string> GenerateDirectPhonetics(string englishName)
     {
         // 기본적인 음역 - 실제로는 더 정교한 알고리즘 필요
         // 여기서는 매핑 테이블 외의 이름은 빈 목록 반환
         return new List<string>();
     }
+}
+
+/// <summary>
+/// 영어 이름을 넣었는데 이중 이름 후보가 0일 때의 까닭(<see cref="DualNameEngine.ExplainEmptyResult"/>, 2026-12-02).
+/// Code = <see cref="NotInMap"/>(영한 음역 지도에 없는 영어 이름 — Ella·Aiden) 또는 <see cref="NoUsableTransliteration"/>(한글 표기마다 아래 까닭 — Daniel 다니엘 '엘').
+/// </summary>
+public sealed record DualNameEmptyReason(string Code, IReadOnlyList<DualTransliterationRejection> Transliterations)
+{
+    public const string NotInMap = "not-in-map";
+    public const string NoUsableTransliteration = "no-usable-transliteration";
+}
+
+/// <summary>한글 표기 하나가 후보가 되지 못한 까닭(<see cref="DualNameEngine.TransliterationRejectReason"/>) — Code 는 아래 상수 넷 중 하나</summary>
+public sealed class DualTransliterationRejection
+{
+    public const string TooShort = "too-short";
+    public const string ForbiddenWord = "forbidden-word";
+    public const string NotHangul = "not-hangul";
+    public const string NoHanja = "no-hanja";
+
+    public DualTransliterationRejection(string korean, string code,
+        IReadOnlyList<string>? Syllables = null, IReadOnlyList<string>? Words = null)
+    {
+        Korean = korean;
+        Code = code;
+        this.Syllables = Syllables ?? Array.Empty<string>();
+        this.Words = Words ?? Array.Empty<string>();
+    }
+
+    /// <summary>후보가 되지 못한 한글 표기(다니엘)</summary>
+    public string Korean { get; }
+
+    public string Code { get; }
+
+    /// <summary>no-hanja 일 때 쓸 한자가 없는 음절(나온 순서·겹침 없음), 그 밖에는 빈 목록</summary>
+    public IReadOnlyList<string> Syllables { get; }
+
+    /// <summary>forbidden-word 일 때 표기에 든 엔진 금칙어(표기 안 위치 순), 그 밖에는 빈 목록</summary>
+    public IReadOnlyList<string> Words { get; }
 }
