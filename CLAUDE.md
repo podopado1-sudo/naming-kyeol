@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (4,000 테스트, 2026-12-01 이름 품질 묶음 합친 뒤 런타임 검증·재훑기 반영 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (4,158 테스트, 2026-12-02 이름 품질 결정(추천대로) 다섯 갈래를 합친 뒤 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.2 (App Router) + React 19.2 + TypeScript 5
@@ -96,7 +96,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 4,000개, 2026-12-01 이름 품질 묶음 뒤)
+# 테스트 실행 (NameForm.slnx 경유 — 4,158개, 2026-12-02 이름 품질 결정 뒤)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -125,7 +125,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-01 이름 품질 묶음 합친 뒤 870개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-02 이름 품질 결정 뒤 881개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -1114,7 +1114,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
     이미 8 이었고 넣은 뒤 최대 7(남·strong)이라 기준은 그대로 둠(그 재정렬은 희귀 성씨 갈래 몫)
   - 이중 이름 대체 글자: 필립(남, 덤프 2025-03-02) 蹕 → 妼 '엄전할 필'(女부, 土 — 蹕 과 같은 土 라 용신 배정이 이어받음. 결정표 대안 弼 '도울 필'은 木 이라 밀림)·피터·소피아 陂 '방죽 피'·
     사라 娑 '춤출 사' — 용신 배정 설계(이중 이름 = /evaluate 배정) 그대로 둠. 바꾸려면 妼 를 weak 로(필 土 다음 칸 확인) 또는 이중 이름에 성별 글자 제외를 더할지 정할 것
-  - 결정표 meaning 가운데 이 갈래에서 하지 않은 것: 성 경계 주의 한 줄(gate.boundaryCaution — 데이터는 gate 갈래 `SurnameBoundaryData.BoundaryCautionFor`, BuildCautions 의 부정 연상 줄 뒤에 붙일 것)·
+  - 결정표 meaning 가운데 이 갈래에서 하지 않은 것: ~~성 경계 주의 한 줄~~(2026-12-01 합친 뒤 2c8017b 에서 BuildCautions 에 넣음 — '성 경계 — 성씨와 이어 읽으면 …')·
     부모 키워드 M2(슬기·향기를 '바랄 기(冀)'로 설명 — ParentBasedNamingEngine 은 gate 갈래가 M1 로 고치는 파일이라 합칠 때 함께). 창의 외자 뜻(조율·박달·은빛)은 다듬었다
 - **한자 입력(2026-11, 2026-11-26 배포)의 알려진 이슈 · 사용자 결정 대기** — 근거와 재현은 `docs/plan-hanja-input-2026-11.md` §21-3:
   - **후보 목록에 보이는 부정 훈 글자(U6-2)**: `docs/hanja-pick-negative-gloss-2026-11.md`(·`.json`) 의 세 갈래 가운데 **A 명백 부정 197자는 2026-11-25 불용 12차로 넣었다**
