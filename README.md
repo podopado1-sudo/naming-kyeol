@@ -132,7 +132,7 @@ NameForm/
         │   RareSurnameEngine         → 희귀 성씨 (봉/탁/제갈 등)
         │   RequiredCharEngine        → 필수 글자·항렬자(돌림자)
         │   PureKoreanNameEngine      → 순우리말 (사전 280개·이름 하나에 한 줄 — 추천 266개, overrides exclude 14 제외)
-        │   ThreeSyllableEngine       → 3글자 (138개 큐레이션)
+        │   ThreeSyllableEngine       → 3글자 (122개 큐레이션)
         │   CreativeNamingEngine      → 창의적 작명
         │   NameReversalEngine        → 뒤집기 변형
         │
