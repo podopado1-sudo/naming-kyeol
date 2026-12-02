@@ -1006,4 +1006,33 @@ public class WeakGivenNameHanjaTests
         Assert.NotEqual(Cp(codepoint), first.Character);
         Assert.False(HanjaData.IsWeakGivenNameHanja(first.Character));
     }
+
+    // ===== 2026-12-02 사용자 결정('추천대로' — 12/01 결정 대기 3번): 遊(놀 유) weak =====
+
+    [Fact]
+    public void Decision20261202_Yu_IsWeak()
+    {
+        Assert.True(HanjaData.IsWeakGivenNameHanja(Cp(0x904A)));   // 遊 놀 유
+        Assert.False(HanjaData.IsForbiddenNameHanja(Cp(0x904A)));
+        Assert.True(HanjaData.IsCommonNameHanja(Cp(0x904A)));      // 빈출 글자지만 같은 줄 빈출 대안(有·裕·柔·維)이 있다
+        Assert.False(HanjaData.IsWeakGivenNameHanja(Cp(0x6709)));  // 有 있을 유 — 그 자리를 받는 글자
+    }
+
+    [Fact]
+    public void Decision20261202_Yu_NeverAssigned_AnyGenderOrYongshin()
+    {
+        // 由 weak 뒤 '유' 줄 土 빈출이 遊 하나라 용신 土 배정이 遊 로 갔다(덤프 Top Pick 유주 遊珠·태유 兌遊).
+        // 이제 모든 성별·용신(희신·기신 포함)에서 遊 를 배정하지 않고, 배정 글자는 빈출·비약자다(土 날의 자리는 有).
+        foreach (var g in new[] { "none", "male", "female" })
+            foreach (var y in LeftCellsYongshin)
+            {
+                var (p, h, gi) = NegGlossTriple(y);
+                var picked = HanjaSelector.Select("유", g, p, h, gi)[0];
+                Assert.NotNull(picked);
+                Assert.NotEqual(Cp(0x904A), picked!.Character);
+                Assert.False(HanjaData.IsWeakGivenNameHanja(picked.Character));
+                Assert.True(HanjaData.IsCommonNameHanja(picked.Character));
+            }
+        Assert.Equal(Cp(0x6709), HanjaSelector.Select("유", "none", "土", "火", "木")[0]!.Character);
+    }
 }
