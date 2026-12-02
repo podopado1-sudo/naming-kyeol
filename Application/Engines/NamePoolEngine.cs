@@ -60,8 +60,8 @@ public class NamePoolEngine : INamePoolEngine
 
         // ── 3. 발음별 대표 한자 추출 (개인화 점수 최고인 것 1개/발음) ────
         // 의미 키워드 매칭은 대표 한자 선택과 점수 산출 모두에 반영.
-        // 음절 점수는 RankByReading — 대표(보이는 글자)는 약자를 양보하고, 약자 양보로 음절이 잃은 글자 품질은 돌려주되
-        // 오행·성별·톤·키워드 가산은 대표 글자 것만 쓴다(2026-12-02 — 아래 RankByReading·SyllableScore 주석).
+        // 음절 점수는 RankByReading — 대표(보이는 글자)는 약자를 양보하고, 음절은 그 독음 글자 전체(약자 포함)의 최고점으로 줄 세운다
+        // (필수 글자 짝 음절 풀과 같은 규칙 — 2026-12-02 사용자 결정 2, 아래 RankByReading·SyllableScore 주석).
         double Bonus(HanjaData.HanjaInfo h) => CalcPersonalBonus(h, lackingElements, strongElements, gender, tone, meaningKeywords);
         var uniqueByReading = RankByReading(allHanja, Bonus);
 
@@ -71,14 +71,7 @@ public class NamePoolEngine : INamePoolEngine
         var keywordTable = MeaningKeywordHanja.Match(meaningKeywords, gender, tone);
         if (keywordTable.Count > 0)
         {
-            // 키워드 한자가 대표가 된 음절도 같은 음절 점수 규칙(SyllableScore — 그 음절의 약자 품질 + 키워드 한자의 가산)
-            var groups = allHanja.GroupBy(h => h.Reading).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-            uniqueByReading = uniqueByReading
-                .Select(x => keywordTable.TryGetValue(x.hanja.Reading, out var m) && m.Hanja.Reading == x.hanja.Reading
-                    ? (hanja: m.Hanja, score: SyllableScore(groups[x.hanja.Reading], m.Hanja, Bonus))
-                    : x)
-                .OrderByDescending(x => x.score)
-                .ToList();
+            uniqueByReading = ApplyKeywordHanja(uniqueByReading, keywordTable, allHanja, Bonus);
         }
 
         // 복성(남궁/선우 등)이면 1음절 이름도 포함
@@ -213,33 +206,52 @@ public class NamePoolEngine : INamePoolEngine
     /// <summary>키워드 음절이 든 이름을 후보 100 개 안에 남기는 개수(랭커가 상위 10 에 고를 여유).</summary>
     public const int KeywordNameReserve = 12;
 
+    /// <summary>
+    /// 키워드 한자가 대표가 된 음절 — 보이는 글자를 키워드 한자(<paramref name="keywordTable"/> — 그 음절로 읽는 글자)로 바꾸고, 음절 점수는 같은 규칙
+    /// <see cref="SyllableScore"/>(그 음절의 후보 글자 전체 최고점)로 다시 매겨 줄 세운다. 키워드 표에 없는 음절은 그대로.
+    /// 2026-12-02: 옛 코드는 키워드 한자 자신의 점수(관련도 + 가산)를 써서, 같은 음절에 점수가 더 높은 글자(약자 포함)가 있으면 키워드 음절이 뒤로 밀렸다.
+    /// </summary>
+    public static List<(HanjaData.HanjaInfo hanja, double score)> ApplyKeywordHanja(
+        IEnumerable<(HanjaData.HanjaInfo hanja, double score)> ranked,
+        IReadOnlyDictionary<string, MeaningKeywordMatch> keywordTable,
+        IEnumerable<HanjaData.HanjaInfo> usable,
+        Func<HanjaData.HanjaInfo, double> personalBonus)
+    {
+        var groups = usable.GroupBy(h => h.Reading).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        return ranked
+            .Select(x => keywordTable.TryGetValue(x.hanja.Reading, out var m) && m.Hanja.Reading == x.hanja.Reading
+                ? (hanja: m.Hanja, score: SyllableScore(groups[x.hanja.Reading], m.Hanja, personalBonus))
+                : x)
+            .OrderByDescending(x => x.score)
+            .ToList();
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 개인화 한자 점수 (한자 특화 — HanjaInfo 메타데이터 필요)
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// 이름 뜻으로 약한 한자(평범한 사물·허사 훈)를 발음별 대표 선택에서 뒤로 미는 감점.
-    /// −3000: Core_v1 가점(+2000)까지 지배해야 함 — 대표는 이후 HanjaSelector가 실제 배정할(비약자) 한자와 근사해야
-    /// 오행/성별 가산이 엉뚱한 글자 기준으로 계산되지 않는다(革=가죽이 대표면 점수는 革의 오행, 배정·표시는 爀 — 불일치, 2026-07-15).
-    /// 대안 없으면 여전히 선택되고, 그 음절은 이 감점을 진 채 줄을 선다(약자뿐인 음절 — 토·녀·북 — 은 지금처럼 풀 뒤쪽).
+    /// 이름 뜻으로 약한 한자(평범한 사물·허사 훈)를 발음별 대표(보이는 글자) 선택에서 뒤로 미는 감점.
+    /// −3000: Core_v1 가점(+2000)까지 지배해야 함 — 대표는 이후 HanjaSelector가 실제 배정할(비약자) 한자와 근사해야 한다(조합의 의미 갈래 시너지를
+    /// 대표 글자로 잰다 — 革=가죽이 대표면 革 기준, 배정·표시는 爀, 2026-07-15). 대안 없으면 여전히 선택되고, 그 음절은 이 감점을 진 채 줄을 선다(약자뿐인 음절 — 토·녀·북 — 은 지금처럼 풀 뒤쪽).
+    /// 대안이 있는 음절의 점수에는 넣지 않는다(2026-12-02 사용자 결정 2 — <see cref="SyllableScore"/>: 약자 글자도 감점 없이 제 점수로 센다. 그래서 음절 점수의 오행·성별 가산은
+    /// 革/爀 처럼 배정 글자와 다른 글자의 것일 수 있다).
     /// </summary>
     public const double WeakRepresentativePenalty = 3000;
 
     /// <summary>
-    /// 발음별 대표 한자와 음절 점수 — 음절마다 한 줄, 음절 점수 내림차순.
+    /// 발음별 대표 한자와 음절 점수 — 음절마다 한 줄, 음절 점수 내림차순. 필수 글자 짝 음절 풀(<see cref="RequiredCharEngine.RankByReading"/>)과 같은 규칙이다.
     /// <list type="bullet">
     /// <item>대표(<c>hanja</c> — 카드에 보일 글자의 근사)는 관련도 − 약자 감점 + 개인화 가산이 가장 높은 글자. 약자는 같은 독음에 대안이 있으면 양보한다(옛 규칙 그대로).</item>
-    /// <item>음절 점수(<c>score</c>)는 <see cref="SyllableScore"/> — 약자 양보로 음절이 잃은 글자 품질만 돌려주고, 오행·성별·톤·키워드 가산과
-    /// 성별·톤·오행 값 보유 가점은 대표 글자 것만 쓴다.</item>
+    /// <item>음절 점수(<c>score</c>)는 <see cref="SyllableScore"/> — 그 독음의 후보 글자 전체(약자 포함)에서 관련도 + 제 개인화 가산의 최고점.
+    /// 약자 양보는 보이는 글자만 바꾸고 음절을 풀(45칸) 밖으로 밀지 않는다.</item>
     /// </list>
-    /// 2026-12-02(사용자 결정 2 '추천대로'): 옛 코드는 양보한 대표 글자의 점수(관련도 + 가산)로 음절을 줄 세워, 硏 을 weak 로 넣자(2026-12-01)
+    /// 2026-12-02(사용자 결정 2 '추천대로' — '필수 글자처럼 음절을 약자 포함 최고점으로'): 옛 코드는 양보한 대표 글자의 점수로 음절을 줄 세워, 硏 을 weak 로 넣자(2026-12-01)
     /// 부족 오행이 金·水 인 날(dump-gen 2026-01-20)에 '연'의 대표가 硏(金 +350, 빈출) → 沿(水 +350, 빈출 아님 — 관련도 295 낮음)으로 바뀌며 음절이
     /// 풀 상위 45 밖(중립 톤 66~68위)으로 밀려 standard 탭 태연 泰硏(출생 5,702명)이 0줄이 됐다.
-    /// 필수 글자 짝 음절 풀(<see cref="RequiredCharEngine.RankByReading"/>)은 약자 포함 최고점(가산까지 그 약자 것)으로 줄 세우지만, 기본 풀에는
-    /// 革/爀 결정(풀 점수의 오행·성별 가산은 배정 글자를 따른다 — 2026-07-15)이 있어 같은 규칙을 쓰지 않는다. 그 규칙과 대표 가산에 약자 품질을
-    /// 얹는 안(빌려 오기만 하고 문턱 없음)은 dump-gen smart 654호출에서 standard 1위가 405·510호출(값 보유 가점까지 빌리면 514) 바뀌었다 — 뒤의 것은 한 글자의
-    /// 품질에 다른 글자의 가산을 붙인, 어느 글자도 갖지 못한 점수를 만들어(빈 = 嬪 품질 + 霦 水·여·부드러움 가산, 여·부드러움 361위 → 1위) 革/爀 이 막으려던 어긋남을 반대로 냈다.
-    /// 지금 규칙(아래 문턱)은 같은 격자에서 1위 99호출·상위 10 530호출이 바뀌고 태연 0 → 145줄(최고 1위)이다.
+    /// 대가: 음절 점수에 약자 자신의 Core(+2100)·오행·성별·톤·키워드 가산이 들어간다 — 革/爀 결정(2026-07-15 — 풀 점수의 가산은 배정 글자를 따른다)과 부딪히는 몫을
+    /// 결정 2 가 받아들였다(보이는 글자는 그대로 비약자 — 카드 약자 0). 같은 날 먼저 넣은 '약자 가산이 대표 이상일 때만 약자의 글자 품질을 빌리는' 안은
+    /// dump-gen 두 날짜 격자에서만 나아 보였고 넓은 날짜 격자에서는 출생 1,000명 이상 이름 줄이 기점보다 줄었다 — 측정은 CLAUDE.md weak 절 '기본 추천 풀'.
     /// </summary>
     public static List<(HanjaData.HanjaInfo hanja, double score)> RankByReading(
         IEnumerable<HanjaData.HanjaInfo> usable, Func<HanjaData.HanjaInfo, double> personalBonus)
@@ -258,47 +270,27 @@ public class NamePoolEngine : INamePoolEngine
             .ToList();
 
     /// <summary>
-    /// 음절 점수 = 대표의 옛 점수(관련도 + 가산) + max(0, 돌려줄 약자의 글자 품질 − 대표의 글자 품질).
+    /// 음절 점수 = 그 독음의 후보 글자 전체(약자 포함)에서 관련도 + 제 개인화 가산의 최고점(약자 감점 없음 — <see cref="RequiredCharEngine.RankByReading"/> 와 같은 값).
     /// <list type="bullet">
-    /// <item>돌려줄 약자 = 같은 음절의 약자 가운데 이 요청의 개인화 가산이 대표 이상인 글자 — 약자로 정하기 전이라면 그 음절이 적어도
-    /// '그 약자의 품질 + 대표의 가산'을 받았을 글자다(약자 양보로 잃은 몫만 돌려준다). 가산이 대표보다 낮은 약자(革 과다 오행 −120 · 爀 부족 오행 +350)는 빌려 오지 않는다.</item>
-    /// <item>글자 품질 = 관련도 − 값 보유 가점(<see cref="ValuePresenceScore"/> — 오행·성별·톤 값이 있으면 +20·+5·+5). 남는 것은 Core·기본 영역·인명용 목록·빈출·뜻·갈래·획수로
-    /// 요청과 무관하다. 값 보유 가점까지 빌리면 主(남·강함 값) 4020 이 周 4010 을 이겨 '주'가 풀 59위 → 9위로 오르는 식의 동점대 뒤섞임이 났다.</item>
+    /// <item>대표(<paramref name="shown"/>)가 약자면(대안이 없거나 대안이 약자 감점 3000 을 넘게 낮음 — 토·녀·북) 옛 점수 그대로(약자 감점 포함) — 카드에 약자가 보일 음절은 풀 뒤쪽에 둔다.</item>
+    /// <item><paramref name="syllableHanja"/> 는 그 음절의 후보 글자(성별·톤·불용 거르기 뒤) — 거른 반대 성별·반대 톤 약자는 세지 않는다.</item>
+    /// <item><paramref name="shown"/> 이 키워드 한자(MeaningKeywordHanja)여도 같은 값이다 — 어느 글자를 보이든 그 음절 글자 전체의 최고점이라, 키워드 한자로 바꿔 보인다고
+    /// 음절이 뒤로 밀리지 않는다(옛 코드는 키워드 한자 자신의 점수를 써서 다른 글자가 더 높은 음절은 밀렸다).</item>
     /// </list>
-    /// 그래서 음절 점수에 들어가는 가산·값 보유 가점은 늘 대표 글자 것이고, 약자의 오행·성별·톤 값은 '빌려 올지' 문턱에만 쓰인다.
-    /// 대표가 약자면(대안 없음 — 토·녀·북) 옛 점수 그대로(약자 감점 포함). 돌려줄 약자가 없으면 옛 점수와 같은 값이다.
-    /// <paramref name="syllableHanja"/> 는 그 음절의 후보 글자(성별·톤·불용 거르기 뒤) — 거른 반대 성별·반대 톤 약자는 빌려 오지 않는다.
     /// </summary>
     public static double SyllableScore(
         IReadOnlyList<HanjaData.HanjaInfo> syllableHanja, HanjaData.HanjaInfo shown, Func<HanjaData.HanjaInfo, double> personalBonus)
     {
-        double score = RepresentativeScore(shown, personalBonus);
-        if (HanjaData.IsWeakGivenNameHanja(shown.Character)) return score;
+        if (HanjaData.IsWeakGivenNameHanja(shown.Character)) return RepresentativeScore(shown, personalBonus);
 
-        double shownBonus = personalBonus(shown);
-        double shownQuality = GlyphQuality(shown);
-        double lent = shownQuality;
+        double best = HanjaData.CalculateRelevanceScore(shown) + personalBonus(shown);
         foreach (var h in syllableHanja)
         {
-            if (h.Reading != shown.Reading || !HanjaData.IsWeakGivenNameHanja(h.Character)) continue;
-            if (personalBonus(h) < shownBonus) continue;
-            lent = Math.Max(lent, GlyphQuality(h));
+            if (h.Reading != shown.Reading) continue;
+            best = Math.Max(best, HanjaData.CalculateRelevanceScore(h) + personalBonus(h));
         }
-        return score + (lent - shownQuality);
+        return best;
     }
-
-    /// <summary>
-    /// 관련도(<see cref="HanjaData.CalculateRelevanceScore"/>) 가운데 오행·성별·톤 값이 '있다'는 가점 — 오행 +20, 성별 값 +5(<see cref="HanjaData.GenderLabelRelevanceBonus"/>),
-    /// 톤 값 +5. 글자의 오행·성별·톤 값에 따라 달라지는 몫이라 음절 점수에는 대표 글자 것만 쓴다. 관련도 산식을 바꾸면 함께 고칠 것
-    /// (<c>NamePoolWeakYield1202Tests.GlyphQuality_IgnoresElementGenderToneValues</c> 가 값만 바꾼 글자로 대조한다).
-    /// </summary>
-    public static double ValuePresenceScore(HanjaData.HanjaInfo h)
-        => (string.IsNullOrEmpty(h.FiveElement) ? 0 : 20)
-           + (h.GenderPref != HanjaData.GenderPreference.Neutral ? HanjaData.GenderLabelRelevanceBonus : 0)
-           + (h.TonePref != HanjaData.TonePreference.Neutral ? 5 : 0);
-
-    /// <summary>글자 품질 = 관련도 − 값 보유 가점 — 요청·글자의 오행·성별·톤 값과 무관한 몫</summary>
-    public static double GlyphQuality(HanjaData.HanjaInfo h) => HanjaData.CalculateRelevanceScore(h) - ValuePresenceScore(h);
 
     /// <summary>대표 고르기 점수 = 관련도 − 약자 감점 + 개인화 가산(옛 CalcPersonalizedScore 와 같은 값)</summary>
     private static double RepresentativeScore(HanjaData.HanjaInfo h, Func<HanjaData.HanjaInfo, double> personalBonus)
@@ -307,7 +299,7 @@ public class NamePoolEngine : INamePoolEngine
            + personalBonus(h);
 
     /// <summary>
-    /// 개인화 가산 — 요청(부족·과다 오행, 성별, 톤, 의미 키워드)에 따라 글자마다 달라지는 몫. 음절 점수에는 대표 글자의 이 값만 들어간다.
+    /// 개인화 가산 — 요청(부족·과다 오행, 성별, 톤, 의미 키워드)에 따라 글자마다 달라지는 몫. 대표 고르기와 음절 점수(<see cref="SyllableScore"/> — 글자마다 제 값)에 쓴다.
     /// </summary>
     private static double CalcPersonalBonus(
         HanjaData.HanjaInfo h,
