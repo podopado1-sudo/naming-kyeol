@@ -91,17 +91,20 @@ public class RareSurnameEngineTests
     }
 
     [Fact]
-    public async Task AnalyzeAndRecommend_CandidatesAreSortedByFinalScore()
+    public async Task AnalyzeAndRecommend_CandidatesAreSortedByRankKey()
     {
         // 2026-11-27: 순서 기준이 발음 조화(HarmonyScore)에서 종합 점수(FinalScore — /evaluate 와 같은 ScoringService, 출생일 반영)로 바뀌었다
-        // (사용자 결정: 희귀 성씨 추천에 출생일을 실제로 쓴다 — rare-surname-birthdate-unused). 발음 조화는 후보를 넓게 고르는 1단계·동점 기준
+        // (사용자 결정: 희귀 성씨 추천에 출생일을 실제로 쓴다 — rare-surname-birthdate-unused). 발음 조화는 후보를 넓게 고르는 1단계 기준.
+        // 2026-12-02(사용자 결정 1 — 섞기): 순서 열쇠 = 종합 점수 × 0.9 + 성씨 맞닿음 점수(발음 조화의 성씨 쪽 세 항목) × 0.1, 동점은 종합 점수 → 발음 조화
         var result = await _engine.AnalyzeAndRecommendAsync("탁", DateTime.Now, "none", "neutral", 20);
+        double Key(RareSurnameCandidate c) => c.FinalScore * 0.9 + RareSurnameEngine.SurnameFitScore("탁", c.Name) * 0.1;
 
         for (int i = 1; i < result.Candidates.Count; i++)
         {
             var (a, b) = (result.Candidates[i - 1], result.Candidates[i]);
-            Assert.True(a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore),
-                "후보들이 종합 점수(동점은 발음 조화) 내림차순으로 정렬되어야 합니다.");
+            Assert.True(Key(a) > Key(b)
+                        || (Key(a) == Key(b) && (a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore))),
+                "후보들이 순서 열쇠(종합 × 0.9 + 성씨 맞닿음 × 0.1, 동점은 종합 → 발음 조화) 내림차순으로 정렬되어야 합니다.");
         }
     }
 

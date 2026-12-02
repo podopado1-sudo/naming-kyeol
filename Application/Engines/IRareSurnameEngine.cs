@@ -9,7 +9,9 @@ public interface IRareSurnameEngine
     /// <summary>
     /// 성씨 분석 및 최적화된 이름 추천.
     /// 후보는 성씨와의 발음 조화(<see cref="RareSurnameCandidate.HarmonyScore"/>)로 먼저 넓게 고른 뒤,
-    /// /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤 반영, <see cref="RareSurnameCandidate.FinalScore"/>)로 다시 정렬한다(2026-11-27).
+    /// /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤 반영, <see cref="RareSurnameCandidate.FinalScore"/>, 2026-11-27)를 매기고,
+    /// <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 <see cref="RareSurnameEngine.SurnameFitScore"/> × 0.1, 2026-12-02) 순으로 준다 —
+    /// FinalScore 값은 /evaluate 그대로이고 순서의 기준이 아니다(종합이 몇 점 낮은 후보가 앞에 올 수 있다).
     /// </summary>
     /// <param name="lastName">성씨</param>
     /// <param name="birthDate">생년월일 — 종합 점수의 출생 정보 조화(사주·오행)와 음절 한자 배정(용신)에 쓴다</param>
@@ -49,7 +51,10 @@ public class RareSurnameAnalysis
     /// <summary>성씨 발음 분석 설명</summary>
     public string PhoneticAnalysis { get; set; } = string.Empty;
 
-    /// <summary>추천 이름 후보 목록 — 종합 점수(<see cref="RareSurnameCandidate.FinalScore"/>) 내림차순</summary>
+    /// <summary>
+    /// 추천 이름 후보 목록 — <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02) 내림차순.
+    /// 종합 점수(<see cref="RareSurnameCandidate.FinalScore"/>) 내림차순이 아니다
+    /// </summary>
     public List<RareSurnameCandidate> Candidates { get; set; } = new();
 }
 
@@ -72,7 +77,8 @@ public class RareSurnameCandidate
 
     /// <summary>
     /// 종합 점수 0~100 — /evaluate 와 같은 ScoringService.FinalScore(미학 0.7 + 출생 정보 조화 0.3, 같은 이름·생년월일·시각·성별·톤이면 같은 값).
-    /// 결과 순서의 기준이다. 채점 전(<see cref="RareSurnameEngine.ScoreCandidate"/> 단독 호출)에는 0
+    /// 결과 순서의 기준이 아니다 — 순서는 <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02 — 11/27 에는 이 값이 순서였다).
+    /// 채점 전(<see cref="RareSurnameEngine.ScoreCandidate"/> 단독 호출)에는 0
     /// </summary>
     public int FinalScore { get; set; }
 

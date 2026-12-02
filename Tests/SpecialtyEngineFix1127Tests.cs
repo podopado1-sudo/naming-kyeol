@@ -32,7 +32,7 @@ public class SpecialtyEngineFix1127Tests
         => new(new AestheticEngine(), new HarmonyEngine(Saju, Yongshin), new RarityScoringEngine());
 
     // ═══════════════════════════════════════════════════════════════
-    // 희귀 성씨 — 출생일을 실제로 쓴다(종합 점수로 다시 정렬)
+    // 희귀 성씨 — 출생일을 실제로 쓴다(종합 점수로 매기고, 2026-12-02 부터 종합 × 0.9 + 성씨 맞닿음 × 0.1 로 정렬)
     // ═══════════════════════════════════════════════════════════════
 
     [Theory]
@@ -62,14 +62,18 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Fact]
-    public async Task Rare_Candidates_SortedByFinalScore_ThenHarmony()
+    public async Task Rare_Candidates_SortedByRankKey_ThenFinal_ThenHarmony()
     {
+        // 2026-12-02 사용자 결정 1('추천대로' — 재정렬에 성씨 발음 조화를 섞는다): 순서 = 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1
+        // (옛 순서는 종합 점수, 동점은 발음 조화). 성씨 맞닿음 점수의 손 계산 대조는 RareSurnameRankBlend1202Tests
         var result = await new RareSurnameEngine().AnalyzeAndRecommendAsync("탁", Birth, "none", "neutral", 20);
+        double Key(RareSurnameCandidate c) => c.FinalScore * 0.9 + RareSurnameEngine.SurnameFitScore("탁", c.Name) * 0.1;
         for (int i = 1; i < result.Candidates.Count; i++)
         {
             var (a, b) = (result.Candidates[i - 1], result.Candidates[i]);
-            Assert.True(a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore),
-                $"{a.Name}({a.FinalScore}/{a.HarmonyScore}) 다음 {b.Name}({b.FinalScore}/{b.HarmonyScore})");
+            Assert.True(Key(a) > Key(b)
+                        || (Key(a) == Key(b) && (a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore))),
+                $"{a.Name}({Key(a):F2} — {a.FinalScore}/{a.HarmonyScore}) 다음 {b.Name}({Key(b):F2} — {b.FinalScore}/{b.HarmonyScore})");
         }
     }
 
@@ -112,22 +116,29 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Theory]
-    [InlineData("none", "neutral")]
-    [InlineData("female", "soft")]
-    [InlineData("male", "strong")]
-    public async Task Rare_SameSoundClassSurnames_NoLongerIdentical(string gender, string tone)
+    [InlineData("2025-03-02", "none", "neutral")]
+    [InlineData("2025-03-02", "female", "soft")]
+    [InlineData("2025-03-02", "male", "strong")]
+    [InlineData("2025-03-02", "female", "strong")]
+    [InlineData("2023-11-20", "male", "strong")]
+    [InlineData("2023-11-20", "female", "strong")]
+    public async Task Rare_SameSoundClassSurnames_NoLongerIdentical(string birth, string gender, string tone)
     {
         // 재검토(2026-11-27): 첫소리 음령·받침 부류가 같은 성끼리는 여전히 같은 10개였다 — 반-필(none), 김-금·봉-반·용-왕(female/soft) 10/10,
         // ㅂ·ㅍ 첫소리 + 울림소리 받침(봉·편·빈·반·범·필)·ㅇ 첫소리(용·왕·옹)·김·금·감 묶음이 서로 8~10.
         // 성씨 모음 소리(작명 스킬 10 — 같은 모음 소리 이웃 단조)를 더한 뒤: 이 12개 성 66쌍에서 같은 10개는 0, 그 네 쌍은 7 이하.
         // 남는 8~9 쌍: 편-범·빈-필·용-옹은 첫소리 음령·받침 부류에 모음 소리까지 같아(ㅓ·ㅣ·ㅗ) 이 채점에서 소리가 같은 성이고,
-        // 금-감(ㄱ 木 + ㅁ 받침)은 모음이 달라도 모음 항목(0~6)이 종합 점수 상위 후보(우지·동나·나우 …)를 앞쪽 120 밖으로 밀 만큼 크지 않다
+        // 금-감(ㄱ 木 + ㅁ 받침)은 모음이 달라도 모음 항목(0~6)이 종합 점수 상위 후보(우지·동나·나우 …)를 앞쪽 120 밖으로 밀 만큼 크지 않다.
+        // 2026-12-02 사용자 결정 1(순서에 성씨 맞닿음 점수를 섞는다 — RareSurnameEngine.RankKey): 종합 점수만으로 줄 세우던 bb1787c 에서 이 표의 8개 이상 겹치는 쌍은
+        // 2025-03-02 none/neutral 2 · female/soft 3 · male/strong 3 · female/strong 9(빈-필 같은 10개) · 2023-11-20 male/strong 11 · female/strong 9,
+        // 섞은 뒤 2 · 2 · 3 · 6 · 0 · 4. 뒤의 세 줄이 섞기 전에는 이 테스트를 통과하지 못한다(아래 기준 — 같은 10개 금지·8개 이상 쌍 6 이하·네 쌍 8 이하)
         string[] surnames = { "봉", "편", "빈", "반", "범", "필", "용", "왕", "옹", "김", "금", "감" };
+        var birthDate = DateTime.ParseExact(birth, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var engine = new RareSurnameEngine();
         var sets = new Dictionary<string, HashSet<string>>();
         foreach (var ln in surnames)
         {
-            var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, gender, tone, 10);
+            var r = await engine.AnalyzeAndRecommendAsync(ln, birthDate, gender, tone, 10);
             Assert.Equal(10, r.Candidates.Count);
             sets[ln] = r.Candidates.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         }
@@ -138,20 +149,16 @@ public class SpecialtyEngineFix1127Tests
         for (int j = i + 1; j < surnames.Length; j++)
         {
             var o = Overlap(surnames[i], surnames[j]);
-            Assert.True(o <= 9, $"{gender}/{tone} {surnames[i]}-{surnames[j]}: 같은 10개");
+            Assert.True(o <= 9, $"{birth} {gender}/{tone} {surnames[i]}-{surnames[j]}: 같은 10개");
             if (o >= 8) high.Add($"{surnames[i]}-{surnames[j]}:{o}");
         }
-        // 2026-12-01 이름 품질 묶음의 '낱말로 먼저 읽히는 말' 줄(지하·시정·주민·원주 — 실명이지만 낱말)이 두 성에서 갈리던 앞쪽 후보를 빼
-        // 반-필(male/strong — 지하·시정이 빠짐)·용-왕(female/soft — 주민·원주가 빠짐)이 7 → 8 이 됐다. 같은 10개가 아닌 것은 위에서 그대로 본다
-        // 여섯 갈래를 합친 뒤(낱말 표 + weak 津·器 등)에는 용-왕 male/strong 이 9 — 두 성의 차이는 용주(왕만 — 성 용은 첫 글자가 같아 거른다)·기정 하나다.
-        // ㅇ 첫소리·ㅇ 받침·같은 소리 부류라 이 채점에서 소리가 같은 성이다(위 편-범·빈-필·용-옹과 같은 한계). 같은 10개는 위 루프가 그대로 막는다
-        foreach (var (a, b, max) in new[] { ("반", "필", 8), ("김", "금", 8), ("봉", "반", 8), ("용", "왕", 9) })
-            Assert.True(Overlap(a, b) <= max, $"{gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
-        // 2026-12-01 여섯 갈래를 합친 뒤 male/strong 은 8개 이상 겹치는 쌍이 12(합치기 전 6 — 그때도 문턱이었다).
-        // weak 由→遊(유재 점수 −3~4)·童(동규·동기·동연)이 빠지고 낱말 표가 몇 개를 더 거르자, 원래 성씨와 무관하게 같던 상위(우재·형지·성지·하주·재용)가 더 겹쳤다.
-        // 이름 자체는 실명이고 낱말·놀림이 아니다 — 성씨마다 다른 목록은 희귀 성씨 엔진 구조(종합 점수 재정렬이 성씨 소리를 거의 안 본다) 과제로 CLAUDE.md 알려진 이슈에 둔다
-        int maxHigh = gender == "male" && tone == "strong" ? 12 : 6;
-        Assert.True(high.Count <= maxHigh, $"{gender}/{tone} 8개 이상 겹치는 쌍 {high.Count}: {string.Join(" ", high)}");
+        // 2026-12-01 합친 뒤 잠깐 남아 있던 완화(용-왕 9 · male/strong 8개 이상 쌍 12)는 11/27 기준(네 쌍 8 이하 · 8개 이상 쌍 6 이하)으로 되돌렸다(2026-12-02).
+        // 그 완화 값은 합친 직후(694a161) 측정이라 2c8017b(출생 10~19명 성별)·9e2836c(낱말 표 +1,323)를 거친 bb1787c 에서는 이미 male/strong 3 · 용-왕 5 였고,
+        // 넘던 것은 이 테스트가 보지 않던 성별·톤·출생일(위 섞기 전 값)이었다.
+        // 네 쌍은 소리 부류가 같고 모음 소리만 다른 성이다(반 ㅏ·필 ㅣ, 김 ㅣ·금 ㅡ, 봉 ㅗ·반 ㅏ, 용 ㅗ·왕 ㅏ 소리) — 순서에 섞은 모음 항목이 이 쌍을 가른다
+        foreach (var (a, b, max) in new[] { ("반", "필", 8), ("김", "금", 8), ("봉", "반", 8), ("용", "왕", 8) })
+            Assert.True(Overlap(a, b) <= max, $"{birth} {gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
+        Assert.True(high.Count <= 6, $"{birth} {gender}/{tone} 8개 이상 겹치는 쌍 {high.Count}: {string.Join(" ", high)}");
     }
 
     [Theory]
