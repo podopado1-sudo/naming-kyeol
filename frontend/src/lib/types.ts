@@ -304,7 +304,10 @@ export interface TwinCandidate {
 }
 
 // ============================================================
-// Dual Name (Korean + English) — 별도 응답 타입 (DualNameCandidate[])
+// Dual Name (Korean + English) — 응답은 후보 배열(DualNameCandidate[], 칸 없음) 또는
+// includeEmptyReason: true 일 때 서버 DualNameResponseDto {candidates, emptyReason}.
+// api.ts `dualName` 이 두 꼴을 DualNameResult 로 정규화한다
+// (lib/dual-name-empty.ts normalizeDualNameResponse)
 // ============================================================
 export interface DualNameRequest {
   lastName: string;
