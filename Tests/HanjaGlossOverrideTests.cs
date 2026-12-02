@@ -106,4 +106,38 @@ public class HanjaGlossOverrideTests
         // 이름 음절의 훈(GlossForReading)도 새 대표 훈 — 카드·의미 메모·뜻 줄이 쓰는 값
         Assert.Equal(expectedFirst, HanjaData.GlossForReading(info.Meaning, expectedFirst[^1].ToString()));
     }
+
+    [Theory]
+    // 2026-12-02 사용자 결정('추천대로' — 12/01 결정 대기 8번): 사전에 없는 훈을 앞에 넣는다(蘇 '되살아날 소'·尙 '숭상할 상' 선례).
+    // 사전 원문 첫 훈은 그대로 남는다. 옛 첫 훈으로 쓴 조합 뜻·대표 뜻·서사는 같은 날 손으로 고쳤다(至 '이르·닿·다다르' → '지극', 始 '비로소·비롯' → '처음').
+    [InlineData("至", "지극할 지", "이를 지")]  // 至: 사전 '이를 지, 덜렁대는 모양 질' — 지민 至民(부모 뜻 잇기 '이를 지 · 백성 민')·지성·현지·지율 1순위
+    [InlineData("始", "처음 시", "비로소 시")]  // 始: 사전 '비로소 시'(부사 훈) 하나 — 시우·시윤·시현·시은 1순위, 희귀 성씨 현시민 始民
+    public void Override_RepresentativeGloss_2026_12_02_NewGloss(string ch, string expectedFirst, string preserved)
+    {
+        var info = HanjaData.FindByCharacter(ch);
+        Assert.NotNull(info);
+        var first = info!.Meaning.Split(',', '/', ';', '·')[0].Trim();
+        Assert.Equal(expectedFirst, first);
+        Assert.Contains(preserved, info.Meaning);
+        Assert.Equal(expectedFirst, HanjaData.GlossForReading(info.Meaning, expectedFirst[^1].ToString()));
+    }
+
+    /// <summary>
+    /// 2026-12-02 至·始 대표 훈 뒤 손질의 회귀 — 조합 뜻(data/combo-meanings.json 전체, /name 에 안 보이는 쌍 포함)이 옛 첫 훈으로 쓴 결을 다시 갖지 않는다.
+    /// 至 '이를'(이르·이른·닿·다다르·미치), 始 '비로소'(비로소·비롯). 새 쌍을 지을 때도 카드에 보이는 대표 훈(지극할·처음)으로 쓴다.
+    /// </summary>
+    [Fact]
+    public void ComboMeanings_ZhiShi_NoOldGlossWording()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "data", "combo-meanings.json");
+        var meanings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path))!;
+        var oldZhi = new System.Text.RegularExpressions.Regex("이르|이른|닿|다다르|다다른|미치");
+        var oldShi = new System.Text.RegularExpressions.Regex("비로소|비롯");
+        var bad = meanings
+            .Where(kv => (kv.Key.Contains('至') && oldZhi.IsMatch(kv.Value)) || (kv.Key.Contains('始') && oldShi.IsMatch(kv.Value)))
+            .Select(kv => $"{kv.Key}: {kv.Value}")
+            .ToList();
+        Assert.True(meanings.Count(kv => kv.Key.Contains('至')) >= 100, "至 쌍 수가 비정상적으로 적다");
+        Assert.True(bad.Count == 0, "옛 첫 훈 결이 남은 조합 뜻:\n" + string.Join("\n", bad));
+    }
 }

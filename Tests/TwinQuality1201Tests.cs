@@ -212,7 +212,7 @@ public class TwinQuality1201Tests
     [InlineData("亨", '형', "형통할", null)]
     [InlineData("民", '민', "백성", null)]
     [InlineData("健", '건', "굳셀", null)]
-    [InlineData("至", '지', "이를", null)]
+    [InlineData("至", '지', "지극할", null)] // 2026-12-02 대표 훈 '지극할 지'(옛 첫 훈 '이를') — 어느 테마 훈 표에도 없다
     [InlineData("麟", '린', "기린", null)]
     [InlineData("勝", '승', "이길", null)]
     // 훈이 그 테마의 낱말인 글자
