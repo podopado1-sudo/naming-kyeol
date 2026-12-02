@@ -15,7 +15,8 @@ import {
   buildMappingNote,
   splitEnglishToSyllables,
 } from "@/lib/dual-name-mapping";
-import type { DualNameCandidate } from "@/lib/types";
+import { dualEmptyEnglishCause } from "@/lib/dual-name-empty";
+import type { DualNameCandidate, DualNameEmptyReason } from "@/lib/types";
 
 // ============================================================
 // 백엔드 → 디자인 매핑
@@ -140,6 +141,10 @@ export default function DualNamePage() {
   const [candidates, setCandidates] = useState<DualNameCandidate[] | null>(
     null
   );
+  // 영어 이름으로 0개일 때 서버가 준 까닭(2026-12-02 — 다니엘의 '엘'처럼). 옛 서버(배열 응답)면 null 이라 예전 문장을 그린다
+  const [emptyReason, setEmptyReason] = useState<DualNameEmptyReason | null>(
+    null
+  );
   const [submitted, setSubmitted] = useState<SubmittedQuery | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +167,7 @@ export default function DualNamePage() {
     setLoading(true);
     setError(null);
     setCandidates(null);
+    setEmptyReason(null);
 
     const query: SubmittedQuery = {
       lastName: lastName.trim().slice(0, 2),
@@ -192,7 +198,8 @@ export default function DualNamePage() {
               : "Strong",
       });
       setSubmitted(query);
-      setCandidates(data);
+      setCandidates(data.candidates);
+      setEmptyReason(data.emptyReason);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "요청 중 오류가 발생했어요."
@@ -379,7 +386,9 @@ export default function DualNamePage() {
               인명용 한자가 없는 음절이 있으면(Emily·Amy 의 '에' — 2026-10-26 점수 정책 뒤 후보 0) 후보가 빠진다.
               영어 이름이 없을 때 후보가 있는지를 가르는 것은 성별(EnglishKoreanNameMap.GetByGender)뿐이다 — 톤은
               DualNameEngine.GenerateDualNamesAsync 가 받기만 하고 쓰지 않고, 출생일·시각은 2026-10-28 부터 음절마다 고르는 한자(용신)에만
-              쓰여 후보가 있는지는 바꾸지 않는다(배정이 비는지는 불용·뜻 유무로만 갈린다). 그래서 '톤·출생일을 바꿔'라고 권하지 않는다 */}
+              쓰여 후보가 있는지는 바꾸지 않는다(배정이 비는지는 불용·뜻 유무로만 갈린다). 그래서 '톤·출생일을 바꿔'라고 권하지 않는다.
+              영어 이름으로 0개면 첫 문장은 서버가 준 까닭(2026-12-02 — lib/dual-name-empty.ts: Daniel 의 한글 표기 ‘다니엘’의 ‘엘’ 음절,
+              지도에 없는 Ella), 까닭이 없거나(옛 서버) 모르는 까닭이면 예전 문장 */}
           {candidates && candidates.length === 0 && !error && (
             <div
               role="status"
@@ -393,7 +402,7 @@ export default function DualNamePage() {
               }}
             >
               {shownEnglish
-                ? `입력한 영어 이름(${shownEnglish})으로는 한자 이중 이름을 찾지 못했어요. 한글로 옮긴 소리 가운데 이름에 쓸 만한 인명용 한자가 없는 음절이 있거나, 아직 준비되지 않은 영어 이름이에요. 다른 영어 이름을 넣거나 칸을 비워 두면 ${blankEnglishSuggestion(shownGender)}.`
+                ? `${dualEmptyEnglishCause(shownEnglish, emptyReason)} 다른 영어 이름을 넣거나 칸을 비워 두면 ${blankEnglishSuggestion(shownGender)}.`
                 : "조건에 맞는 이중 이름을 찾지 못했어요. 성별을 바꾸거나 영어 이름을 넣어 다시 시도해 보세요."}
             </div>
           )}
