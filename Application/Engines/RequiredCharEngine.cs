@@ -298,7 +298,8 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// 진·애·동·미가 풀에서 통째로 빠졌다 — 김 + 서 첫 자리 2025-03-02 에서 진 15위(津 水) → 190위(鎭 金), 김·음절 159·성별 3·출생일 14 격자(13,356호출)에서
     /// 서진·우진·유진·예진·진우·하진·동현 등 출생 1,000명 이상 이름 70개가 696번 빠졌다. 같은 날 weak 의 뜻은 '涯 대신 愛를 보인다'(결정표 required.Q6)였다.
     /// 이 규칙은 그 전부터 있던 약자에도 같다(雨·友 의 우처럼 약자가 최고점인 독음이 그만큼 앞으로 — 격자 측정은 CLAUDE.md weak 절 '필수 글자 짝 음절 풀').
-    /// 기본 추천 풀(NamePoolEngine)은 약자 −3000 을 점수에 넣는 다른 규칙 그대로다(革/爀 — 결정 대기).
+    /// 기본 추천 풀(NamePoolEngine.RankByReading·SyllableScore)도 2026-12-02 부터 같은 음절 점수다(사용자 결정 2) — 다른 점은 대표가 약자로 남는 음절
+    /// (토·녀·북처럼 대안이 없거나 대안이 약자 감점 3000 을 넘게 낮음)만 약자 감점을 진 옛 점수로 풀 뒤쪽에 둔다는 것.
     /// </summary>
     public static List<(HanjaData.HanjaInfo hanja, double score)> RankByReading(
         IEnumerable<HanjaData.HanjaInfo> usable, Func<HanjaData.HanjaInfo, double> score)
