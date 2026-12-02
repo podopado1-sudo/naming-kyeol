@@ -270,6 +270,12 @@ D:\MyDev\NameForm\
           │                               ⚠️ 2026-10-28 안 1a: 대표 한자 = 같은 (이름, 출생일, 출생 시각, 성별)의 /evaluate 배정 — 요청마다 용신을 한 번 계산해
           │                               `HanjaSelector.Select`(1순위 용신·희신·기신, 사주 실패 시 용신 없이 — HarmonyEngine 과 같다). 뜻 = 음절마다 `GlossForReading`
           │                               ' + ' 연결. 생성자에 ISajuCalculationService·IYongshinCalculationService, 인터페이스에 `TimeSpan? birthTime`(세 호출부가 넘김)
+          │                               2026-12-02 0개 까닭(사용자 결정): 영어 이름을 넣었는데 0개면 /dual-name 이 까닭을 사실대로 알린다 — 요청 `includeEmptyReason: true` 에만
+          │                               응답이 `DualNameResponseDto`({candidates, emptyReason}), 칸이 없으면 옛 꼴(배열 — dump-gen·옛 화면 그대로, 새 화면은 배열을 받으면
+          │                               예전 문장). 까닭 = `DualNameEngine.ExplainEmptyResult`(not-in-map 지도에 없는 이름 · no-usable-transliteration 한글 표기마다
+          │                               `TransliterationRejectReason` — no-hanja 쓸 한자 없는 음절·too-short 한 음절·forbidden-word·not-hangul). 그 함수가 `CreateCandidate` 의
+          │                               관문이라 지어낸 까닭이 없고, 성별·출생일과 무관하다(`DualNameEmptyReason1202Tests` — 지도 전수 × 성별 × 출생일·시각). 문장은 프런트
+          │                               `lib/dual-name-empty.ts`(Daniel '‘다니엘’인데, ‘엘’ 음절에는 이름에 쓸 만한 인명용 한자가 없어 …', 모르는 까닭이면 예전 문장)
           │     RareSurnameEngine       → 희귀 성씨/복성 최적화
           │     RequiredCharEngine      → 필수 글자 포함
           │     PureKoreanNameEngine    → 순우리말 이름
@@ -351,7 +357,7 @@ D:\MyDev\NameForm\
   `BoundaryCautionFor` 로 찾기만 한다. 카드 '참고할 점'에 싣는 일은 뜻 갈래 몫). 이름 단위 낱말 표를 성 경계에 통째로 걸지 않는다(걸면 성명 474개·흔한 실명 49개가 빠졌다).
   음역 지도 `data/english_korean_names.json` 에서 Daniel '단열'(斷熱)·Ethan '이단'(異端)을 지웠다 — Daniel 은 다니엘('엘' 한자 없음)뿐이라 0개, Ethan 은 이든('든' 한자 없음)뿐이라 0개
   (그래서 /search·홈 Hero 영어 이름 칸 예시와 입력 오류 문장 `lib/english-name.ts` 의 '예: Daniel'·'예: Ethan'을 Noah 로 바꿨다 — `tests/fix1127-dual.test.mjs` 가 네 곳의 예시마다 후보가 있는지 본다.
-  Daniel 을 넣었을 때의 '엘 음절에 쓸 한자가 없어요' 안내는 사용자 결정 대기). 회귀 `Tests/NameQualityGate1201Tests.cs`(엔진 9종 출력 ∩ 표 = ∅ — 사용자 입력 예외, 손 사례).
+  Daniel 을 넣었을 때의 '엘 음절' 안내는 2026-12-02 결정으로 넣었다 — 위 DualNameEngine 줄). 회귀 `Tests/NameQualityGate1201Tests.cs`(엔진 9종 출력 ∩ 표 = ∅ — 사용자 입력 예외, 손 사례).
   ⚠️ 프런트 `tests/fix1127-dual.test.mjs` 의 `defaultDualList` 는 이중 이름 기본 목록을 서버 자료(지도·낱말 표·성 경계 표·출생 통계 — C# 소스를 읽는다)로 다시 세는
   시뮬레이션이다(`DefaultListRejectReason` 과 같은 순서). 관문 코드를 바꾸면 그 함수와 성 김 목록 두 벌(프런트 `SERVER_KIM_DEFAULT`·백엔드 `DualDefaultList_Kim_MatchesFrontendSimulation`)을 함께 고칠 것.
   생성 쪽 생활어 판정 `IsCollisionWithCommonWord` 는 미학 감점과 같은 규칙이고, 대신 고른 자리 밖 음절이 한 글자 생활어
@@ -498,7 +504,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점. 노트가 
 | POST | `/api/v1/recommendations/three-syllable` | 3글자 이름 |
 | POST | `/api/v1/recommendations/required-char` | 필수 글자 포함 |
 | POST | `/api/v1/recommendations/parent-based` | 부모 이름 기반 |
-| POST | `/api/v1/recommendations/dual-name` | 영어+한자 이중 이름 |
+| POST | `/api/v1/recommendations/dual-name` | 영어+한자 이중 이름 — 후보 배열, `includeEmptyReason: true` 면 `{candidates, emptyReason}`(2026-12-02) |
 | POST | `/api/v1/recommendations/rare-surname` | 희귀 성씨 |
 | POST | `/api/v1/twin-names` | 쌍둥이 이름 (공유글자/공유의미/공유톤 세트) |
 
@@ -1270,7 +1276,8 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
   ④ 같은 영어 이름도 출생일·출생 시각에 따라 한자가 바뀐다(사이트 설계와 같음 — 시각 09:30 을 넣으면 1,320요청 중 121요청이 바뀜). ⑤ 영어 이름 없이 성별 '무관'으로 받는
   기본 목록은 지도 파일 순서 앞 20개라 거의 남자 이름(성 김 14/20 — 2026-12-01 기본 목록 관문 뒤, 옛 16/20. 지도에 gender 'none' 항목 0)이다(2026-11-27 부터 무관이면 머리는 '한·영 이중 이름 N가지'만 쓰고
   '성별에 맞춘'은 성별을 골랐을 때만 — 0개 안내의 '칸을 비워 두면 성별에 맞는 이중 이름을 추천해 드려요'는 남아 있다). ⑥ 데이터 한계 — 한글 음역 음절 123개 중
-  57개는 쓸 글자가 없어(레·클·스·트·엘·에 등) 영어 이름 110개 중 65개가 후보 0, 존(John)은 1음절이라 길이 검사로 빠진다
+  57개는 쓸 글자가 없어(레·클·스·트·엘·에 등) 영어 이름 110개 중 67개가 후보 0(2026-12-01 단열·이단을 지운 Daniel·Ethan 포함 — 옛 65), 존(John)은 1음절이라 길이 검사로 빠진다
+  (2026-12-02 부터 /dual-name 이 그 까닭을 알린다 — 67개 모두 구체 문장, 위 '추천 엔진 파이프라인'의 DualNameEngine 줄)
 - ~~**부모 이름 엔진 성씨 뜻**~~ (2026-10-28 부모 엔진 개편으로 해소 — 성씨 한자는 `SurnameData.RepresentativeHanja`, 뜻 매칭은 훈의 낱말 일치):
   옛 엔진은 성씨 독음의 사전 글자 Take(2)(璞·博·最·催)를 적었고, 같은 개편에서 고친 것 — 어머니 성 + 어머니 이름(어머니 전체 이름)이 어머니 성·이름을 준 실행의
   첫 후보 100%, 문소리·복합(b)이 이름 칸에 아버지 성을 넣어 3~4음절('김김춘리'), 두 부모 이름을 이어 뒤집은 4음절('김연서수민')·부모 이름 그대로·반복, '한 글자' =

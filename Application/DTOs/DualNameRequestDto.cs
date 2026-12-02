@@ -30,4 +30,10 @@ public class DualNameRequestDto
     /// <summary>톤 ("neutral", "soft", "strong")</summary>
     [StringLength(10, ErrorMessage = "톤은 'neutral', 'soft', 'strong' 중 하나여야 합니다.")]
     public string Tone { get; set; } = "neutral";
+
+    /// <summary>
+    /// true 면 응답이 후보 배열이 아니라 <see cref="DualNameResponseDto"/>(candidates + 0개일 때의 까닭 emptyReason) — 2026-12-02, /dual-name 화면이 켠다.
+    /// 기본 false 는 옛 꼴(배열) 그대로라 이 칸을 모르는 호출(옛 화면·dump-gen)은 바뀌지 않는다
+    /// </summary>
+    public bool IncludeEmptyReason { get; set; }
 }

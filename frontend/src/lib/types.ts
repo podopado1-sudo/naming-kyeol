@@ -304,7 +304,10 @@ export interface TwinCandidate {
 }
 
 // ============================================================
-// Dual Name (Korean + English) — 별도 응답 타입 (DualNameCandidate[])
+// Dual Name (Korean + English) — 응답은 후보 배열(DualNameCandidate[], 칸 없음) 또는
+// includeEmptyReason: true 일 때 서버 DualNameResponseDto {candidates, emptyReason}.
+// api.ts `dualName` 이 두 꼴을 DualNameResult 로 정규화한다
+// (lib/dual-name-empty.ts normalizeDualNameResponse)
 // ============================================================
 export interface DualNameRequest {
   lastName: string;
@@ -315,6 +318,36 @@ export interface DualNameRequest {
   birthTime?: string;
   gender?: string;
   tone?: string;
+  /**
+   * true 면 서버가 배열 대신 {candidates, emptyReason} 을 준다(2026-12-02 — 영어 이름으로 0개일 때의 까닭). api.ts `dualName` 이 늘 켜고
+   * 두 꼴을 모두 읽는다 — 이 칸을 모르는 옛 서버는 칸을 무시하고 배열을 준다
+   */
+  includeEmptyReason?: boolean;
+}
+
+/** 한글 표기 하나가 이중 이름 후보가 되지 못한 까닭 — 서버 DualNameEngine.TransliterationRejectReason */
+export interface DualNameTransliterationReason {
+  /** 한글 표기 (예: "다니엘") */
+  korean: string;
+  /** "no-hanja" · "too-short" · "forbidden-word" · "not-hangul" (서버가 더 늘리면 화면은 모르는 까닭으로 보고 예전 문장을 쓴다) */
+  reason: string;
+  /** no-hanja: 이름에 쓸 만한 인명용 한자가 없는 음절 (예: ["엘"]) */
+  syllables: string[];
+  /** forbidden-word: 표기에 든 엔진 금칙어 */
+  words: string[];
+}
+
+/** 영어 이름을 넣었는데 후보가 0일 때의 까닭 — 서버 DualNameEngine.ExplainEmptyResult */
+export interface DualNameEmptyReason {
+  /** "not-in-map"(지도에 없는 영어 이름) · "no-usable-transliteration"(한글 표기마다 까닭) */
+  code: string;
+  transliterations: DualNameTransliterationReason[];
+}
+
+/** api.ts `dualName` 의 결과 — 옛 서버(배열)면 emptyReason 은 null */
+export interface DualNameResult {
+  candidates: DualNameCandidate[];
+  emptyReason: DualNameEmptyReason | null;
 }
 
 export interface DualNameCandidate {

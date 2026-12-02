@@ -11,7 +11,7 @@ import type {
   TwinNamesRequest,
   TwinNameResponse,
   DualNameRequest,
-  DualNameCandidate,
+  DualNameResult,
   NameAnalysisRequest,
   NameAnalysisResponse,
   RareSurnameRequest,
@@ -30,6 +30,7 @@ import type {
   HanjaResolveResponse,
 } from "./types";
 import { josa, type JosaPair } from "./josa";
+import { normalizeDualNameResponse } from "./dual-name-empty";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
@@ -278,11 +279,14 @@ export function twinNames(
   return request("/twin-names", req);
 }
 
-// 영어+한자 듀얼 이름 — DualNameCandidate[] 직접 반환
-export function dualName(
-  req: DualNameRequest
-): Promise<DualNameCandidate[]> {
-  return request("/recommendations/dual-name", req);
+// 영어+한자 듀얼 이름 — 서버에 includeEmptyReason 을 실어 {candidates, emptyReason}(영어 이름으로 0개일 때의 까닭, 2026-12-02)을 받는다.
+// 이 칸을 모르는 옛 서버는 배열을 주므로 두 꼴을 모두 읽는다(lib/dual-name-empty.ts normalizeDualNameResponse — 배열이면 까닭 없음)
+export async function dualName(req: DualNameRequest): Promise<DualNameResult> {
+  const raw = await request<unknown>("/recommendations/dual-name", {
+    ...req,
+    includeEmptyReason: true,
+  });
+  return normalizeDualNameResponse(raw);
 }
 
 // 이름 분석
