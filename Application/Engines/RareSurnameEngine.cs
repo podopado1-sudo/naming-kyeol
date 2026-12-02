@@ -88,8 +88,11 @@ public class RareSurnameEngine : IRareSurnameEngine
     }
 
     /// <summary>
-    /// 두 단계 — ① 성씨와의 발음 조화(<see cref="ScoreCandidateCore"/>)로 첫 음절이 고루 퍼지게 <see cref="ShortlistSize"/> 개를 고르고,
-    /// ② 그 후보를 /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤)로 다시 매겨 같은 다양성 규칙으로 <paramref name="count"/> 개를 남긴다.
+    /// 세 단계 — ① 성씨와의 발음 조화(<see cref="ScoreCandidateCore"/>)로 첫 음절이 고루 퍼지게 <see cref="ShortlistSize"/> 개를 고르고,
+    /// ② 그 후보를 /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤)로 매긴 뒤, ③ 종합 점수에 성씨 맞닿음 점수를 조금 섞은 열쇠
+    /// (<see cref="RankKey"/> — 종합 × 0.9 + <see cref="SurnameFitScore"/> × 0.1, 2026-12-02)로 같은 다양성 규칙을 다시 돌려 <paramref name="count"/> 개를 남긴다.
+    /// 카드의 종합 점수 값은 /evaluate 그대로이고 순서만 열쇠를 따른다 — 그래서 종합 점수가 몇 점 낮은 이름이 위에 올 수 있다
+    /// (12/02 덤프 174호출의 상위 10 에서 최대 4점, 1위가 종합 최고점이 아닌 호출 26).
     /// 옛 구현은 birthDate 를 받기만 하고 읽지 않아(화면은 '(필수)'로 막았다) 날짜가 달라도 같은 10개였고, 발음 조화가 상한에 몰려
     /// 성이 달라도 같은 10개가 99~100점으로 나왔다(2026-11-26 버그 목록 rare-surname-birthdate-unused·rare-surname-score-saturated).
     /// </summary>
@@ -136,13 +139,18 @@ public class RareSurnameEngine : IRareSurnameEngine
             assigned[candidate] = score.AssignedHanja;
         }
 
-        // 같은 다양성 규칙(첫 음절 라운드-로빈·둘째 음절 캡)을 종합 점수 순서로 다시 — 동점은 발음 조화, 그다음 ① 의 순서(안정 정렬)
-        var byTotal = shortlist
-            .OrderByDescending(c => c.FinalScore)
+        // ③ 순서 — 종합 점수에 성씨 맞닿음 점수(SurnameFitScore)를 조금 섞은 열쇠(RankKey)로, 같은 다양성 규칙(첫 음절 라운드-로빈·둘째 음절 캡)을 다시.
+        // 카드의 종합 점수 값은 그대로다(순서만). 동점은 종합 점수, 그다음 발음 조화, 그다음 ① 의 순서(안정 정렬)
+        var surnameFit = shortlist.ToDictionary(c => c, c => SurnameFitScore(lastName, c.Name));
+        double Key(RareSurnameCandidate c) => RankKey(c.FinalScore, surnameFit[c]);
+        var byRank = shortlist
+            .OrderByDescending(Key)
+            .ThenByDescending(c => c.FinalScore)
             .ThenByDescending(c => c.HarmonyScore)
             .ToList();
-        var scoredCandidates = PickDiverse(byTotal, count, c => c.FinalScore)
-            .OrderByDescending(c => c.FinalScore)
+        var scoredCandidates = PickDiverse(byRank, count, Key)
+            .OrderByDescending(Key)
+            .ThenByDescending(c => c.FinalScore)
             .ThenByDescending(c => c.HarmonyScore)
             .ToList();
 
@@ -161,12 +169,72 @@ public class RareSurnameEngine : IRareSurnameEngine
     }
 
     /// <summary>
+    /// 결과 순서에 섞는 성씨 맞닿음 점수(<see cref="SurnameFitScore"/>)의 무게 — 순서 열쇠 <see cref="RankKey"/> = 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1
+    /// (2026-12-02 사용자 결정 1 '추천대로' — 재정렬에 성씨 발음 조화를 섞는다).
+    /// 11/27 결정(종합 점수로 다시 정렬)만으로는 순서가 성씨 소리를 거의 보지 않았다 — 종합 점수는 미학 0.7 + 출생 정보 조화 0.3 이라 성씨는 연음·수리 정도로만 들어가,
+    /// 소리 부류가 같은 성(봉·편·빈·반·범·필 / 용·왕·옹 / 김·금·감)의 상위 10 이 8~10개씩 겹쳤다. 섞는 것은 발음 조화 점수 전체가 아니라 성씨 쪽 세 항목뿐이다 —
+    /// 이름 두 글자만의 항목(이름 안 음령오행·리듬·이름다움)은 어느 성에나 같아 섞어도 성씨마다 갈라지지 않았다(발음 조화 30% 섞기: 겹침 8개 이상 99 → 90).
+    /// 0.1 은 측정으로 골랐다 — 12개 성 66쌍 × 성별·톤 9 × 출생일 3(2025-03-02·2020-08-20·2023-11-20)에서 상위 10 이 8개 이상 겹치는 쌍: 종합만 99 →
+    /// 0.1 71 · 0.15 67 · 0.2 75, 발음 조화 전체 30% 90(0.35 는 2025-03-02 하루만 — 종합만 34 → 31). 무게를 올릴수록 성씨 쪽 항목 가운데 같은 부류 성에 공통인 것(연결·음령오행)이 같은 이름을 함께 올려
+    /// 겹침이 다시 늘고, 평균 종합 점수가 내려간다(29성 × 성별 3 × 시각 2 의 상위 10 평균 86.38 → 0.1 86.17 · 0.15 85.94 · 0.2 85.65, 실명 비율은 94% 그대로).
+    /// 다른 출생일 3개(2019-05-15·2022-01-07·2024-12-31)에서도 97 → 0.1 73. 같은 소리 세 쌍(편-범·빈-필·용-옹)은 이 세 항목까지 같아 섞어도 가르지 못한다 —
+    /// 6일 54조합에서 같은 10개가 종합만 8 · 0.1 9(거의 용-옹).
+    /// 종합 점수 차이로 옮기면 이름 첫소리가 바뀌는 연결(탁수 [탁쑤] — 연결 20점 중 10점)은 약 3점, 성씨와 모음 소리가 같은 이름은 약 1점, 음령오행 상극(↔ 상생)은 약 2점 뒤로 간다 —
+    /// 종합 점수가 그보다 크게 앞서면 그 이름이 그대로 위에 온다
+    /// </summary>
+    public const double SurnameFitRankWeight = 0.1;
+
+    /// <summary>결과 순서의 열쇠 — 종합 점수(0~100) × (1 − <see cref="SurnameFitRankWeight"/>) + 성씨 맞닿음 점수(0~100) × <see cref="SurnameFitRankWeight"/>. 응답에는 싣지 않는다(카드 점수는 종합 그대로)</summary>
+    public static double RankKey(int finalScore, double surnameFit)
+        => finalScore * (1 - SurnameFitRankWeight) + surnameFit * SurnameFitRankWeight;
+
+    // 발음 조화(ScoreCandidateCore)의 성씨 쪽 세 항목 배점 — 1 연결 · 2-2 성씨 → 이름 첫 글자 음령오행 · 2-3 모음 소리
+    private const double JointPoints = 20;
+    private const double SurnameOhaengPoints = 8;
+    private const double VowelPoints = 6;
+
+    /// <summary>
+    /// 성씨 맞닿음 점수 0~100 — 발음 조화(<see cref="ScoreCandidateCore"/>)의 성씨 끝 글자 ↔ 이름 첫 글자 세 항목(연결 0~20 · 음령오행 0~8 · 모음 소리 0~6, 34점)을
+    /// 같은 표(<see cref="BoundaryTerms"/> — <see cref="JointRule"/>·EvalOhaengSynergy·<see cref="SameVowelSound"/>)로 매겨 100점 꼴로. 카드 근거의 첫 줄들(첫소리 연결·
+    /// '성씨와 이름 첫 글자 음령오행'·'모음 소리가 같아')이 이 세 항목이다. 한글 음절이 아닌 성·이름은 모음 항목이 없다(발음 조화와 같다 — 입력 검사가 막는다)
+    /// </summary>
+    public static double SurnameFitScore(string lastName, string name)
+    {
+        var b = BoundaryTerms(lastName, name);
+        double points = b.JointRatio * JointPoints
+                        + (b.SurnameOhaeng ?? 0) * SurnameOhaengPoints
+                        + (b.SameVowel is bool same ? (same ? MonotonousVowelRatio : 1.0) * VowelPoints : 0);
+        return points / (JointPoints + SurnameOhaengPoints + VowelPoints) * 100;
+    }
+
+    /// <summary>성씨 끝 글자 ↔ 이름 첫 글자 세 항목의 값 — 발음 조화(<see cref="ScoreCandidateCore"/>)와 순서 열쇠(<see cref="SurnameFitScore"/>)가 같은 값을 쓴다</summary>
+    private readonly record struct SurnameBoundary(double JointRatio, string? JointNote, double? SurnameOhaeng, bool? SameVowel);
+
+    private static SurnameBoundary BoundaryTerms(string lastName, string name)
+    {
+        // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~1, 소리가 바뀌면 그 까닭 문장)
+        var (flowRatio, jointNote) = EvalSurnameJoint(lastName, name);
+        double? surnameOhaeng = null;
+        bool? sameVowel = null;
+        if (name.Length >= 1)
+        {
+            var first = name[0].ToString();
+            // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 — 같은 산식(EvalOhaengSynergy)을 성과 이름 경계에
+            surnameOhaeng = NamingPrinciples.EvalOhaengSynergy(lastName[^1].ToString(), first);
+            // 2-3. 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 — <see cref="SameVowelSound"/>
+            if (IsHangulSyllable(lastName[^1]) && IsHangulSyllable(first[0]))
+                sameVowel = SameVowelSound(lastName[^1], first[0]);
+        }
+        return new SurnameBoundary(flowRatio, jointNote, surnameOhaeng, sameVowel);
+    }
+
+    /// <summary>
     /// 다양성 보정 추출 — 같은 첫 글자가 결과를 도배하지 않도록 라운드-로빈.
     /// 첫 글자별 그룹(그룹 안 순서 = <paramref name="ordered"/> 순서) → 그룹 1위의 <paramref name="key"/> 순 → 한 바퀴에 그룹마다 하나씩.
     /// 둘째 글자는 <see cref="MaxPerSecondSyllable"/> 캡 — 캡에 걸린 후보는 버리고 그 그룹의 다음 후보로 넘어가므로 첫음절 다양성(그룹당 1개씩)은 그대로다.
     /// </summary>
     private static List<RareSurnameCandidate> PickDiverse(
-        List<RareSurnameCandidate> ordered, int take, Func<RareSurnameCandidate, int> key)
+        List<RareSurnameCandidate> ordered, int take, Func<RareSurnameCandidate, double> key)
     {
         var groups = ordered
             .GroupBy(c => c.Name.Length > 0 ? c.Name[0] : default(char))
@@ -662,10 +730,12 @@ public class RareSurnameEngine : IRareSurnameEngine
         var fullName = lastName + name;
         double score = 26; // 기준점
         var reasons = new List<string>();
+        // 성씨 쪽 세 항목(1·2-2·2-3)은 순서 열쇠(SurnameFitScore)와 같은 값 — 더하는 차례는 옛 산식 그대로(1 → 2 → 2-2 → 2-3)
+        var boundary = BoundaryTerms(lastName, name);
 
         // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~20) — 받침이 있으면 받침 종류(7종성)마다 실제 소리 변화(비음화·유음화·경음화·격음화)를 본다
-        var (flowRatio, jointNote) = EvalSurnameJoint(lastName, name);
-        score += flowRatio * 20;
+        var (flowRatio, jointNote) = (boundary.JointRatio, boundary.JointNote);
+        score += flowRatio * JointPoints;
         if (jointNote != null) reasons.Add(jointNote);
         else if (flowRatio >= 0.85) reasons.Add("성씨와 이름 첫소리 연결이 매우 자연스러움");
         else if (flowRatio >= 0.65) reasons.Add("성씨와 이름 첫소리 연결 무난");
@@ -685,19 +755,17 @@ public class RareSurnameEngine : IRareSurnameEngine
 
         // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 (0~8) — 같은 산식(EvalOhaengSynergy)을 성과 이름 경계에. 종합 점수의 발음오행(HarmonyEngine —
         // 성+이름 전체 사슬)과 같은 방향이다. 옛 산식은 이름 두 글자만 봐서 성씨의 초성(봉 ㅂ 水·탁 ㅌ 火·김 ㄱ 木)이 순위를 가르지 못했다
-        if (first != null)
+        if (boundary.SurnameOhaeng is double surnameOhaeng)
         {
-            double surnameOhaeng = NamingPrinciples.EvalOhaengSynergy(lastName[^1].ToString(), first);
-            score += surnameOhaeng * 8;
+            score += surnameOhaeng * SurnameOhaengPoints;
             if (surnameOhaeng >= 0.85) reasons.Add("성씨와 이름 첫 글자 음령오행 상생");
             else if (surnameOhaeng <= 0.2) reasons.Add("성씨와 이름 첫 글자 음령오행 상극");
         }
 
         // 2-3. 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 (0~6) — <see cref="SameVowelSound"/>
-        if (first != null && IsHangulSyllable(lastName[^1]) && IsHangulSyllable(first[0]))
+        if (boundary.SameVowel is bool same)
         {
-            bool same = SameVowelSound(lastName[^1], first[0]);
-            score += (same ? MonotonousVowelRatio : 1.0) * 6;
+            score += (same ? MonotonousVowelRatio : 1.0) * VowelPoints;
             if (same)
                 reasons.Add($"성씨와 이름 첫 글자의 모음 소리가 같아 단조롭게 들림({VowelSoundLabel(KoreanUtils.Decompose(lastName[^1]).vowel)} — {lastName[^1]}{first})");
         }
