@@ -1914,9 +1914,9 @@ public static class HanjaData
         // 4라운드: 麝(사향노루 — 짐승 훈; 사라 → 麝羅). 漄(물가 — 涯 의 이체, 같은 훈 — 姊 선례; 애린·미애·애미·은애·애은 4순위 4→10쌍).
         //   다음 칸은 娑(춤출)·彥(선비)·偰(맑을)·姿(모양)·瑪(마노) — 새 글자 0으로 수렴
         "\u9E9D","\u6F04",
-        // \u2500\u2500 2026-12-02 \uC0AC\uC6A9\uC790 \uACB0\uC815('\uCD94\uCC9C\uB300\uB85C' \u2014 12/01 \uACB0\uC815 \uB300\uAE30 3\uBC88): \u904A(\uB180 \uC720 \u2014 \uB180\uC774 \uB3D9\uC791 \uD6C8, \u73A9\u00B7\u7FEB '\uD76C\uB871\uD560' \uC120\uB840; \uBE48\uCD9C\uC774\uC9C0\uB9CC \uAC19\uC740 \uC904 \uBE48\uCD9C \u6709\u00B7\u88D5\u00B7\u67D4\u00B7\u7DAD \uAC00 \uC788\uC5B4
-        //   \uBE48\uCD9C \uAC8C\uC774\uD2B8\uB294 \uADF8\uB300\uB85C). \u7531 \uB97C \uBE80 '\uC720' \uC904 \u571F \uBE48\uCD9C\uC774 \u904A \uD558\uB098\uB77C \uC6A9\uC2E0 \u571F \uBC30\uC815\uC774 \u904A \uB85C \uAC14\uB2E4 \u2014 \uB364\uD504 Top Pick \uC720\uC8FC \u904A\u73E0\u00B7\uD0DC\uC720 \u514C\u904A \u2192 \uAC19\uC740 \uC904 \uBE48\uCD9C \u6709(\uC788\uC744 \uC720).
-        //   /name \uC870\uD569\uC5D0\uB294 \uC5C6\uB358 \uAE00\uC790\uB77C /name\u00B7comboMeans \uB294 \uADF8\uB300\uB85C\uB2E4(\uC7AC\uC0DD\uC131 \u2192 \uAC10\uC0AC \u2192 \uB450\uB354\uC9C0 1\uB77C\uC6B4\uB4DC, \uC0C8\uB85C \uC624\uB978 \uAE00\uC790 0)
+        // ── 2026-12-02 사용자 결정('추천대로' — 12/01 결정 대기 3번): 遊(놀 유 — 놀이 동작 훈, 玩·翫 '희롱할' 선례; 빈출이지만 같은 줄 빈출 有·裕·柔·維 가 있어
+        //   빈출 게이트는 그대로). 由 를 뺀 '유' 줄 土 빈출이 遊 하나라 용신 土 배정이 遊 로 갔다 — 덤프 Top Pick 유주 遊珠·태유 兌遊 → 같은 줄 빈출 有(있을 유).
+        //   /name 조합에는 없던 글자라 /name·comboMeans 는 그대로다(재생성 → 감사 → 두더지 1라운드, 새로 오른 글자 0)
         "\u904A",
     };
 
