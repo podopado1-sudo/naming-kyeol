@@ -112,6 +112,27 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     /// <summary>문장 어미·호칭으로 읽히는 끝 음절 — '…국요'처럼 이름 끝이 '-요'면 말끝처럼 들린다(11/27 런타임 검증).</summary>
     private static readonly HashSet<char> SentenceEndingSyllables = new() { '요' };
 
+    /// <summary>
+    /// 조합 폴백 '성 + 실명' 꼴의 첫 음절 — 성으로 먼저 읽히는 외자 성 82개(2026-12-02 사용자 결정 '추천대로' — 인계 12/01 '정해 주실 것'의 3글자 줄, '폴백만 막기').
+    /// 원태호(원 + 태호 3,313명)·유소혜(유 + 소혜 303명)처럼 첫 음절이 성이고 뒤 두 글자가 실명이면 3음절 이름이 남의 성명으로 읽힌다 — 아이 성을 붙이면 성 두 개 + 이름처럼 들린다(김원태호).
+    /// 목록 = dump-gen 격자의 성 89 가운데 외자(흔한 성 65 + 희귀 성 17 — `Api/Tools/GenerationDump.AllSurnames`, 복성 7 제외)이고, 큐레이션 한자 절 검사
+    /// (`ThreeSyllableNameQualityTests.Curated_HanjaSection_NoDumpGridSurnamePlusRealName`)와 같은 목록이다 — 두 경로가 같은 꼴을 같은 기준으로 본다.
+    /// 엔진은 덤프 도구를 참조하지 않으므로 여기 적고 테스트(`NameQualityTables1202Tests`)가 dump-gen 목록과 같은지 고정한다.
+    /// 성씨 대표 한자 표(`SurnameData.RepresentativeHanja` — 외자 약 150)를 쓰지 않은 까닭: 아(阿)·미(米)·인(印)·호(扈)처럼 이름 첫 음절로 더 흔한 드문 성까지 담아
+    /// 아라 + 혜·미나 + 혜처럼 순우리말 조각이 앞인 이름까지 잡는다(12/01 덤프 폴백 726줄 — 이 목록은 307줄). 큐레이션은 손으로 고른 이름이라 이 검사를 걸지 않는다.
+    /// </summary>
+    private static readonly HashSet<char> SurnameLikeFirstSyllableSet =
+        ("김 이 박 최 정 강 조 윤 장 임 한 오 서 신 권 황 안 송 류 전 홍 고 문 양 손 배 백 허 유 남 " +
+         "심 노 하 곽 성 차 주 우 구 민 나 진 지 엄 채 원 천 방 공 현 함 변 염 여 추 도 소 석 선 설 마 길 연 위 표 " +
+         "탁 봉 피 옥 제 모 국 어 은 편 용 예 경 사 빈 두 감")
+        .Split(' ').Select(s => s[0]).ToHashSet();
+
+    /// <summary>폴백 '성 + 실명' 꼴의 첫 음절 목록(읽기 전용 — 테스트가 dump-gen 격자와 대조한다).</summary>
+    public static IReadOnlySet<char> SurnameLikeFirstSyllables => SurnameLikeFirstSyllableSet;
+
+    /// <summary>폴백 '성 + 실명' 꼴의 실명 문턱 — 뒤 두 글자의 출생 수(2008~2019 남 + 여). 큐레이션 한자 절 검사와 같은 100명</summary>
+    public const int SurnamePlusRealNameMinBirths = 100;
+
     // ── 큐레이션된 3글자 이름 DB ──
     // data/three-syllable-curated.json에서 로드. 하드코딩 제거 (2026-04, B-2 후속 옵션 B Step 1)
     private static IReadOnlyList<CuratedThreeSyllableEntry> _curatedNames
@@ -933,7 +954,8 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
 
     /// <summary>
     /// 조합 폴백 이름만의 거르기(2026-12-01) — 큐레이션에서 지운 꼴(보라빛), 말끝 '-요', 두 음절 창이 낱말(공용 생성 전용 낱말 표·부정 동음·생활어·
-    /// <see cref="FallbackWindowWords"/>). 걸리면 이유 코드, 아니면 null. 큐레이션 이름에는 쓰지 않는다(창 검사는 조각을 이어 만든 이름의 문제다)
+    /// <see cref="FallbackWindowWords"/>), 성 + 실명 꼴(<see cref="ReadsAsSurnamePlusRealName"/> — 2026-12-02). 걸리면 이유 코드, 아니면 null.
+    /// 큐레이션 이름에는 쓰지 않는다(창 검사는 조각을 이어 만든 이름의 문제다 — 큐레이션의 성 + 실명 꼴은 손으로 고른 것이라 그대로 둔다, 사용자 결정 12/02)
     /// </summary>
     public static string? FallbackRejectReason(string name, string? gender = null)
     {
@@ -949,9 +971,20 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                 || ForbiddenWordData.IsCollisionWithCommonWord(window))
                 return "word-window";
         }
+        if (ReadsAsSurnamePlusRealName(name)) return "surname-plus-real-name";
         if (LeansOppositeByBothHalves(name, gender)) return "opposite-gender";
         return null;
     }
+
+    /// <summary>
+    /// 3음절 이름이 '성 + 실명'으로 읽히는가 — 첫 음절이 <see cref="SurnameLikeFirstSyllables"/>(dump-gen 격자 외자 성 82)이고 뒤 두 글자가
+    /// 출생 <see cref="SurnamePlusRealNameMinBirths"/>명 이상 실명(<see cref="NameGenderData.NameCounts"/>). 원태호·안태호(태호)·유소혜·채운호(운호) —
+    /// 12/01 덤프 폴백 307줄(한자 277·혼합 30). 조합 폴백만 쓴다(2026-12-02 사용자 결정)
+    /// </summary>
+    public static bool ReadsAsSurnamePlusRealName(string name)
+        => name.Length == 3
+           && SurnameLikeFirstSyllableSet.Contains(name[0])
+           && NameGenderData.NameCounts(name[1..], SurnamePlusRealNameMinBirths) != null;
 
     /// <summary>3글자 이름의 성별 결로 보는 출생 통계 문턱 — 두 글자 실명이 한쪽으로 이만큼 기울면 그 성별(NamingPrinciples 라벨 문턱과 같은 70%)</summary>
     private const double HalfLeanThreshold = 0.70;

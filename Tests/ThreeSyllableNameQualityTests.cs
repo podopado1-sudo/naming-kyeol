@@ -390,12 +390,15 @@ public class ThreeSyllableNameQualityTests
         Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason("보라빛"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("누리주"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("하늘결"));
-        // 성별: 인태·태하 모두 남(96% 이상) — 여아 요청만 거른다, 갈리는 이름(도하윤)은 어느 쪽도 거르지 않는다
+        // 성별: 인태·태하 모두 남(96% 이상) — 여아 요청만 거른다, 갈리는 이름(태하윤 — 태하 남 96% · 하윤 여 87%)은 어느 쪽도 거르지 않는다.
+        // 옛 예 도하윤은 2026-12-02 부터 성 + 실명 꼴(도 + 하윤)로 먼저 걸린다 — 성별로 걸리지 않는 것만 본다
         Assert.Equal("opposite-gender", ThreeSyllableEngine.FallbackRejectReason("인태하", "female"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("인태하", "male"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("인태하", "none"));
-        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("도하윤", "female"));
-        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("도하윤", "male"));
+        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("태하윤", "female"));
+        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("태하윤", "male"));
+        Assert.Equal("surname-plus-real-name", ThreeSyllableEngine.FallbackRejectReason("도하윤", "female"));
+        Assert.Equal("surname-plus-real-name", ThreeSyllableEngine.FallbackRejectReason("도하윤", "male"));
     }
 
     [Fact]
