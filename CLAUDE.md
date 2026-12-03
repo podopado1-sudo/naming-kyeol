@@ -63,6 +63,10 @@
   - **입력 검사는 `lib/name-input.ts`** — `cleanNameInput`(NFC + 앞뒤 공백)·`nameInputProblem`(빈 칸·낱자모·가운데 공백·한글 아님·길이)·`nameInputMessage`(조사 맞춤)·
     `SURNAME_MAX_LENGTH`(2, 복성). 성·이름 칸을 새로 만들면 이것으로 다듬고 막는다(실제 성씨 사전은 보지 않는다 — 희귀 성씨 도구가 있다). 서버도 같은 규칙·같은 문장(`Application/Engines/Utils/NameInput.cs` — 서버 묶음 BE-3).
     주소로 들어오는 /evaluate 자동 평가(`app/evaluate/evaluate-params.ts` canAutoEvaluate)도 같은 검사(못 지나가면 값을 채운 입력 폼 — 2026-11-27)
+    단 **한자로 넣은 이름(2026-12-03 K1)** 은 /evaluate 입력 폼·/evaluate 주소 도착·홈 Hero 평가 탭만 받는다 — 한자를 자리 표시('각')로 바꾼 값으로
+    같은 검사(`lib/hanja-name-script.ts` hanjaNameProblem — 공백·낱자모·한글 아님·길이가 한글로 친 이름과 같은 까닭)를 하고, 한글 소리로 바꾼 값
+    (`lib/hanja-name.ts` convertNameEntry)이 이 검사를 다시 지나야 평가한다. `canAutoEvaluate` 는 그대로다(한자 이름 주소는 EvaluateClient.handleUrl 의
+    변환 가지가 받는다). 한글·한자 밖 글자의 문장은 이 두 화면만 '성씨는/이름은 한글이나 한자로만 입력해주세요.'(NAME_SCRIPT_ONLY) — 다른 9개 도구는 공용 '한글로만' 그대로
   - **인쇄**: 숨길 조작 요소는 `data-hide-print`(globals.css 인쇄 규칙). 전역 규칙은 **사이트 머리말·꼬리말만** 숨긴다 — 결과 화면 안의 `<header>`·`<footer>`(미니 머리·
     /company 카드 머리·도구 제목)는 인쇄되니 그 안 단추·링크에 data-hide-print 를 단다. `print-color-adjust: exact` 가 전역이라(막대·타일이 '배경 그래픽' 꺼짐에서도 찍힌다)
     인쇄에 필요 없는 짙은 단추·링크도 data-hide-print. 큰 section 은 쪽 경계에서 나뉘게 두고 점수 행·타일·짧은 카드만 break-inside: avoid(옛 section 전체 avoid 가 K5 의 5쪽 원인).
@@ -125,7 +129,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-02 이름 품질 결정 뒤 881개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-03 한자 이름 입력 뒤 940개, 2026-12-02 이름 품질 결정 뒤 881개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -174,7 +178,7 @@ D:\MyDev\NameForm\
 │   │   ├── app/                        ← App Router 라우트 (12개 화면)
 │   │   ├── components/                 ← layout / results / ui (shadcn)
 │   │   └── lib/                        ← api.ts (API 클라이언트), types.ts, utils.ts
-│   └── public/                         ← 정적 자산. data/hanja-pick/v1 = /evaluate 한자 고르기의 음절별 후보 파일(dump-hanja-pick 산출 — 손으로 고치지 않는다)
+│   └── public/                         ← 정적 자산. data/hanja-pick/v1 = /evaluate 한자 고르기의 음절별 후보 파일(dump-hanja-pick 산출 — 손으로 고치지 않는다) · data/hanja-reading/v1 = 한자로 넣은 이름의 독음 역색인(build-hanja-reading.mjs 산출 — 손으로 고치지 않는다)
 └── Unihan_*.txt                        ← Unicode 한자 원본 데이터 (3파일, ~13MB)
 ```
 
@@ -587,13 +591,24 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점. 노트가 
   `rel="nofollow"`, 순우리말 pk 의 참고 조합에는 없다 — 관계 칩은 공용 `OhaengRelationChip`), `/hanja` 글자 상세 배너의 첫째 버튼 '‘瑞’ 글자로 이름 맞춰 보기 →'(`/evaluate#pick=…&as=독음 전부`,
   피하는 글자는 배너 없음, BMP 밖 글자는 이 버튼만), 독음 쪽(배너와 같은 조건)·인덱스의 한 줄 `HanjaEvaluateLine`(쿼리·해시 없는 `/evaluate`, nofollow 없음) — 2026-11-23 세 커밋(설계 §26).
   `/hanja`·`/name` 의 title·description·h1 과 기존 본문은 건드리지 않고 링크 줄만 더한다(검색 유입 보호 — 사용자 결정. `tests/evaluate-hanja-pages.test.mjs` 가 그 틀을 원문으로 고정한다)
+- **한자로 넣은 이름**(2026-12-03 K1 — 설계 §28): 이름 칸에 한자(金瑞潤)를 넣으면 화면이 한글 소리(김서윤)로 읽어 `nameHanja`(·표 밖 성씨는 `lastNameHanja`)로
+  함께 보낸다 — 서버는 바꾸지 않았다(한글 아닌 이름은 BE-3 이 400). 규칙은 순수 함수 `convertNameEntry` 하나(주소 도착·폼·결과의 소리 바꾸기가 함께):
+  두 칸에 한자가 없으면 늘 plain(지금 경로), 성씨는 대표 한자 표를 뒤집은 것으로(金 → 김·표의 한자는 lastHanja 에 싣지 않는다), 표 밖 성씨는 두음 꼴,
+  이름 첫 글자 두음 꼴·둘째부터 본음(본음이 련렬례률륜륭이면 두음 — `LATER_DUEUM_DEFAULT`), KS X 1001 호환 코드(U+F900~FA0B)는 친 소리, 서로 다른 독음 244자는
+  정하지 않고 고르게 한다(choice), 사전에 없는 글자는 막는다. **NFC 는 한자를 뺀 글 조각에만** — 호환 한자 힌트가 사라지지 않게 폼은 칸 state·Hero 는
+  splitFullName 원문·주소는 inputFromParams 의 trim 값을 넘긴다. 자료는 고정 주소 정적 파일 `public/data/hanja-reading/v1/readings.json`
+  (`npm run data:hanja-reading` — 음절 파일 489개·index.json surnames·Unihan kHangul, 요청에 이름이 없어 방침 변경 없음 · `lib/hanja-reading-store.ts` 가 한 곳에서 받는다).
+  홈 Hero 는 받지도 변환하지도 않는다(검사·한 줄 안내만 — `lib/hanja-name-script.ts` 만 import, 홈 청크에 표·규칙 없음). 폼은 한자로 친 칸만 칸 줄을 숨기고
+  안내 묶음 `HanjaNameNotice`(알림 영역은 자료 상태만, 읽은 결과·소리 단추는 칸의 aria-describedby), 결과 화면은 h1 아래 '넣은 ‘金瑞潤’ 이름을 한글 ‘김서윤’
+  소리로 읽어 살펴봤어요.'(인쇄) + 소리 단추(data-hide-print — 제자리 재계산 길). 문장은 `lib/hanja-name-text.ts`. 화면에 대리 지표 숫자·길흉·검수 주장을 쓰지 않는다.
+  주소 도착 뒤 자료를 받는 동안 폼의 어느 칸이든 고치면(`onEdit` — 이름·생년월일·시각·성별·톤·한자 칸) 도착 처리가 폼을 다시 띄우지 않고, 화면을 떠나면(`mountedRef`) 평가를 시작하지 않는다(반박 검토 0f804f5)
 - **문구 규칙**(tests/evaluate-hanja-pages.test.mjs 가 새 파일에 건다): 사전에 없는 글자를 '출생신고에 쓸 수 없는 글자'·'대법원 목록에 없는 글자'라고 쓰지 않는다 — 이 사전(9,105자)은
   대법원 인명용 한자 9,389자(2024-06-11 추가분까지 — 설계 §20-4)를 다 싣지 못한다. '인명용 한자 전부'라고 쓰지 않는다. 대법원 인명용 한자 조회는 이름만 적고 링크하지 않는다
   (그 사이트의 링크 유의사항 — 조회는 한글 음 한 글자로만 된다). 한글·한자를 섞은 이름은 현행 가족관계등록예규 제638호 5.가 '수리할 수 있다'고 정한다 — 화면 문구(`MIXED_SCRIPT_NOTICE`·설명 글)에
   예규 번호가 들어 있으니 **개정되면 함께 고칠 것**(확인 시점 2026년 11월, 원문 인용 `docs/plan-hanja-input-facts-2026-11.json`). '이름에 많이 쓰는 순'·'자주 쓰는 글자' 같은 빈도 주장을 쓰지 않는다
   (빈출 322자는 손으로 모은 가점 목록이지 통계가 아니다 — 화면 이름은 '먼저 보여 드리는 글자'). 약자(wk) 표시는 화면에 내지 않는다. 길흉 단정·사람 검수 문장 금지는 사이트 공통.
   자원오행 관계 칩은 /evaluate 에서 이름만 적는다('金剋木 · 상극' — /name 의 '상극(기운이 부딪침)'은 그대로)
-- **이번 범위 밖**: `/analysis` 한자 입력, 원획 병기, 두 조합 전용 비교 화면, 일본·중국 꼴 → 한국 정자 대응표 전체(지금은 손 목록 3자만 `suggestion`), 다른 화면의 /evaluate 링크에 한자 싣기
+- **이번 범위 밖**: `/analysis` 한자 입력, 원획 병기, 두 조합 전용 비교 화면, 일본·중국 꼴 → 한국 정자 대응표 전체(지금은 손 목록 3자만 `suggestion`), 다른 화면의 /evaluate 링크에 한자 싣기, 다른 도구(/analysis·쌍둥이·이중 이름·부모·희귀 성씨·필수 글자·순우리말·창의·3글자)의 한자 이름 변환, 괄호 독음(金瑞潤(김서윤)) 읽기
 
 ## 한자 데이터 구조
 
@@ -929,6 +944,8 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점. 노트가 
 ⚠️ **한자 데이터(불용·약자 세트·자원오행·획수·성씨 대표 한자 표·뜻·빈출 목록)를 바꾸면 다시 덤프한다** — 안 하면 `dotnet test` 의 `HanjaPickStaticFilesTests` 가 실패하고,
 /hanja 체인만 돌리고 이 덤프를 빠뜨리면 프런트 `tests/hanja-pick.test.mjs`(음절 파일 ↔ hanja-seo.json 뜻 유무·불용 표시·획수·자원오행 전수 대조)가 실패한다.
 두 번 돌려 `git diff --stat -- frontend/public/data/hanja-pick` 차이 0 을 확인할 것. /evaluate 설명 글의 숫자는 `index.json` 을 따라간다(손으로 고칠 곳 없음).
+그 뒤 `cd frontend && npm run data:hanja-reading -- --check`(한자 이름 입력의 독음 역색인 — 음절 파일의 (글자, 음절) **쌍 집합이 바뀐 때만** 파일이 바뀐다.
+weak·대표 훈처럼 순서만 바뀌면 그대로). 다르면 `npm run data:hanja-reading` 로 다시 만든다 — 안 하면 `tests/hanja-reading-data.test.mjs` 가 실패한다.
 감사: `audit_combo_regressions.py`(A~F) + `audit_mean_combo_mismatch.py --fail` +
 `audit_insights_tables.py`(데이터 리포트 표의 대표 한자·뜻 칸 대조 — 뜻 칸은 json 을 자동으로 따라가지 않는다.
 불일치면 `--fix`로 뜻 칸만 교체, 대표 한자가 바뀌면 본문 서술을 손으로 다시 읽을 것. `--fix`도 고치지 않은 불일치가 남으면 exit 1).
