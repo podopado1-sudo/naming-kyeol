@@ -45,9 +45,13 @@ export function nameNotInDictionary(target: NameTarget, character: string): stri
     : `${head} ${NOT_IN_DICTIONARY_IS_NOT_VERDICT} 이름을 한글로 넣어 주세요.`;
 }
 
-/** 폼 — 읽은 결과 */
-export function nameConvertedForm(full: string): string {
-  return `넣은 한자는 한글 ‘${full}’ 소리로 읽었어요. 이 이름으로 살펴보고, 넣은 한자는 고른 한자로 함께 계산해요.`;
+/**
+ * 폼 — 읽은 결과. complete = 성·이름이 모두 있다 — 한쪽이 비었으면(성만 金) 아직 살펴볼 이름이 없으니 읽은 소리만 말한다
+ * (같은 때 제출 단추는 '이름을 입력해주세요' — 검토 지적 12/03)
+ */
+export function nameConvertedForm(full: string, complete = true): string {
+  const head = `넣은 한자는 한글 ‘${full}’ 소리로 읽었어요.`;
+  return complete ? `${head} 이 이름으로 살펴보고, 넣은 한자는 고른 한자로 함께 계산해요.` : head;
 }
 
 /** 폼 — 소리를 바꿀 수 있는 글자가 있을 때 */
@@ -72,9 +76,19 @@ export function nameRereadFailed(message: string): string {
   return `고른 소리로 다시 살펴보지 못했어요. ${message}`;
 }
 
-/** 소리 단추 묶음의 이름(화면에 보이는 글) — 같은 칸에 같은 글자가 둘 이상이면 자리를 붙인다 */
+/**
+ * 결과 — 소리를 바꿔 다시 살펴보는 동안의 하단 띠·대기 배지. 한자는 그대로이고 소리만 바꿨다 — 제자리 재계산의 '고른 한자로 …'·'이전 한자 기준 …'
+ * (lib/hanja-summary-text RECALC_PROGRESS·WAITING_BADGE)과 나눈다(검토 지적 12/03)
+ */
+export const NAME_REREAD_PROGRESS = "고른 소리로 다시 살펴보는 중이에요…";
+export const NAME_REREAD_WAITING_BADGE = "이전 소리 기준 · 다시 살펴보는 중";
+
+/** 묶음 이름의 자리 — 이름은 10자까지(성씨 2자) */
+const ORDINALS = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열"] as const;
+
+/** 소리 단추 묶음의 이름(화면에 보이는 글) — 같은 칸에 같은 글자가 둘 이상이면 자리를 붙인다('첫 번째 ‘林’ 글자의 소리') */
 export function readingGroupLabel(target: NameTarget, character: string, position?: number): string {
-  const at = position === undefined ? "" : `${position + 1}번째 `;
+  const at = position === undefined ? "" : `${ORDINALS[position] ?? String(position + 1)} 번째 `;
   return target === "surname" ? `성씨 ${at}‘${character}’ 글자의 소리` : `${at}‘${character}’ 글자의 소리`;
 }
 
@@ -206,7 +220,7 @@ export function nameNoticeView(
       const groups = noticeGroups(entry.chars);
       return {
         ...base,
-        text: nameConvertedForm(entry.lastName + entry.name),
+        text: nameConvertedForm(entry.lastName + entry.name, entry.lastName !== "" && entry.name !== ""),
         hint: groups.length > 0 ? NAME_SWITCH_HINT : null,
         groups,
       };

@@ -154,7 +154,7 @@ test("한글을 치는 동안(칸 줄을 맞추기 전)의 첫 자음은 알리�
   assert.equal(typing.firstWarning, null);
   assert.equal(typing.label, READY, "음절마다 단추가 깜빡이지 않게");
   // 낱자모가 아닌 문제는 바로 알린다
-  assert.equal(form("Kim", "서ㅇ", { settledJamo: false }).label, "성씨를 한글로 입력해주세요");
+  assert.equal(form("Kim", "서ㅇ", { settledJamo: false }).label, "성씨를 한글이나 한자로 입력해주세요");
   // 한자 키로 바꾸는 도중(瑞ㅇ)도 같다 — 알리지 않고 막는다
   const hanjaTyping = form("김", "瑞ㅇ", { settledJamo: false });
   assert.equal(hanjaTyping.canSubmit, false);
@@ -167,7 +167,7 @@ test("한글을 치는 동안(칸 줄을 맞추기 전)의 첫 자음은 알리�
 test("성 칸의 문제도 까닭과 함께 막는다 — 'Kim'·띄어쓰기·세 글자(성 칸 경고가 없던 것). 한자 성씨(金)는 이제 막지 않는다(K1)", () => {
   const kim = form("Kim", "서윤");
   assert.equal(kim.canSubmit, false);
-  assert.equal(kim.label, "성씨를 한글로 입력해주세요", "옛 단추는 이름이 있어도 '이름을 입력해주세요'였다");
+  assert.equal(kim.label, "성씨를 한글이나 한자로 입력해주세요", "옛 단추는 이름이 있어도 '이름을 입력해주세요'였다");
   assert.equal(kim.lastWarning, SCRIPT_LAST);
   assert.equal(kim.firstWarning, null);
 
@@ -181,7 +181,7 @@ test("성 칸의 문제도 까닭과 함께 막는다 — 'Kim'·띄어쓰기·�
   // 한자 성씨 + 영문 이름 — 이름 칸이 까닭
   const hanKim = form("金", "Seoyun");
   assert.equal(hanKim.canSubmit, false);
-  assert.equal(hanKim.label, "이름을 한글로 입력해주세요");
+  assert.equal(hanKim.label, "이름을 한글이나 한자로 입력해주세요");
   assert.equal(hanKim.firstWarning, SCRIPT_FIRST);
   // 한자 세 글자 성씨 — 성씨 칸의 길이(복성 2)
   const longHan = form("南宮金", "瑞潤");
@@ -209,9 +209,14 @@ test("이름 칸 — 한자는 소리로 읽어 낸다(K1), 영문·숫자·기�
   for (const first of ["Seoyun", "서윤2", "서윤!"]) {
     const f = form("김", first);
     assert.equal(f.canSubmit, false, first);
-    assert.equal(f.label, "이름을 한글로 입력해주세요", first);
+    assert.equal(f.label, "이름을 한글이나 한자로 입력해주세요", first);
     assert.equal(f.firstWarning, SCRIPT_FIRST, first);
   }
+  // 단추 글도 칸 경고와 같은 뜻 — 옛 '성씨를/이름을 한글로 입력해주세요'는 한자를 받는 이 폼에서 한자를 지우라는 말로 읽혔다(검토 지적 12/03).
+  // 한자 칸 + 영문(金 / 瑞潤a)도 같은 단추 글
+  assert.equal(form("金", "瑞潤a").label, "이름을 한글이나 한자로 입력해주세요");
+  assert.equal(form("Kim", "瑞潤").label, "성씨를 한글이나 한자로 입력해주세요");
+  assert.doesNotMatch(inputCode, /"(성씨를|이름을) 한글로 입력해주세요"/);
   // 섞인 한자 — 한글 자리는 자동
   const mixed = form("김", "서潤");
   assert.equal(mixed.firstWarning, null);
@@ -254,7 +259,7 @@ test("한자 이름 — 소리를 정하지 못한 글자·사전에 없는 글�
 
   // 칸 문제가 먼저다(빈 칸 포함) — 한자 쪽 까닭은 칸이 모두 괜찮을 때만
   assert.equal(form("", "樂潤").label, "성씨를 입력해주세요");
-  assert.equal(form("Kim", "樂潤").label, "성씨를 한글로 입력해주세요");
+  assert.equal(form("Kim", "樂潤").label, "성씨를 한글이나 한자로 입력해주세요");
   // 한자 이름 + 빈 성씨 — 낼 수 없다(바꾼 이름은 성씨 빈 값)
   const noSurname = form("", "瑞潤");
   assert.equal(noSurname.canSubmit, false);
@@ -293,7 +298,7 @@ test("빈 칸 — 단추가 알리고(옛 문구 그대로) 칸 아래 경고는
     assert.equal(f.firstWarning, null);
   }
   // 성 칸이 먼저 — 둘 다 문제면 성씨 까닭
-  assert.equal(form("Kim", "ㅋㅋ").label, "성씨를 한글로 입력해주세요");
+  assert.equal(form("Kim", "ㅋㅋ").label, "성씨를 한글이나 한자로 입력해주세요");
   assert.equal(form("", "Seoyun").label, "성씨를 입력해주세요");
   assert.equal(form("", "Seoyun").firstWarning, SCRIPT_FIRST);
 });

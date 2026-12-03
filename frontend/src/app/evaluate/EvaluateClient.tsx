@@ -71,7 +71,7 @@ import {
 } from "@/lib/hanja-recalc";
 import { RECALC_PROGRESS, recalcDoneNotice, seenShownNotice } from "@/lib/hanja-summary-text";
 import { convertNameEntry, type NameEntryResult, type ReadingOverrides } from "@/lib/hanja-name";
-import { NAME_READING_LOADING, nameNoticeView, noticeGroups } from "@/lib/hanja-name-text";
+import { NAME_REREAD_PROGRESS, nameNoticeView, noticeGroups } from "@/lib/hanja-name-text";
 import { getReadingSnapshot, requestReadingTable, useReadingStore } from "@/lib/hanja-reading-store";
 import type { HanjaFact, NameEvaluationResponse } from "@/lib/types";
 
@@ -165,13 +165,20 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
   // 하단 띠의 한 줄 알림('다시 계산했어요 — …')
   const [notice, setNotice] = useState<string | null>(null);
 
-  // 한자로 넣은 이름(2026-12-03) — 바꿔 평가한 원문 · 주소로 온 한자 이름의 소리 자료를 기다리는 중 · 결과에서 소리를 바꾸지 못한 까닭
+  // 한자로 넣은 이름(2026-12-03) — 바꿔 평가한 원문 · 결과에서 소리를 바꾸지 못한 까닭.
+  // 주소로 온 한자 이름의 소리 자료를 기다리는 동안은 폼이 스스로 알리고(안내 묶음의 알림 영역) 제출을 막는다(단추 '한자 소리를 확인하고 있어요') —
+  // 여기서 하단 띠·loading 으로 한 번 더 알리지 않는다(같은 문장이 알림 영역 두 곳에 실리고 단추가 '살펴보는 중'·aria-busy 가 됐다, 검토 지적 12/03)
   const [nameSession, setNameSession] = useState<NameSession | null>(null);
-  const [readingWait, setReadingWait] = useState(false);
   const [rereadError, setRereadError] = useState<string | null>(null);
-  // 주소로 온 한자 이름의 자료를 기다리는 사이 폼의 성·이름을 고쳤다 — 그러면 바꾼 시드로 폼을 다시 띄우지 않는다(고친 값을 지우지 않게)
-  const nameEditedRef = useRef(false);
+  // 주소로 온 한자 이름의 자료를 기다리는 사이 폼의 값(성·이름·생년월일·시각·성별·톤·한자 칸·소리)을 고쳤다 —
+  // 그러면 바꾼 시드로 폼을 다시 띄우지 않고 자동 평가도 하지 않는다(고친 값을 지우지 않게). 그 뒤는 폼의 변환·제출 단추가 맡는다
+  const formEditedRef = useRef(false);
   const reading = useReadingStore();
+
+  // 이 화면이 떠 있는가 — 떠난 뒤에 도착한 소리 자료·응답이 평가를 새로 시작하거나 다른 화면의 주소·스크롤을 바꾸지 않게(검토 지적 12/03).
+  // 요청 번호(reqIdRef)를 정리에서 올리지 않는 까닭: 개발 모드 StrictMode 의 '정리 → 다시 실행'에서 주소 감시가 같은 주소를
+  // 처리한 것으로 보고(urlSigRef) 다시 묻지 않아, 첫 요청의 응답이 버려진 채 '평가 중'에 멈춘다
+  const mountedRef = useRef(false);
 
   // 마지막 요청 번호 — 늦게 도착한 이전 응답이 새 결과를 덮지 않게 한다
   const reqIdRef = useRef(0);
@@ -190,15 +197,16 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (debounceRef.current !== null) clearTimeout(debounceRef.current);
       if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current);
       debounceRef.current = null;
       noticeTimerRef.current = null;
-    },
-    []
-  );
+    };
+  }, []);
 
   // 들고 온 글자는 링크에 적힌 독음의 음절 파일에 실제로 있을 때만 폼에 넘긴다 — 띠에는 확인된 독음만 적는다.
   // 파일을 받지 못한 독음은 확인할 수 없으므로 없는 것으로 본다(손으로 고친 주소·사전에 없는 글자와 같이 버린다)
@@ -275,7 +283,6 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       setError(null);
       setFieldError(null);
       setSlow(false);
-      setReadingWait(false);
       setRereadError(null);
       setLoading(true);
       try {
@@ -289,7 +296,8 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
           // 고른 한자 — 주소 꼴을 이름·성씨 길이로 풀어 전체 길이로(瑞 → 瑞*). 지정이 없거나 한글 음절만이 아니면 싣지 않는다
           ...apiHanjaFields(input),
         });
-        if (id !== reqIdRef.current) return;
+        // 떠난 화면의 응답이면 버린다 — show() 가 지금 다른 화면의 주소를 바꾸고 맨 위로 올렸다
+        if (!mountedRef.current || id !== reqIdRef.current) return;
         // 주소·저장·서명에 쓰는 한자는 서버가 받아들인 정규 꼴로 다시 쓴다(호환 한자·기본 한자와 같은 성씨 지정이 한 가지 꼴로 정리된다).
         // hanjaSummary 가 없는 응답(옛 백엔드·한글 음절이 아닌 이름)이면 보낸 입력 그대로다
         const canonical = hanjaFromSummary(data.hanjaSummary);
@@ -302,7 +310,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
         if (attempt?.reread) setNameSession(attempt.reread);
         show(entry, attempt ? "recalc" : "first");
       } catch (err) {
-        if (id !== reqIdRef.current) return;
+        if (!mountedRef.current || id !== reqIdRef.current) return;
         const message = err instanceof Error ? err.message : "평가 중 오류가 발생했어요.";
         if (attempt) {
           if (attempt.reread) {
@@ -370,8 +378,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       if (sig === urlSigRef.current) return; // 우리가 replace로 쓴 URL이거나 이미 처리한 URL
       urlSigRef.current = sig;
       setNameSession(null);
-      setReadingWait(false);
-      nameEditedRef.current = false;
+      formEditedRef.current = false;
       setSeed(seedFromParams(params));
       setFormKey((k) => k + 1);
       if (canAutoEvaluate(input)) {
@@ -389,7 +396,8 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       setFieldError(null);
 
       // 한자로 넣은 이름(金瑞潤 — 홈 Hero·옛 찜·공유 링크·손으로 쓴 주소, 2026-12-03) — 한글 소리로 바꿔 그 값으로 평가한다.
-      // 원문 시드의 폼을 먼저 띄우고(소리 자료를 받는 동안 하단 띠가 알리고 제출을 잠근다), 바꾸면 바꾼 시드로 폼을 다시 띄운 뒤 평가 한 번.
+      // 원문 시드의 폼을 먼저 띄우고(소리 자료를 받는 동안 폼의 안내 묶음이 알리고 제출 단추가 막는다 — 폼도 칸의 한자로 같은 자료를 기다린다),
+      // 바꾸면 바꾼 시드로 폼을 다시 띄운 뒤 평가 한 번.
       // 주소는 미리 고치지 않는다 — 평가 뒤 show() 가 응답의 정규 꼴로 고쳐 쓴다(urlSigRef 로 다시 평가하지 않는다).
       // 못 바꾸면(소리 고르기·사전에 없음·칸 검사·자료를 받지 못함) 원문 폼에 맡긴다 — 폼이 같은 변환으로 까닭을 알린다
       const raw = { lastName: input.lastName, name: input.name };
@@ -397,9 +405,9 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       if (first.kind === "plain") return;
       const id = reqIdRef.current;
       const settle = (entry: NameEntryResult) => {
-        setReadingWait(false);
-        // 그 사이 폼의 성·이름을 고쳤으면 바꾼 시드로 다시 띄우지 않는다(고친 값이 사라진다)
-        if (entry.kind !== "converted" || nameEditedRef.current) return;
+        // 그 사이 폼의 값을 고쳤으면(성·이름만이 아니라 생년월일·성별·톤·한자 칸·소리까지) 바꾼 시드로 다시 띄우지 않고 평가하지도 않는다 —
+        // 고친 값이 사라지고 주소의 원래 조건으로 평가됐다(검토 지적 12/03). 폼이 칸의 한자로 같은 변환을 하므로 제출하면 바꾼 값이 나간다
+        if (entry.kind !== "converted" || formEditedRef.current) return;
         const nextParams = applyNameConversion(params, entry);
         const next = inputFromParams(nextParams);
         setSeed(seedFromParams(nextParams));
@@ -413,13 +421,10 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
         settle(first);
         return;
       }
-      setReadingWait(true);
       void requestReadingTable().then((table) => {
-        if (id !== reqIdRef.current) return; // 그 사이 다른 주소·제출·'다른 이름 평가하기'가 왔다
-        if (!table) {
-          setReadingWait(false);
-          return;
-        }
+        // 그 사이 화면을 떠났거나(떠난 뒤에 평가를 새로 시작하지 않는다) 다른 주소·제출·'다른 이름 평가하기'가 왔다
+        if (!mountedRef.current || id !== reqIdRef.current) return;
+        if (!table) return; // 받지 못함 — 폼이 같은 자료 상태로 '불러오지 못했어요'와 [다시 불러오기]를 띄운다
         settle(convertNameEntry(raw, table));
       });
     },
@@ -458,7 +463,6 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
     setError(null);
     setFieldError(null);
     setNameSession(null);
-    setReadingWait(false);
     setRereadError(null);
     setSeed(last ? { ...seedFromInput(last), firstName: "", hanja: "" } : undefined);
     setFormKey((k) => k + 1);
@@ -586,18 +590,18 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
     return () => clearTimeout(timer);
   }, [loading]);
 
-  // 하단 띠의 글 — 오류(첫 평가) > 콜드스타트 안내 > 다시 계산하는 중 > 평가 중 > 한 줄 알림
+  // 하단 띠의 글 — 오류(첫 평가) > 콜드스타트 안내 > 다시 계산하는 중(소리를 바꿨으면 '고른 소리로 …' — 한자는 그대로다) > 평가 중 > 한 줄 알림
   const stripText = error
     ? error
     : slow
       ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요."
       : pending
-        ? RECALC_PROGRESS
-        : readingWait
-          ? NAME_READING_LOADING
-          : loading
-            ? "평가 중..."
-            : notice;
+        ? pending.reread
+          ? NAME_REREAD_PROGRESS
+          : RECALC_PROGRESS
+        : loading
+          ? "평가 중..."
+          : notice;
 
   return (
     <>
@@ -614,6 +618,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
           nameNotice={nameNotice}
           recalc={{
             pending: pending?.changes ?? null,
+            reread: pending?.reread !== undefined,
             error: recalcError,
             seen: seenCombos,
             currentSig: inputSignature(shown.input),
@@ -634,12 +639,12 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
             key={formKey}
             seed={seed}
             onSubmit={handleSubmit}
-            loading={loading || readingWait}
+            loading={loading}
             pick={confirmedPick}
             onPickDismiss={() => setPendingPick(null)}
             fieldError={fieldError}
-            onNameEdit={() => {
-              nameEditedRef.current = true;
+            onEdit={() => {
+              formEditedRef.current = true;
             }}
           />
           <EvaluateAbout />

@@ -34,7 +34,7 @@ import {
   type SeenCombo,
 } from "@/components/design/HanjaSummaryBlock";
 import { HanjaNameNotice } from "@/components/design/HanjaNameNotice";
-import type { NameNoticeView } from "@/lib/hanja-name-text";
+import { NAME_REREAD_WAITING_BADGE, type NameNoticeView } from "@/lib/hanja-name-text";
 import { toResourceGrade } from "@/components/design/resource-grade";
 import {
   FAVORITES_LIMIT,
@@ -114,6 +114,8 @@ const RESULT_CSS = `
 export interface EvalRecalc {
   /** 응답을 기다리는 동안의 바뀐 칸 — 없으면 null */
   pending: PendingHanja | null;
+  /** 기다리는 것이 소리 바꾸기(한자로 넣은 이름의 소리 단추 — 한자는 그대로)다 — 대기 배지를 '이전 소리 기준'으로 */
+  reread?: boolean;
   /** 다시 계산하지 못한 칸 */
   error: RecalcErrorView | null;
   /** 같은 조건에서 계산이 끝난 조합들(지금 조합 포함) */
@@ -301,7 +303,7 @@ export function EvaluateResultView({
                 whiteSpace: "nowrap",
               }}
             >
-              {WAITING_BADGE}
+              {change?.reread ? NAME_REREAD_WAITING_BADGE : WAITING_BADGE}
             </span>
           )}
         </div>

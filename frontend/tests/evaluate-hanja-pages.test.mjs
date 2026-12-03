@@ -590,7 +590,8 @@ test("결과 화면 — 기다리는 동안 흐리게 하지 않고 글 배지�
   assert.equal([...result.matchAll(/opacity/gi)].length, 1, "EvaluateResult 의 흐림은 세대 칩의 구분점 하나뿐이어야 한다");
   assert.match(result, /<span style=\{\{ opacity: 0\.55, fontWeight: 500 \}\}> · <\/span>/);
   assert.equal([...result.matchAll(/aria-busy=\{waiting \|\| undefined\}/g)].length, 3, "타일 묶음·미학·조화 패널");
-  assert.match(result, /\{waiting && \(\s*<span[\s\S]*?\{WAITING_BADGE\}\s*<\/span>\s*\)\}/);
+  // 소리 바꾸기(K1)를 기다리는 동안은 '이전 소리 기준 …'(한자는 그대로다 — 검토 지적 12/03), 그 밖은 '이전 한자 기준 …'
+  assert.match(result, /\{waiting && \(\s*<span[\s\S]*?\{change\?\.reread \? NAME_REREAD_WAITING_BADGE : WAITING_BADGE\}\s*<\/span>\s*\)\}/);
   assert.match(
     result,
     /const view = summary && change \? blockView\(summary, change\.pending\) : null;\s*const waiting = view\?\.waiting \?\? false;/
@@ -711,11 +712,13 @@ test("화면 상태 — 주소·서명·저장은 응답의 정규 꼴로, 재�
   assert.match(client, /<div\s+role="status"\s+aria-live="polite"/);
   assert.doesNotMatch(client, /&& \(\s*<div\s+role="status"/);
   assert.match(client, /\{stripText && \(/);
-  // 한자 이름 주소(K1 — 2026-12-03)의 소리 자료를 기다리는 동안은 NAME_READING_LOADING(평가 중보다 앞 — 아직 평가 요청 전이다)
+  // 한자로 넣은 이름(K1 — 2026-12-03)의 소리 바꾸기를 기다리면 '고른 소리로 …'(한자는 그대로다). 주소로 온 한자 이름의 소리 자료를 기다리는 동안은
+  // 하단 띠에 싣지 않는다 — 폼의 안내 묶음이 같은 문장을 알린다(옛 꼴은 알림 영역 두 곳에 같은 문장 — 검토 지적 12/03)
   assert.match(
     client,
-    /const stripText = error\s*\? error\s*: slow\s*\? "서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."\s*: pending\s*\? RECALC_PROGRESS\s*: readingWait\s*\? NAME_READING_LOADING\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
+    /const stripText = error\s*\? error\s*: slow\s*\? "서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."\s*: pending\s*\? pending\.reread\s*\? NAME_REREAD_PROGRESS\s*: RECALC_PROGRESS\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
   );
+  assert.doesNotMatch(client, /NAME_READING_LOADING|readingWait/);
   assert.match(client, /announce\(mode === "recalc" \? recalcDoneNotice\(entry\.data\) : seenShownNotice\(entry\.data\)\);/);
   // 다른 이름으로 넘어가면 재계산 상태와 본 조합 목록을 걷는다. 이름 한자는 이름과 함께 비운다
   assert.equal([...client.matchAll(/dropRecalc\(\);\s*setSeen\(\[\]\);/g)].length, 2);
@@ -1280,13 +1283,14 @@ test("K1 주소 도착 — canAutoEvaluate 가 거짓인 주소 뒤에 변환 �
   assert.match(body, /const nextParams = applyNameConversion\(params, entry\);\s*const next = inputFromParams\(nextParams\);/);
   assert.match(body, /if \(!canAutoEvaluate\(next\)\) return;/);
   assert.match(body, /setNameSession\(\{ raw, overrides: \{\} \}\);\s*void run\(next\);/);
-  assert.match(body, /void requestReadingTable\(\)\.then\(\(table\) => \{\s*if \(id !== reqIdRef\.current\) return;/);
+  assert.match(body, /void requestReadingTable\(\)\.then\(\(table\) => \{\s*if \(!mountedRef\.current \|\| id !== reqIdRef\.current\) return;/);
   assert.match(body, /settle\(convertNameEntry\(raw, table\)\);/);
-  // 기다리는 동안 하단 띠가 알리고 제출을 잠근다. 그 사이 폼을 고쳤으면 바꾼 시드로 다시 띄우지 않는다
-  assert.match(body, /setReadingWait\(true\);/);
-  assert.match(body, /if \(entry\.kind !== "converted" \|\| nameEditedRef\.current\) return;/);
-  assert.match(client, /loading=\{loading \|\| readingWait\}/);
-  assert.match(client, /onNameEdit=\{\(\) => \{\s*nameEditedRef\.current = true;\s*\}\}/);
+  // 기다리는 동안은 폼이 알리고 막는다(폼도 칸의 한자로 같은 자료를 기다린다) — 하단 띠·loading 으로 한 번 더 하지 않는다(검토 지적 12/03).
+  // 그 사이 폼의 값을 고쳤으면(이름 밖 칸 포함) 바꾼 시드로 다시 띄우지 않고 평가하지도 않는다
+  assert.match(body, /if \(entry\.kind !== "converted" \|\| formEditedRef\.current\) return;/);
+  assert.match(client, /\bloading=\{loading\}/);
+  assert.match(client, /onEdit=\{\(\) => \{\s*formEditedRef\.current = true;\s*\}\}/);
+  assert.doesNotMatch(client, /readingWait|nameEditedRef|onNameEdit/);
   // 평가 요청은 여전히 한 자리 · 결과를 지우는 곳은 셋 · run( 을 부르는 곳(주소 자동·변환 뒤·제출·재계산 타이머)
   assert.equal([...client.matchAll(/\bevaluate\(\{/g)].length, 1);
   assert.equal([...client.matchAll(/setShown\(null\)/g)].length, 3);
@@ -1295,6 +1299,46 @@ test("K1 주소 도착 — canAutoEvaluate 가 거짓인 주소 뒤에 변환 �
   for (const p of [CLIENT, INPUT, NAME_LIB, NAME_SCRIPT, NAME_TEXT, READING_STORE, NAME_NOTICE, HERO]) {
     assert.doesNotMatch(code(read(...p)), /hanjaResolve\(/, name(p));
   }
+});
+
+test("K1 주소 도착의 경합 — 폼의 어느 값을 고쳐도(이름 밖 칸 포함) 알리고, 떠난 화면은 평가를 새로 시작하거나 주소·스크롤을 바꾸지 않는다(검토 지적 12/03)", () => {
+  // ① 폼의 값을 바꾸는 곳은 모두 onEdit — 옛 onNameEdit 은 성·이름만이라, 자료를 기다리는 동안 누른 성별·톤·생년월일이 다시 띄운 폼에서 사라지고
+  //    주소의 원래 조건으로 평가 요청이 나갔다
+  const rawInput = read(...INPUT);
+  const input = code(rawInput);
+  assert.doesNotMatch(input, /onNameEdit/);
+  assert.match(input, /onEdit\?: \(\) => void;/);
+  for (const [setter, value] of [
+    ["setBirth", "setBirthValue"],
+    ["setBirthTime", "setBirthTimeValue"],
+    ["setGender", "setGenderValue"],
+    ["setTone", "setToneValue"],
+  ]) {
+    assert.match(input, new RegExp(`const ${setter} = \\(value: [^)]+\\) => \\{\\s*${value}\\(value\\);\\s*onEdit\\?\\.\\(\\);\\s*\\};`), setter);
+  }
+  // 값 상태를 직접 바꾸는 곳은 위 넷뿐(그 밖에서 부르면 알리지 않는다)
+  assert.equal([...input.matchAll(/\bset(Birth|BirthTime|Gender|Tone)Value\(/g)].length, 4);
+  assert.match(functionBody(rawInput, "changeName"), /onEdit\?\.\(\);/);
+  assert.match(functionBody(rawInput, "applyChoice"), /onEdit\?\.\(\);/);
+  assert.match(functionBody(rawInput, "spreadFrom"), /onEdit\?\.\(\);/);
+  assert.match(functionBody(rawInput, "pickReading"), /setReadingOverrides\(\(prev\) => \(\{ \.\.\.prev, \[key\]: syllable \}\)\);\s*onEdit\?\.\(\);/);
+  assert.match(input, /onPick=\{pickReading\}/);
+  assert.equal([...input.matchAll(/\bsetReadingOverrides\(/g)].length, 1);
+  assert.equal([...input.matchAll(/\bsetUserChoices\(/g)].length, 3, "applyChoice · keepCarried(들고 온 글자를 굳힐 뿐 — 값은 그대로) · spreadFrom");
+
+  // ② 떠난 뒤 — 정리에서 mountedRef 를 내리고, 자료 도착(.then)과 평가 응답(run 의 try·catch)이 그것을 본다.
+  //    요청 번호를 정리에서 올리지 않는다(개발 모드 StrictMode 의 정리 → 다시 실행에서 첫 평가의 응답이 버려져 '평가 중'에 멈춘다)
+  const client = code(read(...CLIENT));
+  assert.match(
+    client,
+    /useEffect\(\(\) => \{\s*mountedRef\.current = true;\s*return \(\) => \{\s*mountedRef\.current = false;\s*if \(debounceRef\.current !== null\) clearTimeout\(debounceRef\.current\);\s*if \(noticeTimerRef\.current !== null\) clearTimeout\(noticeTimerRef\.current\);/
+  );
+  assert.equal([...client.matchAll(/if \(!mountedRef\.current \|\| id !== reqIdRef\.current\) return;/g)].length, 3, "자료 도착 · 응답 · 오류");
+  assert.match(client, /\.\.\.apiHanjaFields\(input\),\s*\}\);\s*if \(!mountedRef\.current \|\| id !== reqIdRef\.current\) return;/);
+  assert.match(client, /\} catch \(err\) \{\s*if \(!mountedRef\.current \|\| id !== reqIdRef\.current\) return;/);
+  const cleanup = /return \(\) => \{\s*mountedRef\.current = false;([\s\S]*?)\};\s*\}, \[\]\);/.exec(client);
+  assert.ok(cleanup, "정리 함수를 찾지 못했다");
+  assert.doesNotMatch(cleanup[1], /reqIdRef/);
 });
 
 test("K1 결과 화면의 소리 바꾸기 — 결과를 지우지 않는 길(제자리 재계산과 같은 startRecalc·캐시·0.4초), 실패는 안내 묶음 안", () => {

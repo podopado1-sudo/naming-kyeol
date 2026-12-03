@@ -33,6 +33,11 @@ test("문장 원문 — 화면에 그대로 나가는 글(바꾸면 이 표도 �
     T.nameConvertedForm("김서윤"),
     "넣은 한자는 한글 ‘김서윤’ 소리로 읽었어요. 이 이름으로 살펴보고, 넣은 한자는 고른 한자로 함께 계산해요."
   );
+  // 성·이름 한쪽이 비었다 — 살펴볼 이름이 아직 없으니 읽은 소리만(검토 지적 12/03)
+  assert.equal(T.nameConvertedForm("김", false), "넣은 한자는 한글 ‘김’ 소리로 읽었어요.");
+  // 결과 화면에서 소리를 바꿔 다시 살펴보는 동안 — 한자는 그대로라 '고른 한자로 …'·'이전 한자 기준 …'과 나눈다(검토 지적 12/03)
+  assert.equal(T.NAME_REREAD_PROGRESS, "고른 소리로 다시 살펴보는 중이에요…");
+  assert.equal(T.NAME_REREAD_WAITING_BADGE, "이전 소리 기준 · 다시 살펴보는 중");
   assert.equal(T.NAME_SWITCH_HINT, "소리를 여러 가지로 적을 수 있는 글자는 아래에서 바꿀 수 있어요.");
   assert.equal(T.nameChoiceNeeded(["樂", "金"]), "‘樂’·‘金’ 글자는 소리가 여러 가지라 하나로 정하지 못했어요. 아래에서 소리를 골라 주세요.");
   assert.equal(T.nameConvertedResult("金瑞潤", "김서윤"), "넣은 ‘金瑞潤’ 이름을 한글 ‘김서윤’ 소리로 읽어 살펴봤어요.");
@@ -40,7 +45,14 @@ test("문장 원문 — 화면에 그대로 나가는 글(바꾸면 이 표도 �
   assert.equal(T.nameRereadFailed("요청이 몰려 있어요."), "고른 소리로 다시 살펴보지 못했어요. 요청이 몰려 있어요.");
   assert.equal(T.readingGroupLabel("name", "蓮"), "‘蓮’ 글자의 소리");
   assert.equal(T.readingGroupLabel("surname", "李"), "성씨 ‘李’ 글자의 소리");
-  assert.equal(T.readingGroupLabel("name", "林", 1), "2번째 ‘林’ 글자의 소리");
+  // 자리는 우리말 꼴(옛 '1번째'·'2번째' — 검토 지적 12/03). 이름은 10자까지
+  assert.equal(T.readingGroupLabel("name", "林", 0), "첫 번째 ‘林’ 글자의 소리");
+  assert.equal(T.readingGroupLabel("name", "林", 1), "두 번째 ‘林’ 글자의 소리");
+  assert.equal(T.readingGroupLabel("surname", "李", 1), "성씨 두 번째 ‘李’ 글자의 소리");
+  assert.deepEqual(
+    Array.from({ length: 10 }, (_, i) => T.readingGroupLabel("name", "林", i).split(" ‘")[0]),
+    ["첫 번째", "두 번째", "세 번째", "네 번째", "다섯 번째", "여섯 번째", "일곱 번째", "여덟 번째", "아홉 번째", "열 번째"]
+  );
   assert.equal(T.readingOptionLabel("련"), "‘련’ 소리로 읽기");
   assert.equal(T.HERO_HANJA_NOTE, "한자로 넣은 글자는 다음 화면에서 한글 소리로 읽어 살펴봐요.");
   // 제출 단추 — 같은 폼 단추(SUBMIT_LABELS '…입력해주세요')와 같은 꼴(띄어 쓰지 않은 '…해주세요')
@@ -115,7 +127,15 @@ test("nameNoticeView(폼) — 한자가 없거나 칸 검사에 걸리면 없음
   assert.deepEqual(single.groups, []);
   // 같은 칸에 같은 글자가 둘이면 묶음 이름에 자리
   const twice = T.nameNoticeView(entry("김", "林林"), "form");
-  assert.deepEqual(twice.groups.map((g) => g.label), ["1번째 ‘林’ 글자의 소리", "2번째 ‘林’ 글자의 소리"]);
+  assert.deepEqual(twice.groups.map((g) => g.label), ["첫 번째 ‘林’ 글자의 소리", "두 번째 ‘林’ 글자의 소리"]);
+
+  // 성만 한자로 넣고 이름이 빈 동안(이름만 넣고 성이 빈 동안도) — '이 이름으로 살펴보고'를 말하지 않는다(같은 때 단추는 '이름을 입력해주세요')
+  const surnameOnly = entry("金", "");
+  assert.equal(surnameOnly.kind, "converted");
+  assert.equal(T.nameNoticeView(surnameOnly, "form").text, "넣은 한자는 한글 ‘김’ 소리로 읽었어요.");
+  const nameOnly = entry("", "瑞潤");
+  assert.equal(nameOnly.kind, "converted");
+  assert.equal(T.nameNoticeView(nameOnly, "form").text, "넣은 한자는 한글 ‘서윤’ 소리로 읽었어요.");
 });
 
 test("nameNoticeView(결과) — 바꾼 이름만, 넣은 이름 그대로 · 읽은 한글 이름, 소리 단추 위 한 줄", () => {

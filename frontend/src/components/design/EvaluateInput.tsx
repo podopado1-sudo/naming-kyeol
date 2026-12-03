@@ -159,21 +159,24 @@ const NAME_FIELDS: Record<NameField, { label: string; max: number; target: "surn
   firstName: { label: "이름", max: NAME_MAX_LENGTH, target: "name" },
 };
 
-/** 제출 단추 글 — 칸마다 까닭 하나(성씨 칸부터) */
+/**
+ * 제출 단추 글 — 칸마다 까닭 하나(성씨 칸부터). 'not-hangul' 은 칸 경고(NAME_SCRIPT_ONLY — '한글이나 한자로만')와 같은 뜻으로:
+ * 이 폼은 한자도 받는다(K1). 옛 '성씨를/이름을 한글로 입력해주세요'는 한자를 지우라는 말로 읽혔다(검토 지적 12/03)
+ */
 const SUBMIT_READY = "이 이름 살펴보기";
 const SUBMIT_LABELS: Record<NameField, Record<NameInputProblem, string>> = {
   lastName: {
     empty: "성씨를 입력해주세요",
     jamo: "글자를 끝까지 입력해주세요",
     space: "띄어쓰기 없이 입력해주세요",
-    "not-hangul": "성씨를 한글로 입력해주세요",
+    "not-hangul": "성씨를 한글이나 한자로 입력해주세요",
     "too-long": "성씨가 너무 길어요",
   },
   firstName: {
     empty: "이름을 입력해주세요",
     jamo: "글자를 끝까지 입력해주세요",
     space: "띄어쓰기 없이 입력해주세요",
-    "not-hangul": "이름을 한글로 입력해주세요",
+    "not-hangul": "이름을 한글이나 한자로 입력해주세요",
     "too-long": "이름이 너무 길어요",
   },
 };
@@ -455,7 +458,7 @@ export function EvaluateInputPage({
   pick = null,
   onPickDismiss,
   fieldError = null,
-  onNameEdit,
+  onEdit,
 }: {
   seed?: InitialSeed;
   onSubmit?: (payload: EvalSubmitPayload) => void;
@@ -466,17 +469,37 @@ export function EvaluateInputPage({
   onPickDismiss?: () => void;
   /** 서버가 틀렸다고 알려 준 한자 칸 — 그 칸을 열고 문장을 칸 줄 아래에 적는다 */
   fieldError?: EvalFieldError | null;
-  /** 성·이름 칸을 고쳤다 — 주소로 온 한자 이름을 바꾸는 동안 고친 값을 덮어쓰지 않게(EvaluateClient) */
-  onNameEdit?: () => void;
+  /**
+   * 폼의 값을 고쳤다 — 성·이름·생년월일·시각·성별·톤·한자 칸·소리 단추 어느 것이든. 주소로 온 한자 이름의 소리 자료를 받는 동안
+   * 고쳤으면 부모가 바꾼 시드로 폼을 다시 띄우지 않고 자동 평가도 하지 않는다(고친 값이 사라지고 다른 조건으로 평가됐다 — EvaluateClient, 검토 지적 12/03)
+   */
+  onEdit?: () => void;
 }) {
   const [lastName, setLastName] = useState(seed?.lastName ?? "");
   const [firstName, setFirstName] = useState(seed?.firstName ?? "");
-  const [birth, setBirth] = useState(seed?.birth ?? "");
-  const [birthTime, setBirthTime] = useState(seed?.birthTime ?? "");
-  const [gender, setGender] = useState<EvalSubmitPayload["gender"]>(
+  const [birth, setBirthValue] = useState(seed?.birth ?? "");
+  const [birthTime, setBirthTimeValue] = useState(seed?.birthTime ?? "");
+  const [gender, setGenderValue] = useState<EvalSubmitPayload["gender"]>(
     seed?.gender ?? ""
   );
-  const [tone, setTone] = useState<EvalSubmitPayload["tone"]>(seed?.tone ?? "");
+  const [tone, setToneValue] = useState<EvalSubmitPayload["tone"]>(seed?.tone ?? "");
+  // 값을 바꾸는 곳은 모두 부모에 알린다(onEdit) — 성·이름은 changeName, 한자 칸은 applyChoice·spreadFrom, 소리 단추는 pickReading
+  const setBirth = (value: string) => {
+    setBirthValue(value);
+    onEdit?.();
+  };
+  const setBirthTime = (value: string) => {
+    setBirthTimeValue(value);
+    onEdit?.();
+  };
+  const setGender = (value: EvalSubmitPayload["gender"]) => {
+    setGenderValue(value);
+    onEdit?.();
+  };
+  const setTone = (value: EvalSubmitPayload["tone"]) => {
+    setToneValue(value);
+    onEdit?.();
+  };
 
   const [openBirthHelp, setOpenBirthHelp] = useState(false);
   const [openToneHelp, setOpenToneHelp] = useState(false);
@@ -577,7 +600,7 @@ export function EvaluateInputPage({
     if (field === "lastName") setLastName(value);
     else setFirstName(value);
     if (fieldError) setHiddenError(fieldError.id);
-    onNameEdit?.();
+    onEdit?.();
     scheduleSettle({ lastName, firstName, [field]: value });
   }
 
@@ -697,6 +720,7 @@ export function EvaluateInputPage({
   function applyChoice(slot: HanjaSlot, choice: HanjaChoice) {
     // '자동으로 고르기'도 키를 지우지 않고 값으로 둔다 — 지우면 주소로 온 한자·들고 온 글자가 다시 들어온다
     setUserChoices((prev) => new Map(prev).set(slotKey(slot), choice));
+    onEdit?.();
     settleError(true);
     setPaste(null);
     setOpenKey(null);
@@ -738,6 +762,7 @@ export function EvaluateInputPage({
       }
       return next;
     });
+    onEdit?.();
     settleError(true);
     setPaste(pasteReport(steps, dropped));
     setOpenKey(null);
@@ -789,6 +814,11 @@ export function EvaluateInputPage({
   // 글이 바뀌지 않게 하고, 제출(canSubmit·보낼 값)은 지금 값으로 다시 계산한다(handleSubmit 이 칸 줄을 지금 값으로 다시 계산하는 것과 같다)
   const reading = useReadingStore();
   const [readingOverrides, setReadingOverrides] = useState<ReadingOverrides>({});
+  /** 소리 단추를 눌렀다 — 고른 소리도 폼의 값이다(onEdit) */
+  function pickReading(key: string, syllable: string) {
+    setReadingOverrides((prev) => ({ ...prev, [key]: syllable }));
+    onEdit?.();
+  }
   const hasHanjaNow = lastCheck.hanja || firstCheck.hanja;
   useEffect(() => {
     if (hasHanjaNow) void requestReadingTable();
@@ -1001,7 +1031,7 @@ export function EvaluateInputPage({
               view={noticeView}
               where="form"
               idBase={noticeIdBase}
-              onPick={(key, syllable) => setReadingOverrides((prev) => ({ ...prev, [key]: syllable }))}
+              onPick={pickReading}
               onRetry={() => void requestReadingTable()}
             />
             {allSlots.length > 0 && slotsReady && (
