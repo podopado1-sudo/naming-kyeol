@@ -1255,8 +1255,14 @@ test("blockView: 대기 중 — 고른 칸은 바로 바뀌고(역할은 element
 // 소스 규칙
 // ============================================================
 
-test("lib/hanja-pick.ts·lib/ohaeng-relation.ts 는 순수 모듈 — 지시어·큰 JSON import·콘솔 출력이 없다", () => {
-  for (const rel of ["../src/lib/hanja-pick.ts", "../src/lib/ohaeng-relation.ts"]) {
+test("lib/hanja-pick.ts·lib/ohaeng-relation.ts·한자 이름 입력(K1)의 lib/hanja-name*.ts 는 순수 모듈 — 지시어·큰 JSON import·콘솔 출력이 없다", () => {
+  for (const rel of [
+    "../src/lib/hanja-pick.ts",
+    "../src/lib/ohaeng-relation.ts",
+    "../src/lib/hanja-name.ts",
+    "../src/lib/hanja-name-script.ts",
+    "../src/lib/hanja-name-text.ts",
+  ]) {
     const src = read(rel);
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
     assert.doesNotMatch(src, /^\s*["']use client["']/m, rel);
@@ -1323,6 +1329,22 @@ test("새 소스·테스트에 호환 한자·BMP 밖 글자·보이지 않는 �
     "../src/app/hanja/page.tsx",
     "../src/components/hanja/HanjaEvaluateLine.tsx",
     "./palette-contrast.test.mjs",
+    // 한자로 넣은 이름(K1 — 2026-12-03). 호환 한자 사례는 String.fromCodePoint 로만 적는다
+    "../src/lib/hanja-name.ts",
+    "../src/lib/hanja-name-script.ts",
+    "../src/lib/hanja-name-text.ts",
+    "../src/lib/hanja-reading-store.ts",
+    "../src/lib/name-split.ts",
+    "../src/components/design/HanjaNameNotice.tsx",
+    "../src/components/design/Hero.tsx",
+    "../scripts/build-hanja-reading.mjs",
+    "./hanja-name.test.mjs",
+    "./hanja-name-text.test.mjs",
+    "./hanja-reading-data.test.mjs",
+    "./hanja-reading-store.test.mjs",
+    "./name-split.test.mjs",
+    "./fix1127-evaluate-input.test.mjs",
+    "./fix1127-merge.test.mjs",
   ];
   for (const rel of files) {
     const hits = [];

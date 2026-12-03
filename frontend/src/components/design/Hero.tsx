@@ -24,6 +24,9 @@ import {
   nameInputProblem,
 } from "@/lib/name-input";
 import { withJosa } from "@/lib/josa";
+// 한자로 넣은 이름(2026-12-03) — 홈은 글자 나누기·검사만 한다(한글 소리로 읽는 표·규칙은 /evaluate 의 lib/hanja-name — 홈 JS 에 싣지 않는다)
+import { EVALUATE_NAME_MAX_LENGTH, hanjaNameProblem, hasHanja } from "@/lib/hanja-name-script";
+import { HERO_HANJA_NOTE, NAME_SCRIPT_ONLY } from "@/lib/hanja-name-text";
 
 // 타이핑 효과는 수묵화 톤과 어울리지 않아 제거됨.
 // 헤드라인은 글자별 잉크 드롭 (.ink-char) 으로 표시.
@@ -223,6 +226,8 @@ export function Hero({
 
   // evaluate inputs
   const [evalQuery, setEvalQuery] = useState("");
+  // 평가 칸 검사(2026-12-03) — 나눈 성·이름을 /evaluate 와 같은 검사로(한자는 자리 표시로 바꿔 — lib/hanja-name-script). 단추를 눌렀을 때 문장으로 알리고 칸을 고치면 지운다
+  const [evalError, setEvalError] = useState<string | null>(null);
 
   // 필수 입력 누락 시 흔들기·주홍 밑줄 안내용
   // birth input은 recommend/evaluate 모드 모두 동일 ref 공유 (한 번에 한 모드만 렌더됨)
@@ -905,15 +910,21 @@ export function Hero({
                       ref={evalQueryRef}
                       id={fieldId("evalQuery")}
                       value={evalQuery}
-                      onChange={(e) => setEvalQuery(e.target.value)}
+                      onChange={(e) => {
+                        setEvalQuery(e.target.value);
+                        if (evalError) setEvalError(null);
+                      }}
                       placeholder="예: 김서준"
                       autoComplete="off"
                       aria-required="true"
                       aria-invalid={
-                        evaluateTried && !evalQuery.trim() ? true : undefined
+                        evalError || (evaluateTried && !evalQuery.trim()) ? true : undefined
+                      }
+                      aria-describedby={
+                        evalError ? fieldId("evalQuery-error") : undefined
                       }
                       className={
-                        evaluateTried && !evalQuery.trim()
+                        evalError || (evaluateTried && !evalQuery.trim())
                           ? "sumi-field sumi-field--needs"
                           : "sumi-field"
                       }
@@ -967,6 +978,16 @@ export function Hero({
                     </select>
                   </div>
                 </div>
+                {/* 평가 칸의 문제 — 격자 줄 아래(이름 칸은 sm 이상에서 3열 격자 한 칸이라 그 칸 안에 두면 그 열만 길어진다). 추천 탭 성씨 오류와 같은 꼴 */}
+                {evalError && (
+                  <p
+                    id={fieldId("evalQuery-error")}
+                    role="alert"
+                    style={{ ...fieldErrorStyle, margin: "-4px 0 12px" }}
+                  >
+                    {evalError}
+                  </p>
+                )}
 
                 <div
                   style={{
@@ -1032,6 +1053,21 @@ export function Hero({
                         notifyField(evalQueryRef.current);
                         return;
                       }
+                      // 나눈 성·이름을 /evaluate 와 같은 검사로 — 한자는 자리 표시로 바꿔 본다(한자 이름은 다음 화면이 한글 소리로 읽는다).
+                      // 이름이 비면(성 한 글자만) 예전처럼 넘긴다 — /evaluate 가 성만 채운 폼을 연다
+                      const parts = splitFullName(evalQuery);
+                      const evalProblem =
+                        hanjaNameProblem(parts.lastName, SURNAME_MAX_LENGTH) ??
+                        (parts.name ? hanjaNameProblem(parts.name, EVALUATE_NAME_MAX_LENGTH) : null);
+                      if (evalProblem && evalProblem !== "empty") {
+                        setEvalError(
+                          evalProblem === "not-hangul"
+                            ? NAME_SCRIPT_ONLY.name
+                            : nameInputMessage(evalProblem, "이름", EVALUATE_NAME_MAX_LENGTH)
+                        );
+                        notifyField(evalQueryRef.current);
+                        return;
+                      }
                       // 출생일은 선택 — 없으면 미학 점수만 평가한다(/evaluate 입력 폼과 같은 계약)
                       start({
                         mode: "evaluate",
@@ -1081,6 +1117,7 @@ export function Hero({
                           evalCompoundHint &&
                           ` — ${evalCompoundHint} 씨라면 '${evalCompoundHint} ${evalSplit.name.slice(1)}'처럼 띄어 써 주세요`}
                       </div>
+                      {hasHanja(evalQuery) && <div>{HERO_HANJA_NOTE}</div>}
                       {!birth && (
                         <div>
                           {birthTime

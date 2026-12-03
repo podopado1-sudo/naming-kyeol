@@ -57,10 +57,35 @@ const HANJA_SLUG = ["src", "app", "hanja", "[slug]", "page.tsx"];
 const HANJA_INDEX = ["src", "app", "hanja", "page.tsx"];
 const EVAL_LINE = ["src", "components", "hanja", "HanjaEvaluateLine.tsx"];
 
+// 한자로 넣은 이름(K1 — 2026-12-03, 설계 §28)
+const NAME_NOTICE = [...DESIGN, "HanjaNameNotice.tsx"];
+const NAME_LIB = ["src", "lib", "hanja-name.ts"];
+const NAME_SCRIPT = ["src", "lib", "hanja-name-script.ts"];
+const NAME_TEXT = ["src", "lib", "hanja-name-text.ts"];
+const READING_STORE = ["src", "lib", "hanja-reading-store.ts"];
+const HERO = [...DESIGN, "Hero.tsx"];
+
 /** 이 기능이 새로 만든 화면 컴포넌트 — 흐림·역할·격자 규칙을 건다 */
-const NEW_COMPONENTS = [SLOTS, PANEL, BLOCK, GUIDE, EVAL_LINE];
+const NEW_COMPONENTS = [SLOTS, PANEL, BLOCK, GUIDE, EVAL_LINE, NAME_NOTICE];
 /** 이 기능이 새로 쓰는 문장이 든 파일 — 금지 문장·고정 조사 꼴을 건다(기존 문장은 범위 밖이다 — 설계 §9) */
-const NEW_TEXT_FILES = [SLOTS, PANEL, TEXT, STORE, ["src", "lib", "hanja-pick.ts"], BLOCK, CHIP, SUMMARY_TEXT, RECALC, GUIDE, EVAL_LINE];
+const NEW_TEXT_FILES = [
+  SLOTS,
+  PANEL,
+  TEXT,
+  STORE,
+  ["src", "lib", "hanja-pick.ts"],
+  BLOCK,
+  CHIP,
+  SUMMARY_TEXT,
+  RECALC,
+  GUIDE,
+  EVAL_LINE,
+  NAME_NOTICE,
+  NAME_LIB,
+  NAME_SCRIPT,
+  NAME_TEXT,
+  READING_STORE,
+];
 
 const name = (p) => p.at(-1);
 /** 주석을 뺀 코드(블록 주석·줄 주석·JSX 주석) — 규칙을 설명하는 주석의 낱말에 걸리지 않게 */
@@ -82,7 +107,7 @@ function functionBody(src, fn) {
 // ─── 번들 · 개인정보 ─────────────────────────────────────────
 
 test("클라이언트 화면이 큰 정적 JSON 을 읽는 서버 전용 모듈을 import 하지 않는다", () => {
-  for (const p of [SLOTS, PANEL, INPUT, CLIENT, STORE, TEXT, BLOCK, CHIP, BODY, RESULT, FAVORITES, SUMMARY_TEXT, RECALC]) {
+  for (const p of [SLOTS, PANEL, INPUT, CLIENT, STORE, TEXT, BLOCK, CHIP, BODY, RESULT, FAVORITES, SUMMARY_TEXT, RECALC, NAME_NOTICE, NAME_LIB, NAME_SCRIPT, NAME_TEXT, READING_STORE, HERO]) {
     const src = code(read(...p));
     for (const re of [/lib\/hanja-seo/, /lib\/name-seo/, /@\/data\//, /from "\.\/hanja-seo"/, /from "\.\/name-seo"/, /\.json"/]) {
       assert.doesNotMatch(src, re, `${name(p)}: ${re}`);
@@ -91,7 +116,7 @@ test("클라이언트 화면이 큰 정적 JSON 을 읽는 서버 전용 모듈�
 });
 
 test("이름·한자·생년월일을 콘솔·브라우저 저장소·분석 이벤트에 싣지 않는다", () => {
-  for (const p of [SLOTS, PANEL, STORE, TEXT, BLOCK, CHIP, SUMMARY_TEXT, RECALC, GUIDE]) {
+  for (const p of [SLOTS, PANEL, STORE, TEXT, BLOCK, CHIP, SUMMARY_TEXT, RECALC, GUIDE, NAME_NOTICE, NAME_LIB, NAME_SCRIPT, NAME_TEXT, READING_STORE]) {
     const src = code(read(...p));
     for (const re of [/console\./, /localStorage/, /sessionStorage/, /sendBeacon/, /gtag\(/, /document\.title/, /document\.cookie/]) {
       assert.doesNotMatch(src, re, `${name(p)}: ${re}`);
@@ -415,8 +440,8 @@ test("들고 온 글자의 띠·준비 중 안내는 status, 주소로 온 한�
   assert.doesNotMatch(code(input), /\{pick && \(\s*<div[\s\S]{0,600}?role="status"/);
   assert.match(input, /<p role="status" style=\{slotGuideStyle\}>\s*\{SLOTS_PREPARING\}/);
   assert.match(input, /<p key=\{item\.key\} role="alert" style=\{slotAlertStyle\}>\s*\{seedRejectedNote\(item\.character, item\.syllable\)\}/);
-  // 이름을 넣기 전의 안내 줄은 조건 없이 첫 HTML 에 실리는 문장이다(색인을 기다리지 않는다)
-  assert.match(input, /\{nameSlots\.length === 0 && !jamoPending && <p style=\{slotGuideStyle\}>\{SLOTS_EMPTY_GUIDE\}<\/p>\}/);
+  // 이름을 넣기 전의 안내 줄은 조건 없이 첫 HTML 에 실리는 문장이다(색인을 기다리지 않는다). 한자로 친 이름 칸(K1)은 칸 줄이 없어도 이 안내를 띄우지 않는다
+  assert.match(input, /\{nameSlots\.length === 0 && !jamoPending && !firstHasHanja && <p style=\{slotGuideStyle\}>\{SLOTS_EMPTY_GUIDE\}<\/p>\}/);
 });
 
 test("칸 줄은 조합이 끝난 값으로 다시 그린다 — 조합 끝에 바로, 그 밖에는 틈을 두고", () => {
@@ -686,9 +711,10 @@ test("화면 상태 — 주소·서명·저장은 응답의 정규 꼴로, 재�
   assert.match(client, /<div\s+role="status"\s+aria-live="polite"/);
   assert.doesNotMatch(client, /&& \(\s*<div\s+role="status"/);
   assert.match(client, /\{stripText && \(/);
+  // 한자 이름 주소(K1 — 2026-12-03)의 소리 자료를 기다리는 동안은 NAME_READING_LOADING(평가 중보다 앞 — 아직 평가 요청 전이다)
   assert.match(
     client,
-    /const stripText = error\s*\? error\s*: slow\s*\? "서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."\s*: pending\s*\? RECALC_PROGRESS\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
+    /const stripText = error\s*\? error\s*: slow\s*\? "서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."\s*: pending\s*\? RECALC_PROGRESS\s*: readingWait\s*\? NAME_READING_LOADING\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
   );
   assert.match(client, /announce\(mode === "recalc" \? recalcDoneNotice\(entry\.data\) : seenShownNotice\(entry\.data\)\);/);
   // 다른 이름으로 넘어가면 재계산 상태와 본 조합 목록을 걷는다. 이름 한자는 이름과 함께 비운다
@@ -1227,4 +1253,138 @@ test("/name 조합 카드의 '이 한자로 평가' — 이름과 그 조합만 
   assert.doesNotMatch(code(raw), /<Link\s+href=\{?["'`]\/evaluate/);
   // 서버 컴포넌트에서 쓰는 링크 함수는 큰 JSON 을 import 하지 않는 순수 모듈이다(이 쪽의 번들과 무관하지만 클라이언트도 같은 모듈을 쓴다)
   assert.doesNotMatch(code(read("src", "lib", "hanja-pick.ts")), /from "\.\/(hanja|name)-seo"|\.json"/);
+});
+
+// ═════════════════════════════════════════════════════════════
+// 한자로 넣은 이름(K1 — 2026-12-03, 설계 §28): 金瑞潤 → 김서윤 + 고른 한자 瑞潤. 값은 hanja-name·hanja-name-text·evaluate-params 테스트가 본다
+// ═════════════════════════════════════════════════════════════
+
+test("K1 새 파일이 있다 — 역색인·변환·나누기·문장·저장소·안내 묶음", () => {
+  for (const p of [NAME_NOTICE, NAME_LIB, NAME_SCRIPT, NAME_TEXT, READING_STORE]) assert.ok(existsSync(join(ROOT, ...p)), name(p));
+  assert.ok(existsSync(join(ROOT, "public", "data", "hanja-reading", "v1", "readings.json")));
+  assert.ok(existsSync(join(ROOT, "scripts", "build-hanja-reading.mjs")));
+  assert.match(read("package.json"), /"data:hanja-reading": "node scripts\/build-hanja-reading\.mjs"/);
+});
+
+test("K1 주소 도착 — canAutoEvaluate 가 거짓인 주소 뒤에 변환 가지를 덧붙인다(기존 폼 가지는 그대로), 평가는 바꾼 입력으로 한 번", () => {
+  const raw = read(...CLIENT);
+  const client = code(raw);
+  const handle = /const handleUrl = useCallback\(\s*\(params: URLSearchParams\) => \{([\s\S]*?)\n {4}\},\n {4}\[dropRecalc, run\]\n {2}\);/.exec(client);
+  assert.ok(handle, "handleUrl 을 찾지 못했다");
+  const body = handle[1];
+  // 기존 꼴 그대로 — 자동 평가 가지 다음에 폼 가지
+  assert.match(body, /if \(canAutoEvaluate\(input\)\) \{\s*void run\(input\);\s*return;\s*\}/);
+  assert.match(body, /reqIdRef\.current\+\+;\s*dropRecalc\(\);\s*setSeen\(\[\]\);\s*setShown\(null\);/);
+  // 변환 가지 — 원문(inputFromParams 의 trim 값 — NFC 전)으로 판정, 자료가 없으면 받은 뒤 다시
+  assert.match(body, /const raw = \{ lastName: input\.lastName, name: input\.name \};\s*const first = convertNameEntry\(raw, getReadingSnapshot\(\)\.table\);\s*if \(first\.kind === "plain"\) return;/);
+  assert.match(body, /const nextParams = applyNameConversion\(params, entry\);\s*const next = inputFromParams\(nextParams\);/);
+  assert.match(body, /if \(!canAutoEvaluate\(next\)\) return;/);
+  assert.match(body, /setNameSession\(\{ raw, overrides: \{\} \}\);\s*void run\(next\);/);
+  assert.match(body, /void requestReadingTable\(\)\.then\(\(table\) => \{\s*if \(id !== reqIdRef\.current\) return;/);
+  assert.match(body, /settle\(convertNameEntry\(raw, table\)\);/);
+  // 기다리는 동안 하단 띠가 알리고 제출을 잠근다. 그 사이 폼을 고쳤으면 바꾼 시드로 다시 띄우지 않는다
+  assert.match(body, /setReadingWait\(true\);/);
+  assert.match(body, /if \(entry\.kind !== "converted" \|\| nameEditedRef\.current\) return;/);
+  assert.match(client, /loading=\{loading \|\| readingWait\}/);
+  assert.match(client, /onNameEdit=\{\(\) => \{\s*nameEditedRef\.current = true;\s*\}\}/);
+  // 평가 요청은 여전히 한 자리 · 결과를 지우는 곳은 셋 · run( 을 부르는 곳(주소 자동·변환 뒤·제출·재계산 타이머)
+  assert.equal([...client.matchAll(/\bevaluate\(\{/g)].length, 1);
+  assert.equal([...client.matchAll(/setShown\(null\)/g)].length, 3);
+  assert.deepEqual([...client.matchAll(/\bvoid run\(([^)]*)\)/g)].map((m) => m[1]), ["input", "next", "inputFromPayload(payload", "next.input, next"]);
+  // 판정 API 를 쓰지 않는다(글자마다 요청 — 넣은 글자가 요청에 실린다)
+  for (const p of [CLIENT, INPUT, NAME_LIB, NAME_SCRIPT, NAME_TEXT, READING_STORE, NAME_NOTICE, HERO]) {
+    assert.doesNotMatch(code(read(...p)), /hanjaResolve\(/, name(p));
+  }
+});
+
+test("K1 결과 화면의 소리 바꾸기 — 결과를 지우지 않는 길(제자리 재계산과 같은 startRecalc·캐시·0.4초), 실패는 안내 묶음 안", () => {
+  const raw = read(...CLIENT);
+  const reread = functionBody(raw, "rereadName");
+  assert.match(reread, /startRecalc\(\{ input: next, changes: NO_CHANGES, last: null, reread: session \}, RECALC_DEBOUNCE_MS\);/);
+  assert.match(reread, /const next = inputFromParams\(applyNameConversion\(params, entry\)\);/);
+  assert.doesNotMatch(reread, /\brun\(|setShown\(/);
+  // 응답이 오면 안내의 기준을 그 결과로(같은 그리기)
+  assert.match(raw, /if \(attempt\?\.reread\) setNameSession\(attempt\.reread\);\s*show\(entry, attempt \? "recalc" : "first"\);/);
+  // 실패 — 하단 띠·폼 오류가 아니라 안내 묶음의 alert(HanjaNameNotice — 그 파일에만 role 을 둔다)
+  assert.match(raw, /if \(attempt\.reread\) \{\s*(\/\/[^\n]*\s*)*setPending\(null\);\s*setRereadError\(message\);\s*return;\s*\}/);
+  // 지금 결과가 그 변환의 결과일 때만 안내(한자를 제자리에서 바꾸면 사라진다)
+  assert.match(
+    raw,
+    /entry\.kind === "converted" &&\s*entry\.lastName === shown\.input\.lastName &&\s*entry\.name === shown\.input\.name &&\s*\(!entry\.hanjaIn\.name \|\| entry\.hanja === shown\.input\.hanja\) &&\s*\(!entry\.hanjaIn\.surname \|\| entry\.lastHanja === shown\.input\.lastHanja\);/
+  );
+  // 원문 세션은 메모리에만 — 주소·서명·저장소에 싣지 않는다
+  assert.doesNotMatch(code(read("src", "app", "evaluate", "evaluate-params.ts")), /nameSource|hanja-name"/);
+  // 알림 영역(role="status")은 하단 띠 하나 그대로(안내 묶음의 role 은 HanjaNameNotice 파일에만)
+  assert.equal([...code(raw).matchAll(/role="(status|alert)"/g)].length, 1);
+});
+
+test("K1 결과 안내 — h1·단추 묶음 바로 뒤, 요약 위. 읽은 결과는 라이브가 아닌 글(인쇄), 소리 단추·안내 한 줄은 data-hide-print, 짧은 카드는 쪽 경계에서 가르지 않는다", () => {
+  const result = read(...RESULT);
+  assert.match(
+    result,
+    /<ResultActions data=\{data\} input=\{input\} \/>\s*<\/div>\s*\{\/\*[^*]*\*\/\}\s*\{nameNotice && \(\s*<HanjaNameNotice\s+view=\{nameNotice\.view\}\s+where="result"/
+  );
+  assert.ok(result.indexOf("<HanjaNameNotice") < result.indexOf("{data.summary}"), "요약 위");
+  const notice = read(...NAME_NOTICE);
+  const resultBranch = /if \(where === "result"\) \{([\s\S]*?)\n {2}\}\n/.exec(notice);
+  assert.ok(resultBranch, "결과 갈래를 찾지 못했다");
+  assert.match(resultBranch[1], /<div className="print:break-inside-avoid" style=\{resultCardStyle\}>\s*<p style=/);
+  assert.match(resultBranch[1], /<div data-hide-print>\s*\{view\.hint && /);
+  assert.doesNotMatch(resultBranch[1], /role="status"/, "새로 그려지는 결과 화면 — 처음부터 글이 든 알림 영역은 두지 않는다");
+});
+
+test("K1 안내 묶음(HanjaNameNotice) — 알림 영역은 늘 두고 글만, 막힘은 그때 끼우는 alert, 단추 묶음은 role=group + 보이는 이름, aria-pressed, 44px, 접기", () => {
+  const notice = read(...NAME_NOTICE);
+  const c = code(notice);
+  assert.match(c, /<p role="status" style=\{view\?\.status \? \{ \.\.\.noteText, marginTop: 8 \} : emptyStatus\}>\s*\{view\?\.status \?\? ""\}/);
+  assert.doesNotMatch(c, /&& \(\s*<p[^>]*role="status"/, "알림 영역을 조건으로 끼우지 않는다");
+  assert.match(c, /\{view\?\.alert && \(\s*<p id=\{noticeAlertId\(idBase\)\} role="alert"/);
+  assert.match(c, /<p id=\{noticeTextId\(idBase\)\} style=/, "읽은 결과·고르기 — 라이브 아님, 칸이 aria-describedby 로 잇는다");
+  assert.match(c, /<span id=\{labelId\} style=\{groupLabelStyle\}>\s*\{group\.label\}\s*<\/span>\s*<div role="group" aria-labelledby=\{labelId\}/);
+  assert.match(c, /aria-pressed=\{option\.selected\}\s*aria-label=\{option\.label\}/);
+  assert.match(c, /minWidth: 44,\s*minHeight: 44,/);
+  assert.match(c, /display: "flex", flexWrap: "wrap"/);
+  assert.match(c, /const alertText: CSSProperties = \{ \.\.\.noteText, color: "var\(--color-amber-warm-700\)" \};/);
+  // 눌린 단추 글자 — teal-800 / teal-50(4.5:1 이상 — 위 '새 컴포넌트의 작은 글씨' 표와 같은 짝)
+  assert.match(c, /background: selected \? "var\(--color-teal-50\)" : "var\(--color-surface\)",\s*color: selected \? "var\(--color-teal-800\)" : "var\(--color-text\)",/);
+  // 문장은 lib/hanja-name-text 에서만 받는다
+  assert.match(notice, /from "@\/lib\/hanja-name-text";/);
+  assert.doesNotMatch(c, /fetch\(|requestReadingTable/);
+});
+
+test("K1 입력 폼 — 역색인은 칸에 한자가 있을 때만 받고, 한자로 친 칸만 칸 줄을 숨긴다(한글로 친 칸·서버 400·시드 안내는 그대로)", () => {
+  const input = code(read(...INPUT));
+  assert.match(input, /useEffect\(\(\) => \{\s*if \(hasHanjaNow\) void requestReadingTable\(\);\s*\}, \[hasHanjaNow\]\);/);
+  assert.equal([...input.matchAll(/requestReadingTable\(\)/g)].length, 2, "한자가 들어온 때 · [다시 불러오기]");
+  assert.match(input, /const surnameSlots = lastHasHanja \? \[\] : \(derived\.surname \?\? \[\]\)\.map\(asShown\);\s*const nameSlots = firstHasHanja \? \[\] : \(derived\.name \?\? \[\]\)\.map\(asShown\);/);
+  assert.match(input, /const lastHasHanja = hasHanja\(lastName\);\s*const firstHasHanja = hasHanja\(firstName\);/, "지금 칸 값(원문)으로 가른다");
+  // 서버 400 문장·시드 안내는 칸 줄 숨김과 무관하게 그린다(조건에 한자 갈래가 없다)
+  assert.match(input, /\{shownError && \(\s*<p id=\{errorId\} role="alert" style=\{slotAlertStyle\}>/);
+  assert.match(input, /\{seedRejected\.map\(\(item\) => \(/);
+  // 안내 묶음은 늘 둔다(알림 영역이 문서에 있게) — 칸 줄 앞
+  assert.match(input, /<HanjaNameNotice\s+view=\{noticeView\}\s+where="form"\s+idBase=\{noticeIdBase\}/);
+  assert.doesNotMatch(input, /\{noticeView && \(\s*<HanjaNameNotice/);
+  // 음절 파일 요청 목록은 그대로(위 '이름을 칠 때는 음절 파일을 받지 않는다' 테스트) — 변환은 음절 파일을 받지 않는다
+  assert.doesNotMatch(functionBody(read(...INPUT), "handleSubmit"), /requestPick|requestReadingTable/);
+  // 칸 줄 머리말 주석의 옛 'K1 은 설계 중이라 막는다'는 지웠다
+  assert.doesNotMatch(read(...INPUT), /설계 중이라 지금은 한자·영문을 까닭과 함께 막는다/);
+});
+
+test("K1 홈 Hero — 표·규칙 모듈(convertNameEntry·역색인 저장소)을 import 하지 않고 받지도 않는다. 막을 때는 격자 줄 아래 alert(성씨 칸과 같은 꼴)", () => {
+  const raw = read(...HERO);
+  const hero = code(raw);
+  assert.doesNotMatch(hero, /lib\/hanja-name"|lib\/hanja-reading-store|convertNameEntry|requestReadingTable|requestPick|\bfetch\(/);
+  assert.match(raw, /import \{ EVALUATE_NAME_MAX_LENGTH, hanjaNameProblem, hasHanja \} from "@\/lib\/hanja-name-script";/);
+  assert.match(raw, /import \{ HERO_HANJA_NOTE, NAME_SCRIPT_ONLY \} from "@\/lib\/hanja-name-text";/);
+  // 평가 단추 — 이동(start) 전에 나눈 성·이름을 검사
+  const click = /const parts = splitFullName\(evalQuery\);([\s\S]*?)start\(\{\s*mode: "evaluate"/.exec(hero);
+  assert.ok(click, "평가 단추의 검사를 찾지 못했다");
+  assert.match(click[1], /hanjaNameProblem\(parts\.lastName, SURNAME_MAX_LENGTH\)/);
+  assert.match(click[1], /notifyField\(evalQueryRef\.current\);\s*return;/);
+  assert.match(hero, /<p\s+id=\{fieldId\("evalQuery-error"\)\}\s+role="alert"\s+style=\{\{ \.\.\.fieldErrorStyle, margin: "-4px 0 12px" \}\}/);
+  assert.match(hero, /aria-describedby=\{\s*evalError \? fieldId\("evalQuery-error"\) : undefined\s*\}/);
+  assert.match(hero, /evalError \|\| \(evaluateTried && !evalQuery\.trim\(\)\)\s*\? "sumi-field sumi-field--needs"/);
+  assert.match(hero, /\{hasHanja\(evalQuery\) && <div>\{HERO_HANJA_NOTE\}<\/div>\}/);
+  // 나누기 모듈은 표·규칙 모듈을 import 하지 않는다(홈 JS 에 실리지 않게)
+  assert.doesNotMatch(code(read(...NAME_SCRIPT)), /from "\.\/hanja-name"/);
 });

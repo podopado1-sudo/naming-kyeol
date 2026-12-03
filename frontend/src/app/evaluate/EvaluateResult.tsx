@@ -12,7 +12,7 @@
  * - 응답에 hanjaSummary 가 없으면(옛 백엔드·한글 음절이 아닌 이름) 블록과 '이 글자로' 버튼 없이 예전 화면 그대로다.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { Clock, Download, Heart, Share2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -33,6 +33,8 @@ import {
   type RecalcErrorView,
   type SeenCombo,
 } from "@/components/design/HanjaSummaryBlock";
+import { HanjaNameNotice } from "@/components/design/HanjaNameNotice";
+import type { NameNoticeView } from "@/lib/hanja-name-text";
 import { toResourceGrade } from "@/components/design/resource-grade";
 import {
   FAVORITES_LIMIT,
@@ -124,6 +126,18 @@ export interface EvalRecalc {
   onSelectSeen: (sig: string) => void;
 }
 
+/**
+ * 한자로 넣은 이름을 한글 소리로 읽어 살펴본 결과의 안내(2026-12-03 — docs/plan-hanja-input-2026-11.md §28) — 부모(EvaluateClient)가
+ * 지금 결과가 그 변환의 결과일 때만 준다. 제목 아래·요약 위에 그린다(읽은 결과 한 줄은 인쇄, 소리 단추는 인쇄하지 않는다 — HanjaNameNotice).
+ */
+export interface EvalNameNotice {
+  view: NameNoticeView;
+  /** 소리 단추 — 키(readingKey) · 음절. 고른 소리로 다시 살펴본다(결과를 지우지 않는다) */
+  onPick: (key: string, syllable: string) => void;
+  /** 고른 소리로 다시 살펴보지 못한 까닭 */
+  error: string | null;
+}
+
 // ============================================================
 // 결과 페이지
 // ============================================================
@@ -132,6 +146,7 @@ export function EvaluateResultView({
   input,
   onReset,
   recalc,
+  nameNotice = null,
 }: {
   data: NameEvaluationResponse;
   /** 이 결과를 낸 입력 — 저장·공유·다음 단계 링크가 쓴다 (fullName을 잘라 쓰면 복성이 깨진다) */
@@ -139,7 +154,10 @@ export function EvaluateResultView({
   onReset: () => void;
   /** 한자를 바꿔 다시 계산하는 길 — 응답에 hanjaSummary 가 있을 때만 쓴다 */
   recalc?: EvalRecalc;
+  /** 한자로 넣은 이름을 소리로 읽어 살펴봤다 — 안내 한 줄과 소리 단추 */
+  nameNotice?: EvalNameNotice | null;
 }) {
+  const noticeId = useId();
   // 응답에 hanjaSummary 가 없으면(옛 백엔드·한글 음절이 아닌 이름) 블록도 '이 글자로' 버튼도 없다 — 예전 화면 그대로
   const summary = data.hanjaSummary ?? null;
   const change = summary && recalc ? recalc : null;
@@ -231,6 +249,16 @@ export function EvaluateResultView({
           </h1>
           <ResultActions data={data} input={input} />
         </div>
+        {/* 한자로 넣은 이름 — h1·단추 묶음 바로 뒤, 요약 위(라이브가 아닌 글 — 새로 그려지는 결과라 알림 영역에 두지 않는다) */}
+        {nameNotice && (
+          <HanjaNameNotice
+            view={nameNotice.view}
+            where="result"
+            idBase={noticeId}
+            onPick={nameNotice.onPick}
+            error={nameNotice.error}
+          />
+        )}
         <div
           style={{
             display: "inline-block",

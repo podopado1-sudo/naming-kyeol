@@ -13,6 +13,9 @@
  *   - 2026-11: 이름 Section 에 음절별 한자 칸(HanjaSlots)과 고르기 패널(HanjaPickerPanel) — docs/plan-hanja-input-2026-11.md
  *     §3-1·§8-6, 구현 기록 §23. 칸 상태는 저장하지 않고 (조합이 끝난 성·이름, 고른 것, 들고 온 글자)에서 매번 계산한다.
  *     음절 후보 파일은 이름을 칠 때 받지 않는다(칸을 열 때·주소로 온 한자·들고 온 글자·붙여넣기 — tests/evaluate-hanja-pages.test.mjs).
+ *   - 2026-12-03 한자 이름 입력(K1 — 같은 문서 §28): 성·이름 칸에 한자(金瑞潤)를 치면 한글 소리(김서윤)로 읽어 내고, 친 한자는 고른 한자로 함께
+ *     계산한다(lib/hanja-name.ts convertNameEntry · 안내 HanjaNameNotice). 한자로 친 칸은 칸 줄을 그리지 않는다(한글로 친 칸은 그대로).
+ *     칸의 글자를 바꿔 치우지 않는다(조합 중인 입력기가 끊긴다) — 제출할 때 바꾼 값으로 낸다.
  */
 "use client";
 
@@ -31,7 +34,6 @@ import { BookOpen, Leaf, Music } from "lucide-react";
 
 import {
   deriveSlots,
-  firstHanCodePoint,
   isHangulSyllables,
   pickSyllablesIn,
   seedChoices,
@@ -64,9 +66,14 @@ import {
   nameInputProblem,
   type NameInputProblem,
 } from "@/lib/name-input";
+import { convertNameEntry, type ReadingOverrides } from "@/lib/hanja-name";
+import { hanjaNameProblem, hasHanja } from "@/lib/hanja-name-script";
+import { NAME_SCRIPT_ONLY, nameNoticeView, submitReadingLabel } from "@/lib/hanja-name-text";
+import { requestReadingTable, useReadingStore } from "@/lib/hanja-reading-store";
 import { todayKst } from "@/lib/ohaeng";
 import type { HanjaFact } from "@/lib/types";
 
+import { HanjaNameNotice, noticeAlertId, noticeTextId } from "./HanjaNameNotice";
 import { HanjaPickerPanel } from "./HanjaPickerPanel";
 import { HanjaSlots, slotButtonId, slotKey } from "./HanjaSlots";
 
@@ -82,6 +89,11 @@ export type EvalSubmitPayload = {
   hanja?: string;
   /** 고른 성씨 한자(선택) — 칸마다 한 글자 / `*` */
   lastHanja?: string;
+  /**
+   * 한자로 넣은 이름(2026-12-03)을 한글 소리로 바꿔 낸 경우의 원문 — 칸에 친 그대로(NFC 전)와 고른 소리.
+   * 결과 화면이 '넣은 ‘金瑞潤’ 이름을 …' 안내와 소리 단추를 그린다. evaluate-params 는 보지 않는다(서명·주소에 들어가지 않는다)
+   */
+  nameSource?: { lastName: string; firstName: string; overrides: ReadingOverrides };
 };
 
 /** 폼 초기값 — 비어 있는 성별·톤("")은 미선택으로 시작한다 */
@@ -129,22 +141,23 @@ function settleable(value: string): string | null {
 // ── 성·이름 칸 검사(순수 함수) — 시작 ─────────────────────────────
 // 2026-11-27 evaluate-input-validation: 옛 폼은 /^[가-힣ㄱ-ㅎㅏ-ㅣ]*$/ 를 다듬지 않은 값에 걸어 낱자모('ㅋㅋ')는 제출되고,
 // 끝 공백('김 ')·영문 성('Kim')은 까닭 없이 '이름을 입력해주세요'로 잠겼다(성 칸 경고·aria-invalid 없음). 다듬기·판정·문구는
-// lib/name-input 하나를 쓴다(서버도 나중에 같은 검사를 넣는다). 한자 이름 입력(K1)은 설계 중이라 지금은 한자·영문을 까닭과 함께 막는다.
+// lib/name-input 하나를 쓴다(서버도 같은 검사 — BE-3 NameInput.cs).
+// 한자 이름 입력(K1, 2026-12-03 — docs/plan-hanja-input-2026-11.md §28): 이 폼은 한자로 친 이름(金瑞潤)을 한글 소리로 읽어 낸다. 한자가 든 칸은
+// 한자를 자리 표시로 바꾼 값으로 같은 검사를 하고(lib/hanja-name-script hanjaNameProblem — '瑞 潤' 띄어쓰기·'瑞潤1'·'瑞ㅇ' 은 한글로 친 이름과
+// 같은 까닭), 한글·한자 밖의 글자는 '한글이나 한자로만'(lib/hanja-name-text NAME_SCRIPT_ONLY — 공용 '한글로만'은 한자를 받지 않는 다른 도구의 말).
+// 소리 읽기(자료·사전에 없음·소리 고르기)는 이 구역 밖에서 구해(convertNameEntry) 단추 글만 submitLabel 에 넘기고, 안내는 HanjaNameNotice 가 한다.
 // tests/fix1127-evaluate-input.test.mjs 가 이 구역(시작·끝 줄 사이)을 떼어 값으로 돌려 본다 — import 없이 쓰는 이름은
-// lib/name-input 의 넷과 firstHanCodePoint 뿐이어야 한다.
+// lib/name-input 의 넷 · lib/hanja-name-script 의 hasHanja·hanjaNameProblem · lib/hanja-name-text 의 NAME_SCRIPT_ONLY 뿐이어야 한다.
 
 /** 이름 칸 글자 수 — 서버(NameEvaluateRequestDto.Name)가 1~10자를 받는다 */
 const NAME_MAX_LENGTH = 10;
 
 type NameField = "lastName" | "firstName";
 
-const NAME_FIELDS: Record<NameField, { label: string; max: number }> = {
-  lastName: { label: "성씨", max: SURNAME_MAX_LENGTH },
-  firstName: { label: "이름", max: NAME_MAX_LENGTH },
+const NAME_FIELDS: Record<NameField, { label: string; max: number; target: "surname" | "name" }> = {
+  lastName: { label: "성씨", max: SURNAME_MAX_LENGTH, target: "surname" },
+  firstName: { label: "이름", max: NAME_MAX_LENGTH, target: "name" },
 };
-
-/** 한자를 넣었을 때 덧붙이는 길 안내 — 이 폼의 한자는 한글 이름 아래의 칸 줄에서 고른다 */
-const HANJA_GOES_IN_SLOTS = "한자는 한글로 넣은 뒤 아래 한자 칸에서 고를 수 있어요.";
 
 /** 제출 단추 글 — 칸마다 까닭 하나(성씨 칸부터) */
 const SUBMIT_READY = "이 이름 살펴보기";
@@ -168,12 +181,17 @@ const SUBMIT_LABELS: Record<NameField, Record<NameInputProblem, string>> = {
 interface NameFieldCheck {
   /** 다듬은 값(앞뒤 공백 제거·NFC) — 미리보기·글자 수·제출에 쓴다 */
   value: string;
+  /** 한자가 든 칸 — 문제는 한자를 자리 표시로 바꾼 값의 것(한자만으로는 문제가 아니다) */
+  hanja: boolean;
   problem: NameInputProblem | null;
 }
 
 function checkNameField(field: NameField, raw: string): NameFieldCheck {
   const value = cleanNameInput(raw);
-  return { value, problem: nameInputProblem(value, NAME_FIELDS[field].max) };
+  const { max } = NAME_FIELDS[field];
+  // 한자 판정은 칸의 원문으로(NFC 를 거치면 호환 한자가 통합 한자로 바뀐다 — 판정 결과는 같지만 한 갈래로 둔다)
+  const hanja = hasHanja(raw);
+  return { value, hanja, problem: hanja ? hanjaNameProblem(raw, max) : nameInputProblem(value, max) };
 }
 
 /**
@@ -188,17 +206,20 @@ function shownProblem(check: NameFieldCheck, jamoSettled: boolean): NameInputPro
 function nameFieldWarning(field: NameField, check: NameFieldCheck, jamoSettled: boolean): string | null {
   const problem = shownProblem(check, jamoSettled);
   if (problem === null || problem === "empty") return null;
-  const { label, max } = NAME_FIELDS[field];
-  const text = nameInputMessage(problem, label, max);
-  return problem === "not-hangul" && firstHanCodePoint(check.value) ? `${text} ${HANJA_GOES_IN_SLOTS}` : text;
+  const { label, max, target } = NAME_FIELDS[field];
+  // 이 폼은 한자도 받는다 — 한글·한자 밖의 글자(영문·숫자·기호)만 막는다
+  return problem === "not-hangul" ? NAME_SCRIPT_ONLY[target] : nameInputMessage(problem, label, max);
 }
 
-/** 제출 단추 글 — 둘 다 비면 '이름을 입력해주세요'(옛 문구), 그 밖에는 성씨 칸의 까닭부터 */
-function submitLabel(last: NameInputProblem | null, first: NameInputProblem | null): string {
+/**
+ * 제출 단추 글 — 둘 다 비면 '이름을 입력해주세요'(옛 문구), 그 밖에는 성씨 칸의 까닭부터. 칸 문제가 없을 때만 한자 쪽 까닭
+ * (`reading` — 소리를 확인하는 중·골라 주세요·사전에 없음·자료를 받지 못함, lib/hanja-name-text submitReadingLabel)
+ */
+function submitLabel(last: NameInputProblem | null, first: NameInputProblem | null, reading: string | null = null): string {
   if (last === "empty" && first === "empty") return SUBMIT_LABELS.firstName.empty;
   if (last !== null) return SUBMIT_LABELS.lastName[last];
   if (first !== null) return SUBMIT_LABELS.firstName[first];
-  return SUBMIT_READY;
+  return reading ?? SUBMIT_READY;
 }
 // ── 성·이름 칸 검사 — 끝 ─────────────────────────────────────────
 
@@ -434,6 +455,7 @@ export function EvaluateInputPage({
   pick = null,
   onPickDismiss,
   fieldError = null,
+  onNameEdit,
 }: {
   seed?: InitialSeed;
   onSubmit?: (payload: EvalSubmitPayload) => void;
@@ -444,6 +466,8 @@ export function EvaluateInputPage({
   onPickDismiss?: () => void;
   /** 서버가 틀렸다고 알려 준 한자 칸 — 그 칸을 열고 문장을 칸 줄 아래에 적는다 */
   fieldError?: EvalFieldError | null;
+  /** 성·이름 칸을 고쳤다 — 주소로 온 한자 이름을 바꾸는 동안 고친 값을 덮어쓰지 않게(EvaluateClient) */
+  onNameEdit?: () => void;
 }) {
   const [lastName, setLastName] = useState(seed?.lastName ?? "");
   const [firstName, setFirstName] = useState(seed?.firstName ?? "");
@@ -553,6 +577,7 @@ export function EvaluateInputPage({
     if (field === "lastName") setLastName(value);
     else setFirstName(value);
     if (fieldError) setHiddenError(fieldError.id);
+    onNameEdit?.();
     scheduleSettle({ lastName, firstName, [field]: value });
   }
 
@@ -602,8 +627,13 @@ export function EvaluateInputPage({
   const waitingKeys = new Set(waitingSeeds.keys());
   const asShown = (slot: HanjaSlot): HanjaSlot =>
     waitingKeys.has(slotKey(slot)) ? { ...slot, state: "checking", character: null, fact: null } : slot;
-  const surnameSlots = (derived.surname ?? []).map(asShown);
-  const nameSlots = (derived.name ?? []).map(asShown);
+  // 한자로 친 칸은 칸 줄을 만들지 않는다(그 칸의 한자는 친 글자가 정한다 — 안내 묶음이 읽은 소리를 알린다). 한글로 친 칸의 칸 줄·주소로 온 한자·#pick 은
+  // 그대로 그린다(성씨만 金 이고 이름이 '서윤'이면 이름 칸 줄에서 고른 한자가 함께 나간다). 지금 칸 값으로 가른다 — settled 에 남은 직전 한글 값으로
+  // 한자 칸의 칸 줄을 그리지 않게
+  const lastHasHanja = hasHanja(lastName);
+  const firstHasHanja = hasHanja(firstName);
+  const surnameSlots = lastHasHanja ? [] : (derived.surname ?? []).map(asShown);
+  const nameSlots = firstHasHanja ? [] : (derived.name ?? []).map(asShown);
   const allSlots = [...surnameSlots, ...nameSlots];
   // 색인을 받은 뒤에 칸 줄을 그린다 — 잠긴 칸이 잠깐 '자동'으로 보이지 않게(받지 못했으면 색인 없이 그린다)
   const slotsReady = store.index !== null || store.indexFailed;
@@ -752,7 +782,44 @@ export function EvaluateInputPage({
   const firstWarning = nameFieldWarning("firstName", firstCheck, firstJamoSettled);
   const total = (lastCheck.value + firstCheck.value).replace(/\s/g, "").length;
   const tooLong = total > 5;
-  const canSubmit = lastCheck.problem === null && firstCheck.problem === null;
+
+  // ── 한자로 친 이름(K1, 2026-12-03) ──
+  // 역색인(고정 주소 하나 — 요청에 이름이 없다)은 칸에 한자가 들어온 때에만 받는다. 음절 파일은 받지 않는다(위 ⓐ~ⓔ 그대로).
+  // 판정은 칸의 원문(NFC 전 — 호환 한자 힌트)으로. 화면(안내·막힌 칸 표시)은 칸 줄을 맞춘 값(committed)으로 정해 한자 키를 칠 때마다
+  // 글이 바뀌지 않게 하고, 제출(canSubmit·보낼 값)은 지금 값으로 다시 계산한다(handleSubmit 이 칸 줄을 지금 값으로 다시 계산하는 것과 같다)
+  const reading = useReadingStore();
+  const [readingOverrides, setReadingOverrides] = useState<ReadingOverrides>({});
+  const hasHanjaNow = lastCheck.hanja || firstCheck.hanja;
+  useEffect(() => {
+    if (hasHanjaNow) void requestReadingTable();
+  }, [hasHanjaNow]);
+  const submitEntry = convertNameEntry({ lastName, name: firstName }, reading.table, readingOverrides);
+  const shownEntry = convertNameEntry(
+    { lastName: committed.lastName, name: committed.firstName },
+    reading.table,
+    readingOverrides
+  );
+  const noticeView = nameNoticeView(shownEntry, "form", reading);
+  const noticeIdBase = `${uid}-hanja-name`;
+  /** 한자 칸이 잇는 안내(읽은 결과·고르기·사전에 없음) — 칸 경고 문장과 함께 */
+  const hanjaDescribedBy = (warningId: string | undefined, hanjaField: boolean) =>
+    [
+      warningId,
+      hanjaField && noticeView?.alert ? noticeAlertId(noticeIdBase) : undefined,
+      hanjaField && noticeView?.text ? noticeTextId(noticeIdBase) : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const readingLabel = hasHanjaNow ? submitReadingLabel(submitEntry, reading) : null;
+
+  // 한자가 없으면 지금 식 그대로. 한자가 있으면 소리로 바꾼 값(converted)이 같은 검사(빈 칸·길이 — 성 2·이름 10)를 지날 때만
+  const canSubmit = hasHanjaNow
+    ? submitEntry.kind === "converted" &&
+      nameInputProblem(submitEntry.lastName, SURNAME_MAX_LENGTH) === null &&
+      nameInputProblem(submitEntry.name, NAME_MAX_LENGTH) === null
+    : lastCheck.problem === null && firstCheck.problem === null;
+  // 칸에 친 그대로 — 바꿔 낸 이름의 원문(결과 화면 안내·소리 단추)
+  const typedName = { lastName, firstName };
 
   // 낱자모가 남아 칸을 만들지 못한 값(한글이 아닌 글자·띄어쓰기는 칸 아래 경고가 알린다)
   const jamoPending = firstJamoSettled || lastJamoSettled;
@@ -766,15 +833,22 @@ export function EvaluateInputPage({
     // 확인을 기다리는 칸('확인 중' — 주소로 온 한자·들고 온 글자)은 그 글자를 그대로 싣는다 — 서버가 다시 검사하고, 틀리면 400 으로 그 칸이 열린다
     const now = deriveSlots({ lastName, firstName }, choices, pick, store.index, store.files);
     keepCarried(now.name);
+    const picked = {
+      hanja: submitMarks(now.name, waitingSeeds, pick).join(""),
+      lastHanja: submitMarks(now.surname, waitingSeeds, pick).join(""),
+    };
+    // 한자로 친 이름 — 한글 소리로 바꾼 값을 낸다. 한자로 친 칸의 한자는 친 글자(read.hanja·lastHanja), 한글로 친 칸은 칸 줄에서 고른 것(picked)
+    const read = submitEntry.kind === "converted" ? submitEntry : null;
     onSubmit?.({
-      lastName,
-      firstName,
+      lastName: read ? read.lastName : lastName,
+      firstName: read ? read.name : firstName,
       birth,
       birthTime,
       gender,
       tone,
-      hanja: submitMarks(now.name, waitingSeeds, pick).join(""),
-      lastHanja: submitMarks(now.surname, waitingSeeds, pick).join(""),
+      hanja: read?.hanjaIn.name ? read.hanja : picked.hanja,
+      lastHanja: read?.hanjaIn.surname ? read.lastHanja : picked.lastHanja,
+      nameSource: read ? { ...typedName, overrides: readingOverrides } : undefined,
     });
   }
 
@@ -782,7 +856,7 @@ export function EvaluateInputPage({
   // 단추의 모양·글은 화면에 알린 문제로 정한다 — 한글을 치는 동안의 첫 자음(아직 알리지 않은 낱자모)에서는 바뀌지 않는다. 누를 수 있는지는 buttonReady
   const shownLast = shownProblem(lastCheck, lastJamoSettled);
   const shownFirst = shownProblem(firstCheck, firstJamoSettled);
-  const buttonLooksReady = shownLast === null && shownFirst === null && !loading;
+  const buttonLooksReady = shownLast === null && shownFirst === null && readingLabel === null && !loading;
 
   return (
     <>
@@ -871,8 +945,8 @@ export function EvaluateInputPage({
               }}
               onBlur={() => commitSettle({ lastName, firstName })}
               placeholder="예: 김"
-              invalid={lastWarning !== null}
-              describedBy={lastWarning !== null ? lastHintId : undefined}
+              invalid={lastWarning !== null || (lastHasHanja && noticeView?.invalid.surname === true)}
+              describedBy={hanjaDescribedBy(lastWarning !== null ? lastHintId : undefined, lastHasHanja)}
               ariaLabel="성"
             />
             <Input
@@ -888,8 +962,8 @@ export function EvaluateInputPage({
               }}
               onBlur={() => commitSettle({ lastName, firstName })}
               placeholder="예: 서윤"
-              invalid={firstWarning !== null}
-              describedBy={firstWarning !== null ? firstHintId : undefined}
+              invalid={firstWarning !== null || (firstHasHanja && noticeView?.invalid.name === true)}
+              describedBy={hanjaDescribedBy(firstWarning !== null ? firstHintId : undefined, firstHasHanja)}
               ariaLabel="이름"
             />
           </div>
@@ -921,6 +995,15 @@ export function EvaluateInputPage({
               if (e.key === "Escape" && !e.nativeEvent.isComposing && openSlot) closePanel();
             }}
           >
+            {/* 한자로 친 이름의 안내 — 알림 영역(자료 상태)은 늘 두고, 읽은 결과·소리 단추는 한자 칸의 aria-describedby 로 잇는다(HanjaNameNotice).
+                칸 줄 앞에 둔다 — 한자로 친 칸은 칸 줄이 없고 이 묶음이 그 자리다 */}
+            <HanjaNameNotice
+              view={noticeView}
+              where="form"
+              idBase={noticeIdBase}
+              onPick={(key, syllable) => setReadingOverrides((prev) => ({ ...prev, [key]: syllable }))}
+              onRetry={() => void requestReadingTable()}
+            />
             {allSlots.length > 0 && slotsReady && (
               <>
                 <div
@@ -960,8 +1043,8 @@ export function EvaluateInputPage({
                 {SLOTS_PREPARING}
               </p>
             )}
-            {nameSlots.length === 0 && !jamoPending && <p style={slotGuideStyle}>{SLOTS_EMPTY_GUIDE}</p>}
-            {jamoPending && <p style={slotGuideStyle}>{SLOTS_JAMO_NOTE}</p>}
+            {nameSlots.length === 0 && !jamoPending && !firstHasHanja && <p style={slotGuideStyle}>{SLOTS_EMPTY_GUIDE}</p>}
+            {jamoPending && !hasHanjaNow && <p style={slotGuideStyle}>{SLOTS_JAMO_NOTE}</p>}
 
             {slotsReady &&
               slotNotes.map((note) => (
@@ -1173,7 +1256,7 @@ export function EvaluateInputPage({
               }}
             >
               {/* 막힌 까닭을 칸마다 하나씩(성씨 칸부터) — 옛 단추는 성씨 칸이 틀려도 '이름을 입력해주세요'였다 */}
-              {loading ? "살펴보는 중이에요…" : submitLabel(shownLast, shownFirst)}
+              {loading ? "살펴보는 중이에요…" : submitLabel(shownLast, shownFirst, readingLabel)}
             </button>
             {buttonLooksReady && (
               <span className="sumi-stamp-name" aria-hidden>名</span>

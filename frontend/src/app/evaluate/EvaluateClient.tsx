@@ -70,9 +70,13 @@ import {
   type SeenEntry,
 } from "@/lib/hanja-recalc";
 import { RECALC_PROGRESS, recalcDoneNotice, seenShownNotice } from "@/lib/hanja-summary-text";
+import { convertNameEntry, type NameEntryResult, type ReadingOverrides } from "@/lib/hanja-name";
+import { NAME_READING_LOADING, nameNoticeView, noticeGroups } from "@/lib/hanja-name-text";
+import { getReadingSnapshot, requestReadingTable, useReadingStore } from "@/lib/hanja-reading-store";
 import type { HanjaFact, NameEvaluationResponse } from "@/lib/types";
 
 import {
+  applyNameConversion,
   canAutoEvaluate,
   evaluateHref,
   inputFromParams,
@@ -82,7 +86,7 @@ import {
   seedFromParams,
   type EvalInput,
 } from "./evaluate-params";
-import { EvaluateResultView } from "./EvaluateResult";
+import { EvaluateResultView, type EvalNameNotice } from "./EvaluateResult";
 
 const EMPTY_SIG = inputSignature(inputFromParams(new URLSearchParams()));
 
@@ -101,14 +105,29 @@ interface Shown {
   input: EvalInput;
 }
 
+/**
+ * 한자로 넣은 이름을 한글 소리로 바꿔 평가한 경우의 원문(2026-12-03 — docs/plan-hanja-input-2026-11.md §28) — 메모리에만 둔다.
+ * 결과 화면의 '넣은 ‘金瑞潤’ 이름을 …' 안내와 소리 단추가 이것으로 다시 변환해 그린다(지금 결과가 그 변환의 결과일 때만).
+ */
+interface NameSession {
+  /** 칸·주소에 넣은 그대로(NFC 전 — 호환 한자 힌트) */
+  raw: { lastName: string; name: string };
+  /** 고른 소리(lib/hanja-name readingKey → 음절) */
+  overrides: ReadingOverrides;
+}
+
 /** 서버에 묻고 있는(또는 곧 물을) 조합 */
 interface PendingRecalc {
   input: EvalInput;
   /** shown 에서 바뀐 칸들 — 블록이 응답을 기다리지 않고 그린다 */
   changes: PendingHanja;
-  /** 마지막으로 바꾼 칸 — 실패하면 그 칸 아래에 안내를 적는다 */
-  last: { target: SlotTarget; index: number; choice: HanjaChoice };
+  /** 마지막으로 바꾼 칸 — 실패하면 그 칸 아래에 안내를 적는다(소리 바꾸기는 null) */
+  last: { target: SlotTarget; index: number; choice: HanjaChoice } | null;
+  /** 결과 화면에서 소리를 바꿨다(rereadName) — 응답이 오면 이 원문·고른 소리가 안내의 기준이 된다 */
+  reread?: NameSession;
 }
+
+const NO_CHANGES: PendingHanja = { name: {}, surname: {} };
 
 type RecalcError = RecalcErrorView & {
   /** [다시 시도]가 다시 보낼 조합 */
@@ -145,6 +164,14 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
   const [seen, setSeen] = useState<SeenEntry<Shown>[]>([]);
   // 하단 띠의 한 줄 알림('다시 계산했어요 — …')
   const [notice, setNotice] = useState<string | null>(null);
+
+  // 한자로 넣은 이름(2026-12-03) — 바꿔 평가한 원문 · 주소로 온 한자 이름의 소리 자료를 기다리는 중 · 결과에서 소리를 바꾸지 못한 까닭
+  const [nameSession, setNameSession] = useState<NameSession | null>(null);
+  const [readingWait, setReadingWait] = useState(false);
+  const [rereadError, setRereadError] = useState<string | null>(null);
+  // 주소로 온 한자 이름의 자료를 기다리는 사이 폼의 성·이름을 고쳤다 — 그러면 바꾼 시드로 폼을 다시 띄우지 않는다(고친 값을 지우지 않게)
+  const nameEditedRef = useRef(false);
+  const reading = useReadingStore();
 
   // 마지막 요청 번호 — 늦게 도착한 이전 응답이 새 결과를 덮지 않게 한다
   const reqIdRef = useRef(0);
@@ -248,6 +275,8 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       setError(null);
       setFieldError(null);
       setSlow(false);
+      setReadingWait(false);
+      setRereadError(null);
       setLoading(true);
       try {
         const data = await evaluate({
@@ -269,11 +298,19 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
         const asked = inputSignature(input);
         cachePut(cacheRef.current, sig, entry);
         if (asked !== sig) cachePut(aliasRef.current, asked, sig, ALIAS_LIMIT);
+        // 소리를 바꿔 다시 살펴봤다 — 안내의 기준(고른 소리)도 이 결과로 옮긴다(같은 그리기에서 — 안내가 사라졌다 나타나지 않게)
+        if (attempt?.reread) setNameSession(attempt.reread);
         show(entry, attempt ? "recalc" : "first");
       } catch (err) {
         if (id !== reqIdRef.current) return;
         const message = err instanceof Error ? err.message : "평가 중 오류가 발생했어요.";
         if (attempt) {
+          if (attempt.reread) {
+            // 소리 바꾸기의 실패 — 결과는 마지막으로 계산이 끝난 이름 그대로 두고, 까닭은 안내 묶음 안에 적는다(눌린 단추도 그 이름으로 돌아간다)
+            setPending(null);
+            setRereadError(message);
+            return;
+          }
           // 재계산의 오류는 하단 띠에 올리지 않는다(그 띠는 닫기가 없다). pending 을 지워 블록을 마지막으로 계산이 끝난 조합으로
           // 되돌리고, 그 칸 아래에 까닭을 적는다. 서버가 칸을 짚었으면(400 의 target·slot) 그 칸을 연다
           const slotCount = (target: SlotTarget) => (target === "name" ? input.name : input.lastName).length;
@@ -286,7 +323,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
             err.slot < slotCount(err.target)
               ? { target: err.target, index: err.slot }
               : null;
-          const at = pointed ?? attempt.last;
+          const at = pointed ?? attempt.last ?? { target: "name" as const, index: 0 };
           // 그 칸에 무엇을 넣으려 했나 — 서버가 짚은 칸이 이번에 바꾼 칸이 아니면 글자를 대지 않는다
           const choice = (at.target === "name" ? attempt.changes.name : attempt.changes.surname)[at.index];
           setPending(null);
@@ -332,6 +369,9 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       const sig = inputSignature(input);
       if (sig === urlSigRef.current) return; // 우리가 replace로 쓴 URL이거나 이미 처리한 URL
       urlSigRef.current = sig;
+      setNameSession(null);
+      setReadingWait(false);
+      nameEditedRef.current = false;
       setSeed(seedFromParams(params));
       setFormKey((k) => k + 1);
       if (canAutoEvaluate(input)) {
@@ -347,6 +387,41 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       setSlow(false);
       setError(null);
       setFieldError(null);
+
+      // 한자로 넣은 이름(金瑞潤 — 홈 Hero·옛 찜·공유 링크·손으로 쓴 주소, 2026-12-03) — 한글 소리로 바꿔 그 값으로 평가한다.
+      // 원문 시드의 폼을 먼저 띄우고(소리 자료를 받는 동안 하단 띠가 알리고 제출을 잠근다), 바꾸면 바꾼 시드로 폼을 다시 띄운 뒤 평가 한 번.
+      // 주소는 미리 고치지 않는다 — 평가 뒤 show() 가 응답의 정규 꼴로 고쳐 쓴다(urlSigRef 로 다시 평가하지 않는다).
+      // 못 바꾸면(소리 고르기·사전에 없음·칸 검사·자료를 받지 못함) 원문 폼에 맡긴다 — 폼이 같은 변환으로 까닭을 알린다
+      const raw = { lastName: input.lastName, name: input.name };
+      const first = convertNameEntry(raw, getReadingSnapshot().table);
+      if (first.kind === "plain") return;
+      const id = reqIdRef.current;
+      const settle = (entry: NameEntryResult) => {
+        setReadingWait(false);
+        // 그 사이 폼의 성·이름을 고쳤으면 바꾼 시드로 다시 띄우지 않는다(고친 값이 사라진다)
+        if (entry.kind !== "converted" || nameEditedRef.current) return;
+        const nextParams = applyNameConversion(params, entry);
+        const next = inputFromParams(nextParams);
+        setSeed(seedFromParams(nextParams));
+        setFormKey((k) => k + 1);
+        if (!canAutoEvaluate(next)) return; // 성만·이름만 있는 주소 — 바꾼 값으로 폼만 채운다
+        setPendingPick(null);
+        setNameSession({ raw, overrides: {} });
+        void run(next);
+      };
+      if (first.kind !== "needs-table") {
+        settle(first);
+        return;
+      }
+      setReadingWait(true);
+      void requestReadingTable().then((table) => {
+        if (id !== reqIdRef.current) return; // 그 사이 다른 주소·제출·'다른 이름 평가하기'가 왔다
+        if (!table) {
+          setReadingWait(false);
+          return;
+        }
+        settle(convertNameEntry(raw, table));
+      });
     },
     [dropRecalc, run]
   );
@@ -354,6 +429,9 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
   function handleSubmit(payload: EvalSubmitPayload) {
     // 들고 온 글자는 제출할 때까지만 — 칸에 들어갔다면 payload 의 hanja 에 이미 실려 있다
     setPendingPick(null);
+    // 한자로 친 이름을 바꿔 낸 경우 그 원문 — 결과 화면의 안내·소리 단추(한글로 낸 이름이면 지운다)
+    const source = payload.nameSource;
+    setNameSession(source ? { raw: { lastName: source.lastName, name: source.firstName }, overrides: source.overrides } : null);
     void run(inputFromPayload(payload));
   }
 
@@ -379,6 +457,9 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
     setSlow(false);
     setError(null);
     setFieldError(null);
+    setNameSession(null);
+    setReadingWait(false);
+    setRereadError(null);
     setSeed(last ? { ...seedFromInput(last), firstName: "", hanja: "" } : undefined);
     setFormKey((k) => k + 1);
     urlSigRef.current = EMPTY_SIG;
@@ -456,6 +537,48 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
 
   const seenCombos = useMemo<SeenCombo[]>(() => seen.map((e) => ({ sig: e.sig, data: e.value.data })), [seen]);
 
+  /**
+   * 결과 화면의 소리 단추 — 고른 소리로 바꾼 이름을 다시 살펴본다(2026-12-03). 결과를 지우지 않는 길(제자리 재계산과 같다):
+   * 0.4초 묶기 · 받아 둔 응답이면 서버를 부르지 않음 · 기다리는 동안 대기 배지·aria-busy · 실패하면 마지막 결과 그대로(까닭은 안내 묶음 안에).
+   * 안내 묶음은 그동안 사라지지 않으므로 누른 단추에 포커스가 남는다.
+   */
+  function rereadName(key: string, syllable: string) {
+    if (!shown || !nameSession) return;
+    const base = pending?.reread ?? nameSession;
+    const session: NameSession = { raw: base.raw, overrides: { ...base.overrides, [key]: syllable } };
+    const entry = convertNameEntry(session.raw, reading.table, session.overrides);
+    if (entry.kind !== "converted") return;
+    const params = new URLSearchParams(evaluateHref(shown.input, { withBirth: true }).slice("/evaluate?".length));
+    const next = inputFromParams(applyNameConversion(params, entry));
+    setRereadError(null);
+    const sig = inputSignature(next);
+    // 지금 결과로 돌아오거나 받아 둔 응답이 있으면 startRecalc 가 서버를 부르지 않고 바로 확정한다 — 안내의 기준도 바로 옮긴다
+    if (sig === inputSignature(shown.input) || cacheRef.current.has(aliasRef.current.get(sig) ?? sig)) setNameSession(session);
+    startRecalc({ input: next, changes: NO_CHANGES, last: null, reread: session }, RECALC_DEBOUNCE_MS);
+  }
+
+  // 결과 화면의 안내 — 지금 결과가 그 변환의 결과일 때만(한자를 제자리에서 바꾸면 사라지고, 그 조합으로 돌아오면 다시 보인다)
+  let nameNotice: EvalNameNotice | null = null;
+  if (shown && nameSession) {
+    const entry = convertNameEntry(nameSession.raw, reading.table, nameSession.overrides);
+    const matches =
+      entry.kind === "converted" &&
+      entry.lastName === shown.input.lastName &&
+      entry.name === shown.input.name &&
+      (!entry.hanjaIn.name || entry.hanja === shown.input.hanja) &&
+      (!entry.hanjaIn.surname || entry.lastHanja === shown.input.lastHanja);
+    const view = matches ? nameNoticeView(entry, "result") : null;
+    if (view) {
+      // 기다리는 소리가 있으면 단추는 그 소리를 눌린 것으로(글은 아직 지금 결과의 이름)
+      const waiting = pending?.reread ? convertNameEntry(pending.reread.raw, reading.table, pending.reread.overrides) : null;
+      nameNotice = {
+        view: waiting?.kind === "converted" ? { ...view, groups: noticeGroups(waiting.chars) } : view,
+        onPick: rereadName,
+        error: rereadError,
+      };
+    }
+  }
+
   // 응답이 5초 넘게 없으면 콜드스타트 안내 (60초에서 api.ts가 끊는다)
   useEffect(() => {
     if (!loading) return;
@@ -470,9 +593,11 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
       ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요."
       : pending
         ? RECALC_PROGRESS
-        : loading
-          ? "평가 중..."
-          : notice;
+        : readingWait
+          ? NAME_READING_LOADING
+          : loading
+            ? "평가 중..."
+            : notice;
 
   return (
     <>
@@ -486,6 +611,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
           data={shown.data}
           input={shown.input}
           onReset={handleReset}
+          nameNotice={nameNotice}
           recalc={{
             pending: pending?.changes ?? null,
             error: recalcError,
@@ -508,10 +634,13 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
             key={formKey}
             seed={seed}
             onSubmit={handleSubmit}
-            loading={loading}
+            loading={loading || readingWait}
             pick={confirmedPick}
             onPickDismiss={() => setPendingPick(null)}
             fieldError={fieldError}
+            onNameEdit={() => {
+              nameEditedRef.current = true;
+            }}
           />
           <EvaluateAbout />
           {guide}
