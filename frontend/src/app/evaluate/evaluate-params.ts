@@ -123,6 +123,32 @@ export function canAutoEvaluate(i: EvalInput): boolean {
   return nameInputProblem(i.lastName, SURNAME_MAX_LENGTH) === null && nameInputProblem(i.name, EVAL_NAME_MAX_LENGTH) === null;
 }
 
+/**
+ * 한자로 넣은 이름을 한글 소리로 바꾼 결과(lib/hanja-name.ts convertNameEntry 의 converted)를 주소 파라미터에 반영한다(2026-12-03 — 설계 §28).
+ * - lastName·name 은 바꾼 한글(빈 값은 지운다).
+ * - 한자로 넣은 칸의 한자는 바꾼 결과(hanja·lastHanja — 빈 값이면 지운다. 성씨 표로 읽은 성씨는 서버가 접는 표의 한자라 싣지 않는다).
+ *   한글로 넣은 칸은 주소에 있던 한자를 그대로 둔다 — `lastName=金&name=서윤&hanja=瑞潤` 의 hanja 는 원문으로는 버려지고(hanjaPair — 상대 쪽이
+ *   한글 음절이 아니다) 바꾼 뒤 다시 읽으면 살아난다.
+ * 나머지(생년월일·성별·톤)는 그대로. 받은 파라미터는 고치지 않고 새 것을 돌려준다. 바꾼 입력은 inputFromParams(applyNameConversion(…)) 로
+ * 만든다 — 그래야 평가 뒤 show() 가 쓰는 정규 꼴 서명과 같아 평가가 한 번만 돈다(tests/evaluate-params.test.mjs).
+ * lib/hanja-name 을 import 하지 않는다(이 모듈은 여러 화면이 읽는다 — 변환 코드를 싣지 않게 꼴만 적는다).
+ */
+export function applyNameConversion(
+  p: URLSearchParams,
+  c: { lastName: string; name: string; hanja: string; lastHanja: string; hanjaIn: { surname: boolean; name: boolean } }
+): URLSearchParams {
+  const next = new URLSearchParams(p);
+  const put = (key: string, value: string) => {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  };
+  put("lastName", c.lastName);
+  put("name", c.name);
+  if (c.hanjaIn.name) put("hanja", c.hanja);
+  if (c.hanjaIn.surname) put("lastHanja", c.lastHanja);
+  return next;
+}
+
 /** 링크를 만들 때의 입력 — 한자는 없어도 된다(추천 결과에서 평가로 넘어가는 링크처럼 한자를 고른 적 없는 자리) */
 export type EvalLinkInput = Omit<EvalInput, "hanja" | "lastHanja"> &
   Partial<Pick<EvalInput, "hanja" | "lastHanja">>;

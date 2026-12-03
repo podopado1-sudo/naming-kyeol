@@ -187,3 +187,50 @@ test("'김 철 이서윤' → 아버지 김 + 철 · 어머니 이 + 서윤", ()
   assert.deepEqual(splitParentName(father), { surname: "김", name: "철" });
   assert.deepEqual(splitParentName(mother), { surname: "이", name: "서윤" });
 });
+
+// ─── 한자로 넣은 이름(2026-12-03 — /evaluate 가 한글 소리로 읽는다, docs/plan-hanja-input-2026-11.md §28) ───
+// 호환 한자·BMP 밖 글자는 String.fromCodePoint 로만 적는다(글자로 적으면 편집 도구의 NFC 가 통합 한자로 바꾼다)
+import { COMPOUND_SURNAME_HANJA } from "../src/lib/name-split.ts";
+
+const U = (...cps) => String.fromCodePoint(...cps);
+
+/** [입력, 성, 이름] — 한자·섞인 입력 */
+const HANJA_CASES = [
+  ["金瑞潤", "金", "瑞潤"],
+  ["南宮瑞潤", "南宮", "瑞潤"],
+  ["南宮 瑞潤", "南宮", "瑞潤"],
+  ["南宮瑞", "南宮", "瑞"],
+  ["南宮", "南", "宮"], // 두 글자는 복성으로 읽지 않는다(이름이 없다)
+  ["皇甫瑞", "皇甫", "瑞"], // 한자 복성은 3자도 복성(황보라처럼 1자 성으로 읽을 일이 없다)
+  ["金 瑞潤", "金", "瑞潤"],
+  ["김瑞潤", "김", "瑞潤"],
+  ["金서윤", "金", "서윤"],
+  [U(0x20000) + "瑞潤", U(0x20000), "瑞潤"], // 확장 B 글자 — 서로게이트 쌍을 가르지 않는다
+  [U(0x20000) + " 瑞潤", U(0x20000), "瑞潤"], // 띄어 쓴 한 글자(코드포인트 하나)
+  ["朴" + U(0xf90a) + "順", "朴", U(0xf90a) + "順"], // 호환 코드는 넣은 그대로(소리 힌트)
+];
+
+for (const [input, lastName, name] of HANJA_CASES) {
+  test(`splitFullName — 한자 ${JSON.stringify(input)}`, () => {
+    assert.deepEqual(splitFullName(input), { lastName, name });
+  });
+}
+
+test("한자 복성 — 대표 한자 표(index.json surnames)의 두 글자 항목과 같고 COMPOUND_SURNAMES 와 같은 차례", () => {
+  const index = JSON.parse(readFileSync(fileURLToPath(new URL("../public/data/hanja-pick/v1/index.json", import.meta.url)), "utf8"));
+  assert.deepEqual(COMPOUND_SURNAME_HANJA, COMPOUND_SURNAMES.map((s) => index.surnames[s]));
+  for (const h of COMPOUND_SURNAME_HANJA) assert.equal(h, h.normalize("NFC"), h);
+});
+
+test("호환 코드로 적힌 복성도 알아보고, 돌려주는 값은 넣은 코드포인트 그대로(諸 U+FA22 · 切 U+FA00)", () => {
+  const zhuge = U(0xfa22) + "葛";
+  assert.equal(zhuge.normalize("NFKC"), "諸葛");
+  assert.deepEqual(splitFullName(zhuge + "亮"), { lastName: zhuge, name: "亮" });
+  assert.deepEqual(splitFullName(zhuge + " 亮"), { lastName: zhuge, name: "亮" });
+  const wangjeol = "網" + U(0xfa00);
+  assert.deepEqual(splitFullName(wangjeol + "瑞潤"), { lastName: wangjeol, name: "瑞潤" });
+});
+
+test("한글 사례는 그대로 — 코드포인트 단위로 바꿔도 위 표(CASES)와 결과가 같다", () => {
+  for (const [input, lastName, name] of CASES) assert.deepEqual(splitFullName(input), { lastName, name }, input);
+});
