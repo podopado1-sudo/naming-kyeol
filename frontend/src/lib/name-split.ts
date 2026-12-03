@@ -43,12 +43,39 @@ const SINGLE_SURNAME_FIRST_IN_THREE: ReadonlySet<string> = new Set([
   "선우",
 ]);
 
+/**
+ * 한자 복성 — COMPOUND_SURNAMES 와 같은 차례(남궁 南宮 … 망절 網切), 값은 대표 한자 표(public/data/hanja-pick/v1/index.json surnames — 모두 통합 한자).
+ * 한자로 넣은 이름(2026-12-03 — /evaluate 가 한글 소리로 읽는다)을 나눌 때 쓴다. 한자로 적은 복성은 1자 성 + 2자 이름으로 읽힐 일이 없어
+ * (黃甫 가 아니라 皇甫) 규칙 3의 예외 앞머리를 두지 않는다 — 3자 이상이면 복성.
+ */
+export const COMPOUND_SURNAME_HANJA: readonly string[] = [
+  "南宮",
+  "獨孤",
+  "東方",
+  "司空",
+  "西門",
+  "鮮于",
+  "諸葛",
+  "皇甫",
+  "岡田",
+  "網切",
+];
+
+/** 앞머리가 한자 복성인가 — 호환 한자로 적혀 있어도 알아본다(NFKC 로 견주되 돌려주는 값은 넣은 그대로 — 호환 코드가 /evaluate 의 소리 힌트다) */
+function isCompoundSurnameHanja(head: string): boolean {
+  return COMPOUND_SURNAME_HANJA.includes(head.normalize("NFKC"));
+}
+
 export interface NameParts {
   lastName: string;
   /** 성을 뺀 이름 (공백 제거) */
   name: string;
 }
 
+/**
+ * 글자는 코드포인트 단위로 센다(2026-12-03 — 옛 charAt·slice 는 BMP 밖 한자(확장 B)의 서로게이트 쌍을 갈랐다).
+ * 한글 사례의 결과는 예전과 같다. 한자는 넣은 코드포인트 그대로 돌려준다(정규화하지 않는다).
+ */
 export function splitFullName(input: string): NameParts {
   const trimmed = input.trim();
   if (!trimmed) return { lastName: "", name: "" };
@@ -56,20 +83,25 @@ export function splitFullName(input: string): NameParts {
   const words = trimmed.split(/\s+/);
   const spacedSurname =
     words.length > 1 &&
-    (words[0].length === 1 || COMPOUND_SURNAMES.includes(words[0]));
+    (Array.from(words[0]).length === 1 ||
+      COMPOUND_SURNAMES.includes(words[0]) ||
+      isCompoundSurnameHanja(words[0]));
   if (spacedSurname) {
     return { lastName: words[0], name: words.slice(1).join("") };
   }
 
-  const full = words.join("");
-  const head = full.slice(0, 2);
+  const full = Array.from(words.join(""));
+  const head = full.slice(0, 2).join("");
   if (COMPOUND_SURNAMES.includes(head)) {
     const longEnough =
       full.length >= 4 ||
       (full.length === 3 && !SINGLE_SURNAME_FIRST_IN_THREE.has(head));
-    if (longEnough) return { lastName: head, name: full.slice(2) };
+    if (longEnough) return { lastName: head, name: full.slice(2).join("") };
   }
-  return { lastName: full.charAt(0), name: full.slice(1) };
+  if (full.length >= 3 && isCompoundSurnameHanja(head)) {
+    return { lastName: head, name: full.slice(2).join("") };
+  }
+  return { lastName: full[0] ?? "", name: full.slice(1).join("") };
 }
 
 /**

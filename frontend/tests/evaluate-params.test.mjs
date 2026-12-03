@@ -312,3 +312,79 @@ test("주소 꼴 → 서버로 보내는 꼴: 전체 길이로 풀고, 지정이
   assert.deepEqual(apiHanjaFields(input("lastName=유&name=서윤")), {});
   assert.deepEqual(apiHanjaFields(input(`lastName=Yu&name=서윤&hanja=${SEO}`)), {}); // 성씨가 한글이 아니면 보내지 않는다
 });
+
+// ─── 한자로 넣은 이름(2026-12-03 — docs/plan-hanja-input-2026-11.md §28) ───────────────
+
+const { applyNameConversion, canAutoEvaluate } = await import("../src/app/evaluate/evaluate-params.ts");
+const { convertNameEntry, parseReadingTable } = await import("../src/lib/hanja-name.ts");
+const { readFileSync } = await import("node:fs");
+const { fileURLToPath } = await import("node:url");
+const TABLE = parseReadingTable(
+  JSON.parse(readFileSync(fileURLToPath(new URL("../public/data/hanja-reading/v1/readings.json", import.meta.url)), "utf8"))
+);
+
+/** 주소 → 변환 → 바꾼 주소 → 바꾼 입력 (EvaluateClient.handleUrl 의 변환 가지와 같은 조립) */
+function converted(query) {
+  const params = new URLSearchParams(query);
+  const raw = inputFromParams(params);
+  const entry = convertNameEntry({ lastName: raw.lastName, name: raw.name }, TABLE);
+  assert.equal(entry.kind, "converted", query);
+  return { raw, next: inputFromParams(applyNameConversion(params, entry)), entry, params };
+}
+
+test("한자 이름 주소는 원문 그대로 읽는다 — 변환은 이 모듈이 하지 않고, 자동 평가도 돌지 않는다(값을 채운 폼으로)", () => {
+  const raw = inputFromParams(new URLSearchParams("lastName=金&name=瑞潤&gender=female"));
+  assert.equal(raw.lastName, "金");
+  assert.equal(raw.name, "瑞潤");
+  assert.equal(raw.hanja, "");
+  assert.equal(canAutoEvaluate(raw), false);
+  assert.deepEqual(seedFromParams(new URLSearchParams("lastName=金&name=瑞潤")).lastName, "金");
+});
+
+test("applyNameConversion 왕복 — 바꾼 입력을 href 로 쓰고 다시 읽으면 서명이 같다(평가 한 번 — show() 의 정규 꼴과 같다)", () => {
+  let n = 0;
+  for (const base of ["lastName=金&name=瑞潤", "lastName=丁&name=瑞潤", "lastName=南宮&name=瑞潤", "lastName=김&name=瑞윤", "lastName=李&name=瑞蓮"]) {
+    for (const extra of ["", "&birthDate=2022-03-03&birthTime=13:30", "&gender=male&tone=soft", "&gender=none&tone=neutral"]) {
+      const { next } = converted(base + extra);
+      assert.equal(canAutoEvaluate(next), true, base);
+      assert.equal(inputSignature(readBack(evaluateHref(next, { withBirth: true }))), inputSignature(next), base + extra);
+      n++;
+    }
+  }
+  assert.equal(n, 20);
+  // 값 — 성씨 표로 읽은 성씨는 lastHanja 를 싣지 않고(서버가 접는다), 표 밖 성씨는 싣는다
+  assert.deepEqual(
+    (({ lastName, name, hanja, lastHanja }) => ({ lastName, name, hanja, lastHanja }))(converted("lastName=金&name=瑞潤").next),
+    { lastName: "김", name: "서윤", hanja: "瑞潤", lastHanja: "" }
+  );
+  assert.equal(
+    evaluateHref(converted("lastName=金&name=瑞潤&tone=neutral").next, { withBirth: true }),
+    `/evaluate?${new URLSearchParams({ lastName: "김", name: "서윤", hanja: "瑞潤" })}`,
+    "바꾼 뒤의 주소 — 기본값(tone=neutral)은 빠진다"
+  );
+  assert.equal(converted("lastName=丁&name=瑞潤").next.lastHanja, "丁");
+  assert.equal(converted("lastName=김&name=瑞윤").next.hanja, "瑞");
+});
+
+test("lastName=金&name=서윤&hanja=瑞潤 — 원문으로는 hanja 가 버려지고(상대 쪽이 한글 음절이 아니다), 바꾼 뒤에는 살아난다", () => {
+  const { raw, next } = converted("lastName=金&name=서윤&hanja=瑞潤");
+  assert.equal(raw.hanja, "", "기존 동작 — hanjaPair 가 버린다");
+  assert.equal(next.lastName, "김");
+  assert.equal(next.hanja, "瑞潤", "한글로 넣은 이름 칸의 주소 한자는 그대로 둔다");
+  // 한자로 넣은 칸의 주소 한자는 바꾼 결과로 바뀐다(옛 lastHanja 는 지운다 — 표의 성씨)
+  const { next: next2 } = converted("lastName=金&name=瑞潤&hanja=*&lastHanja=鑫");
+  assert.equal(next2.hanja, "瑞潤");
+  assert.equal(next2.lastHanja, "");
+});
+
+test("applyNameConversion — 받은 파라미터를 고치지 않고, 빈 값은 지운다(성만 한자인 주소는 폼만 채운다)", () => {
+  const params = new URLSearchParams("lastName=金&birthDate=2022-03-03");
+  const entry = convertNameEntry({ lastName: "金", name: "" }, TABLE);
+  const next = applyNameConversion(params, entry);
+  assert.equal(params.get("lastName"), "金");
+  assert.equal(next.get("lastName"), "김");
+  assert.equal(next.has("name"), false);
+  assert.equal(next.get("birthDate"), "2022-03-03");
+  assert.equal(canAutoEvaluate(inputFromParams(next)), false);
+  assert.deepEqual(seedFromParams(next).lastName, "김");
+});

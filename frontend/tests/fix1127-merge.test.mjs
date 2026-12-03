@@ -77,6 +77,16 @@ test("/evaluate 주소 자동 평가는 입력 폼과 같은 검사 — 낱자�
   assert.equal(auto("lastName=김&name=서 윤"), false);
   assert.equal(auto("lastName=김&name="), false);
   assert.equal(auto("lastName=김&name=가나다라마바사아자차카"), false, "11자 — 서버는 1~10자");
+  // 2026-12-03 한자 이름 입력(K1) 뒤에도 canAutoEvaluate 는 그대로다 — 한자 이름 주소는 자동 평가가 아니라 EvaluateClient 의 변환 가지가 받는다
+  // (한글 소리로 바꾼 값이 이 검사를 다시 지나야 평가). 호환 한자(金 U+F90A)·한자 성씨도 원문으로는 지나지 않는다
+  assert.equal(auto("lastName=金&name=瑞潤"), false);
+  assert.equal(auto(`lastName=${String.fromCodePoint(0xf90a)}&name=서윤`), false);
+  assert.equal(auto(`lastName=김&name=${String.fromCodePoint(0xf9e1)}`), false);
+  const src = read("app/evaluate/evaluate-params.ts");
+  assert.match(
+    src,
+    /return nameInputProblem\(i\.lastName, SURNAME_MAX_LENGTH\) === null && nameInputProblem\(i\.name, EVAL_NAME_MAX_LENGTH\) === null;/
+  );
 });
 
 test("인쇄 — 붙박이 미니 머리는 제자리, 종이색 토큰은 흰색, 카드 위 꼬리표는 카드 안, 가로 줄은 접어 내림", () => {
