@@ -15,17 +15,11 @@
 import type { NameEntryResult, NameTarget, ReadChar } from "./hanja-name";
 
 // ============================================================
-// 칸 경고 — 이 폼(/evaluate)·홈 Hero 평가 칸은 한자도 받는다
+// 칸 경고·홈 Hero 한 줄 — 이 폼(/evaluate)·홈 Hero 평가 칸은 한자도 받는다.
+// 글은 lib/hanja-name-script.ts 에 둔다(홈 Hero 가 이 모듈 전체를 싣지 않게) — 여기서 그대로 다시 내보낸다
 // ============================================================
 
-/**
- * 한글·한자 밖의 글자(영문·숫자·기호)가 든 칸의 경고 — lib/name-input 의 공용 문장('한글로만')은 한자를 받지 않는 다른 도구가 쓰므로
- * 이 두 화면만 이 문장을 쓴다. 칸 이름은 고정 낱말이라 조사를 적어 둔다.
- */
-export const NAME_SCRIPT_ONLY: Readonly<Record<NameTarget, string>> = {
-  surname: "성씨는 한글이나 한자로만 입력해주세요.",
-  name: "이름은 한글이나 한자로만 입력해주세요.",
-};
+export { HERO_HANJA_NOTE, NAME_SCRIPT_ONLY } from "./hanja-name-script";
 
 // ============================================================
 // 자료(역색인) 상태 — 입력 폼의 알림 영역(role="status")·하단 띠
@@ -90,11 +84,8 @@ export function readingOptionLabel(syllable: string): string {
 }
 
 // ============================================================
-// 홈 Hero · 단추
+// 입력 폼 단추
 // ============================================================
-
-/** 홈 Hero — 한자를 넣었을 때 미리보기 아래 한 줄 */
-export const HERO_HANJA_NOTE = "한자로 넣은 글자는 다음 화면에서 한글 소리로 읽어 살펴봐요.";
 
 /** 입력 폼 제출 단추 — 칸 문제가 없을 때 한자 쪽 까닭(같은 폼 SUBMIT_LABELS 꼴) */
 export const SUBMIT_READING_LOADING_LABEL = "한자 소리를 확인하고 있어요";

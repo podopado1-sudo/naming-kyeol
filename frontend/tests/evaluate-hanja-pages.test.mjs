@@ -1373,9 +1373,14 @@ test("K1 입력 폼 — 역색인은 칸에 한자가 있을 때만 받고, 한�
 test("K1 홈 Hero — 표·규칙 모듈(convertNameEntry·역색인 저장소)을 import 하지 않고 받지도 않는다. 막을 때는 격자 줄 아래 alert(성씨 칸과 같은 꼴)", () => {
   const raw = read(...HERO);
   const hero = code(raw);
-  assert.doesNotMatch(hero, /lib\/hanja-name"|lib\/hanja-reading-store|convertNameEntry|requestReadingTable|requestPick|\bfetch\(/);
-  assert.match(raw, /import \{ EVALUATE_NAME_MAX_LENGTH, hanjaNameProblem, hasHanja \} from "@\/lib\/hanja-name-script";/);
-  assert.match(raw, /import \{ HERO_HANJA_NOTE, NAME_SCRIPT_ONLY \} from "@\/lib\/hanja-name-text";/);
+  // 문장 모듈(hanja-name-text — 안내 묶음 갈래 코드)도 싣지 않는다: 빌드에서 홈 청크에 nameNoticeView 가 함께 실렸다(2026-12-03 next build 로 확인 — 문장 둘을 나누기 모듈로 옮김)
+  assert.doesNotMatch(hero, /lib\/hanja-name"|lib\/hanja-name-text|lib\/hanja-reading-store|convertNameEntry|requestReadingTable|requestPick|\bfetch\(/);
+  assert.match(
+    raw,
+    /import \{\s*EVALUATE_NAME_MAX_LENGTH,\s*HERO_HANJA_NOTE,\s*NAME_SCRIPT_ONLY,\s*hanjaNameProblem,\s*hasHanja,\s*\} from "@\/lib\/hanja-name-script";/
+  );
+  // 문장 모듈은 같은 글을 다시 내보낸다(폼·테스트는 그쪽에서 받는다)
+  assert.match(read(...NAME_TEXT), /^export \{ HERO_HANJA_NOTE, NAME_SCRIPT_ONLY \} from "\.\/hanja-name-script";$/m);
   // 평가 단추 — 이동(start) 전에 나눈 성·이름을 검사
   const click = /const parts = splitFullName\(evalQuery\);([\s\S]*?)start\(\{\s*mode: "evaluate"/.exec(hero);
   assert.ok(click, "평가 단추의 검사를 찾지 못했다");

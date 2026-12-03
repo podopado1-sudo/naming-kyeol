@@ -24,9 +24,15 @@ import {
   nameInputProblem,
 } from "@/lib/name-input";
 import { withJosa } from "@/lib/josa";
-// 한자로 넣은 이름(2026-12-03) — 홈은 글자 나누기·검사만 한다(한글 소리로 읽는 표·규칙은 /evaluate 의 lib/hanja-name — 홈 JS 에 싣지 않는다)
-import { EVALUATE_NAME_MAX_LENGTH, hanjaNameProblem, hasHanja } from "@/lib/hanja-name-script";
-import { HERO_HANJA_NOTE, NAME_SCRIPT_ONLY } from "@/lib/hanja-name-text";
+// 한자로 넣은 이름(2026-12-03) — 홈은 글자 나누기·검사만 한다(한글 소리로 읽는 표·규칙·안내 묶음 문장은 /evaluate 의 lib/hanja-name·
+// hanja-name-text — 홈 JS 에 싣지 않는다. 문장 둘도 나누기 모듈에서 받는다)
+import {
+  EVALUATE_NAME_MAX_LENGTH,
+  HERO_HANJA_NOTE,
+  NAME_SCRIPT_ONLY,
+  hanjaNameProblem,
+  hasHanja,
+} from "@/lib/hanja-name-script";
 
 // 타이핑 효과는 수묵화 톤과 어울리지 않아 제거됨.
 // 헤드라인은 글자별 잉크 드롭 (.ink-char) 으로 표시.

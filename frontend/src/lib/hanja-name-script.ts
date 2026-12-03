@@ -22,6 +22,21 @@ import { nameInputProblem, type NameInputProblem } from "./name-input";
 /** /evaluate 이름 칸 글자 수 — 서버 NameEvaluateRequestDto.Name 1~10자(app/evaluate/evaluate-params.ts EVAL_NAME_MAX_LENGTH 와 같다 — 테스트가 대조) */
 export const EVALUATE_NAME_MAX_LENGTH = 10;
 
+// 홈 Hero 가 쓰는 짧은 문장 둘 — 문장 모듈(lib/hanja-name-text.ts — 안내 묶음의 갈래 코드까지 든다)을 홈 JS 에 싣지 않으려고 여기 둔다.
+// 문장 모듈이 그대로 다시 내보낸다(문장은 그 모듈에서 받는다는 규칙 — 화면은 둘 중 어디서 받아도 같은 글이다)
+
+/**
+ * 한글·한자 밖의 글자(영문·숫자·기호)가 든 칸의 경고 — lib/name-input 의 공용 문장('한글로만')은 한자를 받지 않는 다른 도구가 쓰므로
+ * 한자를 받는 두 화면(/evaluate 입력 폼·홈 Hero 평가 탭)만 이 문장을 쓴다. 칸 이름은 고정 낱말이라 조사를 적어 둔다.
+ */
+export const NAME_SCRIPT_ONLY: Readonly<Record<"surname" | "name", string>> = {
+  surname: "성씨는 한글이나 한자로만 입력해주세요.",
+  name: "이름은 한글이나 한자로만 입력해주세요.",
+};
+
+/** 홈 Hero — 한자를 넣었을 때 나뉜 성·이름 아래 한 줄 */
+export const HERO_HANJA_NOTE = "한자로 넣은 글자는 다음 화면에서 한글 소리로 읽어 살펴봐요.";
+
 export type NameToken =
   /** 한자 한 글자 — character 는 통합 한자, codePoint 는 넣은 그대로의 코드포인트(호환 한자면 그 코드) */
   | { kind: "hanja"; character: string; codePoint: number }
