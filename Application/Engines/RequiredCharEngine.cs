@@ -122,8 +122,13 @@ public class RequiredCharEngine : IRequiredCharEngine
         }
         // 칩·뜻 줄에 싣는 필수 글자 — 뜻 있는 글자 앞 둘(옛 문자열 목록은 셋을 만들어 둘만 썼다). 칩의 괄호 안은 후보마다
         // 그 글자가 맡은 음절의 훈 한 조각이라(BuildCandidate) 여기서는 글자만 고른다.
+        // 꼴만 다른 같은 글자(자형 이체자 묶음 — HanjaData.GlyphVariantKey)는 한 칸으로 접는다: 實·実(열매 실)·卽·即(곧 즉)·撑·撐(버틸 탱)·岳·嶽(큰 산 악)이
+        // 두 칩에 같은 훈으로 나란히 찍혔다(2026-12-08 합친 diff 반박 검토 — 름 凛·凜 은 weak 로 먼저 풀렸지만 같은 꼴 중복이 네 음절에 남았다).
+        // 대표는 SelectCombos 의 DistinctGlyphVariants 와 같은 규칙 — 묶음에서 처음 나온 자리에 정자(IsGlyphVariantStandard — 판정이 없으면 그 글자)를 둔다.
         var requiredShown = requiredHanjaList
             .Where(h => !string.IsNullOrEmpty(h.Meaning))
+            .GroupBy(h => HanjaData.GlyphVariantKey(h.Character) ?? h.Character, StringComparer.Ordinal)   // 처음 나온 순서를 지킨다
+            .Select(g => g.FirstOrDefault(h => HanjaData.IsGlyphVariantStandard(h.Character) != false, g.First()))
             .Take(2)
             .ToList();
 

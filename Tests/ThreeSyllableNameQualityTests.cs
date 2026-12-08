@@ -120,6 +120,9 @@ public class ThreeSyllableNameQualityTests
     [InlineData("민지혜")] [InlineData("도현우")] [InlineData("서현우")]
     // 같은 꼴을 덤프 격자의 희귀 성으로 다시 넣었던 것(예 + 나연·성훈, 은 + 채린·찬우 — 같은 날 반박 검토, /smart 3글자 한자 줄의 약 25%)
     [InlineData("예나연")] [InlineData("예성훈")] [InlineData("은채린")] [InlineData("은찬우")]
+    // 순우리말로 실린 한자어 낱말(2026-12-08 합친 diff 반박 검토 — 은하수 = 銀河水, 순우리말 요청 176호출 중 110호출 1위에 '순우리말' 칩.
+    // 순우리말 사전의 소망·미래·다정처럼 빼고(같은 그림은 미리내), 한자 절로 옮기지 않는다 — 낱말로 먼저 읽히는 한자어 이름이고 성별 규칙상 남아 목록에도 든다)
+    [InlineData("은하수")]
     public void Curated_DeletedNames_Absent(string name)
     {
         Assert.DoesNotContain(CuratedFile(), e => e.Name == name);

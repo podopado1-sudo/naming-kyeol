@@ -125,7 +125,6 @@
     { "name": "보슬비", "meaning": "가는 빗방울처럼 섬세한", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 80 },
     { "name": "다이룸", "meaning": "원하는 것을 다 이루는", "nameType": "pure-korean", "gender": "neutral", "tone": "soft", "baseScore": 81 },
     { "name": "한별찬", "meaning": "큰 별처럼 찬란한", "nameType": "pure-korean", "gender": "male", "tone": "strong", "baseScore": 83 },
-    { "name": "은하수", "meaning": "밤하늘에 흐르는 별무리처럼 맑게 빛나는", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 80 },
     { "name": "미리내", "meaning": "밤하늘을 가로지르는 은하수처럼 반짝이는", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 84 },
     { "name": "달가람", "meaning": "달이 비친 강", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 81 },
     { "name": "새봄결", "meaning": "새봄처럼 고운 결", "nameType": "pure-korean", "gender": "female", "tone": "soft", "baseScore": 83 },

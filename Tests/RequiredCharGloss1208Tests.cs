@@ -116,6 +116,25 @@ public class RequiredCharGloss1208Tests
         return basic.Count > 0 ? basic : pool;
     }
 
+    /// <summary>
+    /// 꼴만 다른 같은 글자(자형 이체자 묶음 — hanja_variants.json)를 한 칸으로 접는다. 묶음에서 처음 나온 자리에 정자(묶음의 standard),
+    /// 정자가 목록에 없으면 처음 나온 글자 — 묶음 판정은 사전 파일 값(GlyphVariantKey·IsGlyphVariantStandard)만 쓰고 엔진 코드는 쓰지 않는다.
+    /// </summary>
+    private static List<string> FoldGlyphVariants(IEnumerable<string> ordered)
+    {
+        var list = ordered.ToList();
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var ch in list)
+        {
+            var key = HanjaData.GlyphVariantKey(ch) ?? ch;
+            if (!seen.Add(key)) continue;
+            var members = list.Where(x => (HanjaData.GlyphVariantKey(x) ?? x) == key).ToList();
+            result.Add(members.FirstOrDefault(x => HanjaData.IsGlyphVariantStandard(x) == true) ?? members[0]);
+        }
+        return result;
+    }
+
     private async Task<List<RequiredCharCandidate>> Run(string lastName, string syllable, string position, string gender, string? hanja = null)
         => await new RequiredCharEngine(_saju).GenerateCandidatesAsync(lastName, syllable, position, Birth, gender, "neutral", hanja);
 
@@ -338,10 +357,12 @@ public class RequiredCharGloss1208Tests
 
             var pool = ExpectedRequiredPool(syl);
             var poolSet = pool.Select(h => h.Character).ToHashSet(StringComparer.Ordinal);
-            // 순서는 표시 정렬(OrderForDisplay)을 후보 집합으로 거른 앞 둘
-            var expected = HanjaSelector.OrderForDisplay(HanjaData.FindByReading(syl))
-                .Where(h => poolSet.Contains(h.Character)).Take(2).Select(h => h.Character).ToList();
-            Assert.Equal(Math.Min(2, pool.Count), expected.Count);
+            // 순서는 표시 정렬(OrderForDisplay)을 후보 집합으로 거르고 꼴만 다른 같은 글자를 한 칸으로 접은 앞 둘
+            var folded = FoldGlyphVariants(HanjaSelector.OrderForDisplay(HanjaData.FindByReading(syl))
+                .Where(h => poolSet.Contains(h.Character)).Select(h => h.Character));
+            var expected = folded.Take(2).ToList();
+            // 개수는 표시 정렬을 거치지 않은 후보 집합(사전 + 불용·뜻·약자·영역 판정)을 접은 묶음 수로 따로 센다 — 표시 경로가 글자를 떨어뜨리면 여기서 걸린다
+            Assert.Equal(Math.Min(2, FoldGlyphVariants(pool.Select(h => h.Character)).Count), expected.Count);
 
             bool anyNonWeak = usable.Any(h => !HanjaData.IsWeakGivenNameHanja(h.Character));
             bool anyBasicInYieldPool = (anyNonWeak ? usable.Where(h => !HanjaData.IsWeakGivenNameHanja(h.Character)) : usable)
@@ -367,6 +388,60 @@ public class RequiredCharGloss1208Tests
         Assert.True(checkedSyllables > 460, $"확인한 음절이 너무 적음: {checkedSyllables}");
         Assert.Contains("랍", checkedAltOnly); // 다른 독음으로만 닿고 칩이 바뀐 음절이 실제로 확인됐다
         Assert.True(weakAvoided > 50 && extAvoided > 10, $"양보가 실제로 걸린 음절 — 약자 {weakAvoided} · 확장 {extAvoided}");
+    }
+
+    [Fact]
+    public async Task WholeDictionary_RequiredChips_NoTwoGlyphVariantsOfOneChar()
+    {
+        // 2026-12-08 합친 diff 반박 검토: 實·実(열매 실)·卽·即(곧 즉)·撑·撐(버틸 탱)·岳·嶽(큰 산 악)이 두 칩에 같은 훈으로 나란히 찍혔다
+        // (름 凛·凜 은 weak 로 먼저 풀렸다). 칩 둘이 같은 자형 이체자 묶음이면 안 된다 — 사전 489음절 전부, 첫·끝 자리.
+        var syllables = HanjaData.HanjaDictionary.Values
+            .SelectMany(h => (h.AlternateReadings ?? new List<string>()).Prepend(h.Reading))
+            .Where(IsHangulSyllable)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(r => r, StringComparer.Ordinal)
+            .ToList();
+        var problems = new List<string>();
+        int checkedPairs = 0;
+        foreach (var syl in syllables)
+        {
+            if (!HanjaData.FindByReading(syl).Any(Usable)) continue;
+            foreach (var pos in new[] { "first", "last" })
+            {
+                foreach (var c in await Run("김", syl, pos, "none"))
+                {
+                    var required = ChipRoles(c).Where(r => r.required).Select(r => ParseChip(r.chip).ch).ToList();
+                    if (required.Count < 2) continue;
+                    checkedPairs++;
+                    var keys = required.Select(ch => HanjaData.GlyphVariantKey(ch) ?? ch).ToList();
+                    if (keys.Distinct(StringComparer.Ordinal).Count() != keys.Count)
+                        problems.Add($"{syl}·{pos}: [{string.Join(",", required)}]");
+                    break;
+                }
+            }
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems.Take(20)));
+        Assert.True(checkedPairs > 500, $"칩이 둘인 경우가 너무 적음: {checkedPairs}");
+    }
+
+    [Theory]
+    [InlineData("실", "實", "実")]
+    [InlineData("즉", "卽", "即")]
+    [InlineData("탱", "撑", "撐")]   // 정자 = 撑(KS X 1001)
+    // 악 岳·嶽 도 같은 묶음이지만 '악'은 금칙 음절이라 후보가 나오지 않는다(전수 테스트가 목록 규칙으로 함께 본다)
+    public async Task HandCases_GlyphVariantPair_ShowsOneChip(string syllable, string kept, string gone)
+    {
+        Assert.Equal(HanjaData.GlyphVariantKey(kept), HanjaData.GlyphVariantKey(gone));
+        Assert.NotNull(HanjaData.GlyphVariantKey(kept));
+        var cands = new List<RequiredCharCandidate>();
+        foreach (var p in new[] { "first", "last" }) cands.AddRange(await Run("김", syllable, p, "none"));
+        Assert.NotEmpty(cands);
+        foreach (var c in cands)
+        {
+            var required = ChipRoles(c).Where(r => r.required).Select(r => ParseChip(r.chip).ch).ToList();
+            Assert.Contains(kept, required);
+            Assert.DoesNotContain(gone, required);
+        }
     }
 
     [Theory]

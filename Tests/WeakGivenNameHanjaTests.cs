@@ -1090,8 +1090,8 @@ public class WeakGivenNameHanjaTests
     [InlineData("율", "male", "金", 0x6EA7)]
     [InlineData("율", "female", "土", 0x5F8B)]
     [InlineData("률", "male", "土", 0x5F8B)]
-    [InlineData("률", "none", "金", 0x746E)]   // 瑮 옥 아름다울
-    // 훈 土·火 = 勳(옛 勲 — 勳 의 일본 신자체)
+    [InlineData("률", "none", "金", 0x746E)]   // 瑮 옥 아름다울 — 대조 줄(바뀌기 전에도 瑮 — 이 변경이 바꾼 칸이 아니다)
+    // 훈 土 = 勳(옛 勲 — 勳 의 일본 신자체). 火 줄은 대조 줄(바뀌기 전에도 勳)
     [InlineData("훈", "male", "土", 0x52F3)]
     [InlineData("훈", "female", "土", 0x52F3)]
     [InlineData("훈", "none", "火", 0x52F3)]
