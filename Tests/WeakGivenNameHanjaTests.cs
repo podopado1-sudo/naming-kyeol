@@ -1137,6 +1137,47 @@ public class WeakGivenNameHanjaTests
         Assert.DoesNotContain(HanjaSelector.TopForDisplay("늠", 3), x => x.Character == Cp(0x51DB));
     }
 
+    [Theory]
+    [InlineData("first")] [InlineData("last")] [InlineData("any")]
+    public async Task Review20261208_RequiredChar_Rum_NoVariantDuplicate(string position)
+    {
+        // 필수 글자 '름' 칩(글자 모드 — OrderForDisplay 순서): 옛 칩은 [凛, 凜] 로 같은 글자의 두 자형(자형 묶음 정자 凜)이 나란히 보였다
+        // (dc9f437 덤프 2,362줄, 상위 10 540줄). 凛 weak 뒤 [凜, 澟] — 기대값은 그 덤프를 읽어 손으로 적은 글자다(검사 대상 함수로 다시 세지 않는다).
+        // 칩 글 꼴(훈 괄호)에는 기대지 않고 칩의 첫 글자만 본다.
+        var engine = new NameForm.Application.Engines.RequiredCharEngine(new NameForm.Application.Services.SajuCalculationService());
+        var expectedRequired = new[] { Cp(0x51DC), Cp(0x6F9F) }; // 凜(찰 름) · 澟(서늘할 름)
+        foreach (var lastName in new[] { "김", "남궁" })
+            foreach (var g in new[] { "female", "male", "none" })
+            {
+                var list = await engine.GenerateCandidatesAsync(lastName, "름", position, new DateTime(2025, 3, 2), g, "neutral");
+                Assert.NotEmpty(list);
+                foreach (var c in list)
+                {
+                    var chips = c.HanjaOptions.Select(o => o.EnumerateRunes().First().ToString()).ToList();
+                    Assert.DoesNotContain(Cp(0x51DB), chips);
+                    // 필수 칩: 'first' 면 앞 칸들(짝 칩이 끝), 'last' 면 뒤 칸들(짝 칩이 앞)
+                    var required = c.Position == "first" ? chips.Take(chips.Count - 1).ToList() : chips.Skip(1).ToList();
+                    Assert.Equal(expectedRequired, required);
+                    var keys = chips.Select(HanjaData.GlyphVariantKey).Where(k => k != null).ToList();
+                    Assert.Equal(keys.Count, keys.Distinct(StringComparer.Ordinal).Count());
+                }
+            }
+    }
+
+    [Fact]
+    public async Task Review20261208_RequiredChar_Rum_FixedHanja_KeepsChosenGlyph()
+    {
+        // 항렬자(requiredHanja)로 凛 을 고르면 그 글자 그대로다 — weak 는 고른 글자를 바꾸지 않는다(필수 글자 칩·Select 의 양보는 글자 모드에서만)
+        var engine = new NameForm.Application.Engines.RequiredCharEngine(new NameForm.Application.Services.SajuCalculationService());
+        var list = await engine.GenerateCandidatesAsync("김", "름", "first", new DateTime(2025, 3, 2), "female", "neutral", requiredHanja: Cp(0x51DB));
+        Assert.NotEmpty(list);
+        foreach (var c in list)
+        {
+            Assert.Equal(Cp(0x51DB), c.FixedHanja);
+            Assert.Equal(Cp(0x51DB), c.HanjaOptions[0].EnumerateRunes().First().ToString());
+        }
+    }
+
     [Fact]
     public void Review20261208_Twin_AssignedHanja()
     {
