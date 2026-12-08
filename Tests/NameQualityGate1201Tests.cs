@@ -97,8 +97,14 @@ public class NameQualityGate1201Tests
             Assert.True(w.Reading.Length >= 2 && (w.Surname + w.Prefix).EndsWith(w.Reading, StringComparison.Ordinal)
                         && w.Reading.EndsWith(w.Prefix, StringComparison.Ordinal), $"{w.Surname}|{w.Prefix} → {w.Reading}");
         }
-        Assert.Equal(47, SurnameBoundaryData.SurnameBoundaryWords.Count);
+        // 2026-12-01 47쌍 + 2026-12-08 재심사 6쌍(성기·변기·사기·진상·임신·배신), 성명 전체 16 + 2(강아지·송아지), 악명 인물 6 + 5(정유정·조주빈·이은해·최원종·최윤종)
+        Assert.Equal(53, SurnameBoundaryData.SurnameBoundaryWords.Count);
         Assert.Equal(20, SurnameBoundaryData.SurnameBoundaryCautions.Count);
+        Assert.Equal(18, SurnameBoundaryData.FullNameWords.Count);
+        Assert.Equal(11, SurnameBoundaryData.FullNameBlock.Count);
+        // 같은 (성, 앞부분) 쌍이 두 번 적히지 않는다
+        Assert.Equal(SurnameBoundaryData.SurnameBoundaryWords.Count,
+            SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix)).Distinct().Count());
         // 막는 쌍과 주의 쌍은 겹치지 않는다
         Assert.Empty(SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix))
             .Intersect(SurnameBoundaryData.SurnameBoundaryCautions.Select(w => (w.Surname, w.Prefix))));
@@ -149,8 +155,54 @@ public class NameQualityGate1201Tests
     [InlineData("허", "영준", -1, null, null)]                // 큰 성 × 흔한 첫 음절은 주의만(막지 않음)
     [InlineData("피", "하늘", -1, null, null)]                // 피 + 해·고만 막는다
     [InlineData("피", "해솔", -1, null, "surname-boundary")]
+    // 2026-12-08 이름 품질 재심사 — 악명 인물(이름만으로는 막지 않는다)
+    [InlineData("정", "유정", -1, null, "full-name-block")]
+    [InlineData("조", "주빈", -1, null, "full-name-block")]
+    [InlineData("이", "은해", -1, null, "full-name-block")]
+    [InlineData("최", "원종", 1, null, "full-name-block")]   // 필수 글자 끝 자리에 사용자가 '종'을 골라도 막는다
+    [InlineData("최", "윤종", -1, null, "full-name-block")]
+    [InlineData("이", "유정", -1, null, null)]
+    [InlineData("김", "주빈", -1, null, null)]
+    // 2026-12-08 — 성 경계 성기·변기·사기·진상·임신·배신
+    [InlineData("성", "기리", -1, null, "surname-boundary")]
+    [InlineData("성", "기현", -1, null, "surname-boundary")]
+    [InlineData("변", "기민", -1, null, "surname-boundary")]
+    [InlineData("사", "기리", -1, null, "surname-boundary")]
+    [InlineData("김", "기리", -1, null, null)]
+    [InlineData("성", "현기", -1, null, null)]                // 경계 밖의 기는 성기가 아니다
+    [InlineData("진", "상미", -1, null, "surname-boundary")]
+    [InlineData("진", "상현", -1, null, "surname-boundary")]
+    [InlineData("김", "상미", -1, null, null)]
+    [InlineData("진", "민상", -1, null, null)]
+    [InlineData("임", "신혜", -1, null, "surname-boundary")]
+    [InlineData("임", "신우", -1, null, "surname-boundary")]
+    [InlineData("김", "신우", -1, null, null)]
+    [InlineData("배", "신혜", -1, null, "surname-boundary")]
+    [InlineData("배", "신혜", 0, null, null)]                 // 필수 글자 첫 자리에 사용자가 '신'을 고른 배신혜
+    [InlineData("배", "혜신", -1, null, null)]
+    // 2026-12-08 — 성명 전체 낱말(예방)
+    [InlineData("강", "아지", -1, null, "full-name-word")]
+    [InlineData("송", "아지", 0, null, "full-name-word")]     // 필수 글자에서 '아'를 골라도 성명 표는 막는다
+    [InlineData("김", "아지", -1, null, null)]
     public void SurnameRejectReason_BoundaryAndFullNameTables(string lastName, string name, int fixedIndex, string? gender, string? expected)
         => Assert.Equal(expected, NamingPrinciples.SurnameRejectReason(lastName, name, fixedIndex: fixedIndex, gender: gender));
+
+    [Fact]
+    public async Task AeSae_IsWordNameEverywhere_IncludingUserChosenSyllable()
+    {
+        // 2026-12-08 — '애새끼' 앞부분. 낱말 표는 사용자가 고른 음절에도 건다(필수 글자 앞 거르기·공용 관문)
+        Assert.Equal("word-name", NamingPrinciples.WordNameRejectReason("애새"));
+        Assert.True(RequiredCharEngine.IsExcludedName("박", "애새", 1));
+        Assert.True(RequiredCharEngine.IsExcludedName("김", "애새", 1));
+        // 12/08 덤프: 김·박·남궁 + '새' 끝 자리·여아 9위 → 이제 없다
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var ln in new[] { "김", "박", "남궁" })
+        {
+            var cands = await engine.GenerateCandidatesAsync(ln, "새", "last", Birth, "female", "neutral");
+            Assert.NotEmpty(cands);
+            Assert.DoesNotContain(cands, c => c.Name == "애새");
+        }
+    }
 
     [Fact]
     public void BoundaryCaution_IsNotBlockedButFindable()
@@ -489,7 +541,8 @@ public class NameQualityGate1201Tests
         var pool = new NamePoolEngine(_saju);
         var twin = new TwinNameEngine(_saju);
         var bad = new List<string>();
-        foreach (var ln in new[] { "김", "이", "노", "추", "고", "사", "오", "도" })
+        // 성·변·진·임·배 = 2026-12-08 재심사 경계(성기·변기·진상·임신·배신 — 사기는 '사'가 이미 있다)
+        foreach (var ln in new[] { "김", "이", "노", "추", "고", "사", "오", "도", "성", "변", "진", "임", "배" })
         foreach (var g in Genders)
         {
             var names = (await pool.GenerateCandidatesAsync(ln, Birth, g, "neutral")).Select(n => (n, src: "기본")).ToList();
