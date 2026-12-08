@@ -1193,6 +1193,24 @@ public class WeakGivenNameHanjaTests
         }
     }
 
+    [Fact]
+    public void Review20261208_NameSeo_HanJu_Meaning()
+    {
+        // 한주 대표 뜻 '왕처럼 기품 있고 넉넉한'은 표시 조합(漢柱·翰柱·韓周·漢周) 어디에도 '왕'을 받치는 훈이 없었다(MEANING-TEXT 반박) —
+        // 1순위 漢柱 '기둥' 결로 고쳤다. 창의 뜻 json 과 name-seo mean 둘 다 본다(json 을 다시 지으면 옛 문장이 돌아오는 것을 잡는다).
+        var creative = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "creative-name-meanings.json")))!;
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Review20261208RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var hanju = doc.RootElement.GetProperty("names").GetProperty("한주");
+        var top = hanju.GetProperty("combos")[0];
+        Assert.Equal(Cp(0x67F1), top[1].GetString()); // 柱 기둥 주
+        foreach (var text in new[] { hanju.GetProperty("mean").GetString()!, creative["한주"] })
+        {
+            Assert.DoesNotContain("왕", text);
+            Assert.Contains("기둥", text);
+        }
+    }
+
     private static string Review20261208RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
