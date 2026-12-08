@@ -204,16 +204,90 @@ public class ThreeSyllableNameQualityTests
             "연못 연꽃의 서리", "다은하 같은 서광", "시작하는 비의 인연", "하늘의 빛(빈)", "날개의 소나무", "바다의 소나무", "하늘의 소나무",
             "주(主)되고 편안한 하늘",
         };
+        // 2026-12-08 — 관형절 둘이 꾸밈받을 말 없이 겹쳐 끝이 한 낱말 훈(뛰어난·어진·고운)으로 달랑 남던 6줄의 옛 뜻(12/01 에 쓴 문장 — 사용자 결정 문장 아님).
+        // 관형절 하나로 다시 씀(훈 그대로 — 끝 훈을 앞으로 옮기거나 '-고/-며'로 이음). 꼴 자체는 Curated_Meanings_NoStackedAdnominalEnding 이 잡는다
+        var oldStackedMeanings1208 = new[]
+        {
+            "산마루처럼 높은 뜻을 품은 뛰어난", "새벽처럼 맑은 뜻에 정성을 다하는 뛰어난", "크고 기쁜 마음을 지닌 어진",
+            "깊은 못처럼 맑게 빛나는 고운", "시와 글을 가까이하는 어진", "기쁨을 나누는 빼어나고 어진",
+        };
         var curated = CuratedFile();
         var problems = new List<string>();
         foreach (var e in curated)
         {
             if (oldListMeanings.Contains(e.Meaning)) problems.Add($"{e.Name}: 옛 나열 뜻 '{e.Meaning}'");
+            if (oldStackedMeanings1208.Contains(e.Meaning)) problems.Add($"{e.Name}: 2026-12-08 에 고친 옛 뜻 '{e.Meaning}'");
+            // 2026-12-08 — 뜻에 이름 자체가 들어 있으면 풀이가 아니다(옛 은하수 '은하수처럼 빛나는' — 순우리말 사전 미리내 뜻을 옮긴 꼴).
+            // 큐레이션 파일에만 거는 규칙이다 — 순우리말 사전은 '하늘처럼 높고 넓은'처럼 '이름 + 처럼' 꼴이 집 양식이다
+            if (e.Meaning.Contains(e.Name, StringComparison.Ordinal)) problems.Add($"{e.Name}: 뜻에 이름이 그대로 '{e.Meaning}'");
             if (e.Meaning.Contains("(고어)") || e.Meaning.Contains('(') || e.Meaning.Contains(" + "))
                 problems.Add($"{e.Name}: 괄호·이음 '{e.Meaning}'");
             if (string.IsNullOrWhiteSpace(e.Meaning)) problems.Add($"{e.Name}: 뜻 없음");
         }
         Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    /// <summary>사전 훈이 명사라 큐레이션 문장이 풀어 쓰는 말 — 俊 '준걸 준'(뛰어난 사람)을 '뛰어난'으로(준호연·마루준·효준성, 12/01 부터)</summary>
+    private static readonly Dictionary<string, string> CuratedHunParaphrase = new(StringComparer.Ordinal) { ["俊"] = "뛰어날" };
+
+    /// <summary>
+    /// 2026-12-08 — 좁은 정의: 한자 열이 있는 항목의 뜻이 '-ㄴ/-은' 한 낱말로 끝나고 그 낱말이 그 항목 한자의 훈(관형형 끝 ㄴ 을 ㄹ 로 — 뛰어난 → 뛰어날)이며,
+    /// 바로 앞(사이에 '-고/-며' 낱말만 허용)이 또 '-ㄴ/-는' 관형형이면 겹친 꼴이다(꾸밈받을 말 없이 관형절 둘이 겹침 — 옛 마루준 '…품은 뛰어난'·희수현 '…나누는 빼어나고 어진').
+    /// '뛰어나고 호연지기를 품은'(준호연)·'마음이 크고 기쁘며 어진'(태이현)처럼 관형절이 하나면 통과. 훈 조건을 둔 까닭: ㄴ 받침 명사(터전·기운)로 끝나는 명사구를 겹친 꼴로 읽지 않게.
+    /// </summary>
+    private static bool EndsWithStackedHunAdnominal(string meaning, string hanjaColumn)
+    {
+        static int Jong(char ch) => ch is >= '가' and <= '힣' ? (ch - '가') % 28 : -1;
+        static bool Adnominal(string w) => w.Length > 0 && Jong(w[^1]) == 4;   // 끝 음절 받침 ㄴ — '-ㄴ/-은/-는'
+        static bool Connective(string w) => w.EndsWith('고') || w.EndsWith('며');
+        var t = meaning.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (t.Length < 2 || !Adnominal(t[^1])) return false;
+        var last = t[^1];
+        var hun = last[..^1] + (char)(last[^1] + (8 - 4));   // 받침 ㄴ(4) → ㄹ(8): 뛰어난 → 뛰어날, 어진 → 어질, 고운 → 고울
+        bool isHun = hanjaColumn.EnumerateRunes().Select(r => r.ToString()).Where(c => c != "-")
+            .Any(c => (HanjaData.FindByCharacter(c)?.Meaning ?? "").Split(',').Any(p => p.Trim().StartsWith(hun + " ", StringComparison.Ordinal))
+                      || (CuratedHunParaphrase.TryGetValue(c, out var para) && para == hun));
+        if (!isHun) return false;
+        for (int i = t.Length - 2; i >= 0; i--)
+        {
+            if (Adnominal(t[i])) return true;
+            if (!Connective(t[i])) return false;
+        }
+        return false;
+    }
+
+    [Fact]
+    public void Curated_Meanings_NoStackedAdnominalEnding()
+    {
+        int checkedCount = 0;
+        var bad = new List<string>();
+        foreach (var e in CuratedFile().Where(e => e.Hanja != null))
+        {
+            checkedCount++;
+            if (EndsWithStackedHunAdnominal(e.Meaning, e.Hanja!)) bad.Add($"{e.Name}({e.Hanja}) '{e.Meaning}'");
+        }
+        Assert.True(checkedCount >= 50, $"한자 열이 있는 항목이 비정상적으로 적다: {checkedCount}");
+        Assert.True(bad.Count == 0, $"관형절이 겹쳐 끝 훈이 달랑 남은 뜻 {bad.Count}줄:\n{string.Join("\n", bad)}");
+    }
+
+    [Theory]
+    // 규칙이 옛 6줄을 실제로 잡는지(옛 뜻 → true)와 고친 문장·기존 문장은 통과하는지(→ false). 한자 열은 큐레이션 원문
+    [InlineData("--俊", "산마루처럼 높은 뜻을 품은 뛰어난", true)]
+    [InlineData("曉俊誠", "새벽처럼 맑은 뜻에 정성을 다하는 뛰어난", true)]
+    [InlineData("泰怡賢", "크고 기쁜 마음을 지닌 어진", true)]
+    [InlineData("潭熙姸", "깊은 못처럼 맑게 빛나는 고운", true)]
+    [InlineData("詩賢書", "시와 글을 가까이하는 어진", true)]
+    [InlineData("喜秀賢", "기쁨을 나누는 빼어나고 어진", true)]
+    [InlineData("--俊", "뛰어나고 산마루처럼 높은 뜻을 품은", false)]
+    [InlineData("曉俊誠", "새벽처럼 맑고 뛰어나며 정성을 다하는", false)]
+    [InlineData("泰怡賢", "마음이 크고 기쁘며 어진", false)]
+    [InlineData("潭熙姸", "깊은 못처럼 맑게 빛나고 고운", false)]
+    [InlineData("詩賢書", "어질고 시와 글을 가까이하는", false)]
+    [InlineData("喜秀賢", "기쁨을 나누며 빼어나고 어진", false)]
+    [InlineData("俊浩然", "뛰어나고 호연지기를 품은", false)]   // 이미 있던 같은 꼴(준호연)
+    public void StackedAdnominal_Rule_HandCases(string hanja, string meaning, bool expected)
+    {
+        Assert.Equal(expected, EndsWithStackedHunAdnominal(meaning, hanja));
     }
 
     // ═══════════════════════════════════════════════════════════════

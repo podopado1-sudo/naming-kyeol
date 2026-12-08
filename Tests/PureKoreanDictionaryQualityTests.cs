@@ -140,6 +140,50 @@ public class PureKoreanDictionaryQualityTests
     }
 
     [Fact]
+    public void Dictionary_Meanings_DoNotEndAsVerbOrCutAtCheoreom()
+    {
+        // 2026-12-08 — 뜻은 이름을 꾸미는 말(관형형·명사구)이다. '…이 되다'·'…을 품다'처럼 동사로 끝나거나 '…처럼'에서 끊긴 문장 15줄(이든·다온·다올·누리·나래·보람 /
+        // 우듬지·고을·비온·빛솔·든해·굳솔·힘솔·다은하·솔이슬)을 고쳤다. 화면(순우리말 카드·/smart 순우리말 탭)이 이 문장을 그대로 싣는다
+        var bad = PureKoreanNameEngine.DictionaryEntries
+            .Where(e => e.Meaning.EndsWith("다", StringComparison.Ordinal) || e.Meaning.EndsWith("처럼", StringComparison.Ordinal))
+            .Select(e => $"{e.Name} '{e.Meaning}'")
+            .ToList();
+        Assert.True(bad.Count == 0, $"동사로 끝나거나 '처럼'에서 끊긴 뜻 {bad.Count}줄: {string.Join(", ", bad)}");
+    }
+
+    [Theory]
+    // 2026-12-08 — 사전 뜻을 /name 대표 뜻으로 맞춘 9명(옛 뜻: 동사 끝·겹말·말장난·장소 풀이). 한쪽만 바뀌면 같은 이름이 /pure-korean 카드와 /name 에서 다른 뜻이 된다.
+    // 기대값은 name-seo.json 원문(엔진을 거치지 않는다)
+    [InlineData("이든")]   // 옛 '이로운 사람이 되다'
+    [InlineData("으뜸")]   // 옛 '가장 뛰어난 최고'(겹말)
+    [InlineData("우리")]   // 옛 '우리 모두를 이끄는'(이름 되풀이)
+    [InlineData("열매")]   // 옛 '결실의 열매'(겹말)
+    [InlineData("나루")]   // 옛 '사람들이 건너는 곳'(장소 풀이)
+    [InlineData("다올")]   // 옛 '다 이루어지다'
+    [InlineData("누리")]   // 옛 '온 세상을 품다'
+    [InlineData("나래")]   // 옛 '날개처럼 자유롭게 펼치다'
+    [InlineData("보람")]   // 옛 '삶의 보람을 느끼다'
+    public void Dictionary_Meaning_SameAsNameSeoMean_2026_12_08(string name)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        Assert.True(doc.RootElement.GetProperty("names").TryGetProperty(name, out var rec), $"{name}: name-seo.json 에 없다");
+        var seoMean = rec.TryGetProperty("mean", out var m) ? m.GetString() : null;
+        Assert.False(string.IsNullOrEmpty(seoMean), $"{name}: name-seo mean 이 비었다");
+        var entry = Assert.Single(PureKoreanNameEngine.DictionaryEntries, e => e.Name == name);
+        Assert.Equal(seoMean, entry.Meaning);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+    {
+        foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var dir = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "NameForm.csproj"))) return dir.FullName;
+        }
+        throw new InvalidOperationException("저장소 루트(NameForm.csproj)를 찾지 못함");
+    }
+
+    [Fact]
     public void Dictionary_Daum_IsNotGlossedAsDaeum()
     {
         // 다움 = '-답다'의 명사형. 옛 풀이는 '다음 세대를 이끄는' / '다음 — 미래를 뜻하는 순우리말 어근'
