@@ -16,6 +16,10 @@ data/hanja-gloss-overrides.json 은 Meaning 을 재배열만 해서 옛 첫 훈�
                   2026-10-22 에 荷 쌍 190개를 사람이 다 읽고 고른 경계 사례(tier 참고, HA_COMBO_REVIEW)
   ha_burden_text  '하'가 든 이름의 mean·story 중 같은 계열. 1순위가 荷가 아니어도 6월 윤문 때 荷 첫 훈을 썼을 수
                   있다 — ha_in_combos·hits 를 보고 걸러 읽을 것(石 '돌'의 무게처럼 다른 글자 뜻일 수도 있다)
+  old_gloss_1208_combo  2026-12-08 결정 4 로 사전에 없는 훈을 앞에 넣은 鎭(진정할)·壽(오래 살)·羅(벌일)·雄(웅장할)의
+                  combo-meanings 쌍 중 옛 첫 훈 결(OLD_GLOSS_1208 — 진압·평정·세상을 다스리 / 목숨 / 그물 / 수컷). 다른 글자의 훈이
+                  '다스릴'(理·攝)이면 그 글자 몫이라 뺀다. 회귀 테스트 HanjaGlossOverrideTests.OldGloss1208 과 같은 목록
+  old_gloss_1208_text   1순위 조합에 그 글자가 든 이름의 mean·story 중 같은 결
 
 사용 (저장소 루트에서):
   python scripts/audit_gloss_override_text.py                  # 요약 수치
@@ -47,6 +51,18 @@ HA_COMBO_REVIEW = {
     "茶荷": "'차를 품어 전하는' — 메어 나르다 훈일 수 있음",  # 茶荷
     "禮荷": "'세상을 떠받드는' — 메다 훈일 수 있음",  # 禮荷
 }
+
+# 2026-12-08 결정 4 — 옛 첫 훈 결 낱말(사람이 고름 — 鎭 '진압할 진'·壽 '목숨 수'·羅 '그물 라(나)'·雄 '수컷 웅').
+# '(세상을) 고요히·평안히 다스리는'·'잠재우는'은 새 훈 '진정할'의 결이라 넣지 않았다. 값 = (정규식, 다른 글자 훈이 이 낱말을 가지면 제외)
+OLD_GLOSS_1208 = {
+    "鎭": (re.compile(r"진압|억누|누르|눌러|제압|평정|(?<!고요히 )세상을 다스리|바다를 다스리"), "다스릴"),  # 鎭
+    "壽": (re.compile(r"목숨"), None),  # 壽
+    "羅": (re.compile(r"그물"), None),  # 羅
+    "雄": (re.compile(r"수컷|암컷"), None),  # 雄
+}
+OLD_GLOSS_1208_REASON = ("2026-12-08 결정 4 로 대표 훈을 바꾼 글자(사전에 없는 훈을 앞에 넣음 — 至·始 선례). 옛 첫 훈은 둘째로 남아 "
+                         "mean_combo_check 가 옛 결 문장을 자기 일치로 통과시킨다 — 손으로 고칠 것")
+
 
 YUN_REASON = ("潤의 첫 훈이 '불을 윤'(붇다=불어나다의 뜻)이던 때 윤문돼 불(火)로 읽혔다. 潤은 물(水)·윤택의 글자이고 "
               "2026-10-22 대표 훈을 '윤택할 윤'으로 바꿨다. mean_combo_check 는 '불을 윤' 조각이 남아 어간 '불'을 "
@@ -166,6 +182,39 @@ def main():
                                    ha_in_combos=any(HA in c for c in r.get("combos") or []), reason=HA_TEXT_REASON))
     ha_text.sort(key=lambda x: (rank_key(x), x["field"]))
 
+    def old_1208_hit(key, text, ch):
+        rx, exempt = OLD_GLOSS_1208[ch]
+        if ch not in key or not rx.search(text):
+            return []
+        if exempt and any(exempt in ((hanja.get(g) or {}).get("m") or "") for g in key if g != ch):
+            return []
+        return rx.findall(text)
+
+    old_combo = []
+    for pair, text in combo.items():
+        for ch in OLD_GLOSS_1208:
+            hits = old_1208_hit(pair, text, ch)
+            if not hits:
+                continue
+            users = sorted(used.get(pair, []), key=rank_key)
+            old_combo.append({"char": ch, "pair": pair, "file": "data/combo-meanings.json", "key": pair, "current": text,
+                              "hits": hits, "shown_in": users, "shown_public": any(u["public"] for u in users),
+                              "top1_of": [u["name"] for u in users if u["pos"] == 1], "reason": OLD_GLOSS_1208_REASON})
+    old_combo.sort(key=lambda x: (not x["shown_in"], x["char"], x["pair"]))
+    old_text = []
+    for n, r in names.items():
+        cb = r.get("combos") or []
+        if not cb:
+            continue
+        top = "".join(cb[0])
+        for ch in OLD_GLOSS_1208:
+            for field in ("mean", "story"):
+                text = r.get(field) or ""
+                hits = old_1208_hit(top, text, ch)
+                if hits:
+                    old_text.append(row(n, r, field, text, char=ch, hits=hits, reason=OLD_GLOSS_1208_REASON))
+    old_text.sort(key=lambda x: (rank_key(x), x["field"]))
+
     def nm(rows, pred=lambda x: True):
         return len({x["name"] for x in rows if pred(x)})
 
@@ -187,6 +236,9 @@ def main():
         "ha_review_pairs": sum(1 for x in ha_combo if x["tier"] == "참고"),
         "ha_burden_text_rows": len(ha_text), "ha_burden_text_names": nm(ha_text),
         "ha_burden_text_names_public": nm(ha_text, lambda x: x["public"]),
+        "old_gloss_1208_pairs": len(old_combo),
+        "old_gloss_1208_pairs_shown": sum(1 for x in old_combo if x["shown_in"]),
+        "old_gloss_1208_text_rows": len(old_text), "old_gloss_1208_text_names": nm(old_text),
     }
     print(json.dumps(counts, ensure_ascii=False, indent=1))
     if args.json:
@@ -197,9 +249,12 @@ def main():
                                                   "표시 글자 중 훈 낱말이 " + "|".join(FIRE_HUN_STEMS) + " 로 시작하는 글자",
                                   "ha_burden_combo": "combo-meanings 의 荷 쌍 중 " + BURDEN.pattern
                                                      + " (tier 짐) + 사람이 고른 " + " ".join(HA_COMBO_REVIEW) + " (tier 참고)",
-                                  "ha_burden_text": "이름에 '하'가 든 이름의 mean·story 중 " + BURDEN.pattern},
+                                  "ha_burden_text": "이름에 '하'가 든 이름의 mean·story 중 " + BURDEN.pattern,
+                                  "old_gloss_1208": {ch: rx.pattern + (f" (다른 글자 훈에 '{ex}' 있으면 제외)" if ex else "")
+                                                     for ch, (rx, ex) in OLD_GLOSS_1208.items()}},
                         "counts": counts},
-               "yun_fire": yun, "yun_fire_ref": yun_ref, "ha_burden_combo": ha_combo, "ha_burden_text": ha_text}
+               "yun_fire": yun, "yun_fire_ref": yun_ref, "ha_burden_combo": ha_combo, "ha_burden_text": ha_text,
+               "old_gloss_1208_combo": old_combo, "old_gloss_1208_text": old_text}
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=1)
 
