@@ -39,12 +39,20 @@ public class RequiredCharCandidate
     /// <summary>필수 글자 위치: "first", "last"</summary>
     public string Position { get; set; } = string.Empty;
 
-    /// <summary>각 음절에 매칭되는 한자 옵션</summary>
+    /// <summary>
+    /// 이름 순서의 한자 칩 '字(훈)' — first: 필수 글자 칩(최대 2)…, 짝 글자 칩 / last: 짝 글자 칩, 필수 글자 칩…
+    /// 괄호 안은 그 글자가 맡은 음절의 훈 한 조각(<c>HanjaData.GlossForReading</c> — 2026-12-08, 옛 칩은 사전 훈 통째라 다른 독음의 훈까지 보였다).
+    /// 필수 글자 칩은 그 음절의 표시 순서(OrderForDisplay)에서 비약자가 있으면 약자를, 그다음 기본 영역 글자가 있으면 확장 영역 글자를 뺀 앞 둘이다
+    /// (항렬자를 지정하면 그 한자 하나). 필수 음절에 한자가 없으면(봄·빛) 짝 글자 칩 하나뿐이다.
+    /// </summary>
     public List<string> HanjaOptions { get; set; } = new();
 
     /// <summary>고정된 항렬자 한자 (요청자가 RequiredHanja를 지정한 경우)</summary>
     public string? FixedHanja { get; set; }
 
-    /// <summary>이름 의미 설명</summary>
+    /// <summary>
+    /// 이름 뜻 — 이름 순서로 음절마다 그 독음의 훈 한 조각을 ' + '로 잇는다(필수 음절에 한자가 없으면 '{음절}(한글)').
+    /// 프런트 requiredCharMeaning 이 칩에서 짓는 뜻 줄과 같은 문자열이다(2026-12-08 — 옛 값은 '필수 훈 통째, 짝 훈 통째'라 끝 자리에서 이름 순서와 반대였다).
+    /// </summary>
     public string Meaning { get; set; } = string.Empty;
 }

@@ -107,13 +107,24 @@ public class RequiredCharEngine : IRequiredCharEngine
         }
         else
         {
-            // 표시 정렬 단일 경로 — 불용한자·뜻 없는 글자 제외, 빈출(약자 제외) 우선.
-            requiredHanjaList = HanjaSelector.OrderForDisplay(HanjaData.FindByReading(requiredChar)).ToList();
+            // 표시 정렬 단일 경로(OrderForDisplay — 불용한자·뜻 없는 글자 제외, 빈출(약자 제외) 우선)에서
+            // HanjaSelector.SelectForSyllable 과 같은 두 단계로 거른다 — ① 약자 양보(비약자가 하나라도 있으면 약자를 뺀다)
+            // ② 확장 영역 회피(그다음 기본 영역 글자가 있으면 확장 영역을 뺀다). 순서는 OrderForDisplay 그대로.
+            // 옛 목록은 OrderForDisplay 가 기본 영역 여부를 약자 여부보다 먼저 봐서 새 칩이 [璽, 愢(마음 맞지 않을 새 — weak)]였다.
+            // 약자만 거르면 [璽, 㘔(확장 A — 사이트 한자 폰트에 없는 글자, SelectCombos 주석의 예)]가 되므로 두 단계를 다 둔다 → [璽]
+            // (2026-12-08 이름 품질 — 사전 489음절 중 바뀌는 것은 13음절이고 모두 필수 칩이 한 칸이 된다: 글·랍·륵·물·새·얼·올·와·죽·줄·즐·퇴·혹, 글은 첫 칩도 契 → 㔕(Select 배정과 같다)).
+            // 항렬자(fixedHanja) 경로는 사용자가 고른 글자라 그대로 둔다(약자 女 도). 점수·순위는 이 목록을 읽지 않는다.
+            var ordered = HanjaSelector.OrderForDisplay(HanjaData.FindByReading(requiredChar)).ToList();
+            var nonWeak = ordered.Where(h => !HanjaSelector.IsWeakGivenNameHanja(h.Character)).ToList();
+            var pool = nonWeak.Count > 0 ? nonWeak : ordered;
+            var basic = pool.Where(h => HanjaData.IsInCjkBasicRange(h.Character)).ToList();
+            requiredHanjaList = basic.Count > 0 ? basic : pool;
         }
-        var requiredHanjaDescriptions = requiredHanjaList
+        // 칩·뜻 줄에 싣는 필수 글자 — 뜻 있는 글자 앞 둘(옛 문자열 목록은 셋을 만들어 둘만 썼다). 칩의 괄호 안은 후보마다
+        // 그 글자가 맡은 음절의 훈 한 조각이라(BuildCandidate) 여기서는 글자만 고른다.
+        var requiredShown = requiredHanjaList
             .Where(h => !string.IsNullOrEmpty(h.Meaning))
-            .Select(h => $"{h.Character}({h.Meaning})")
-            .Take(3)
+            .Take(2)
             .ToList();
 
         // 3. 필수 글자가 아닌 한자 → 성별/톤 필터 → 개인화 점수
@@ -146,7 +157,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         {
             foreach (var (h, hScore) in trailingPool)
                 TryAddCandidate(scored, lastName, leadSyllable + h.Reading, "first", leadSyllable,
-                    requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, h, hScore, fixedHanja, gender, allowSurnameStart);
         }
 
         if (position == "last" || position == "any")
@@ -156,7 +167,7 @@ public class RequiredCharEngine : IRequiredCharEngine
                 // 끝 자리 필수 음절 — 항렬자는 본음(烈 렬·來 래), 렬·률은 모음·ㄴ 받침 뒤 열·율(한글 맞춤법 제11항 붙임 1 — 준열·서율)
                 var tail = forms?.TailAfter(h.Reading[^1]) ?? requiredChar;
                 TryAddCandidate(scored, lastName, h.Reading + tail, "last", tail,
-                    requiredHanjaList, requiredHanjaDescriptions, h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, h, hScore, fixedHanja, gender, allowSurnameStart);
             }
         }
 
@@ -345,8 +356,7 @@ public class RequiredCharEngine : IRequiredCharEngine
     private static void TryAddCandidate(
         List<(RequiredCharCandidate, double)> scored,
         string lastName, string name, string pos, string requiredChar,
-        List<HanjaData.HanjaInfo> requiredHanjaList,
-        List<string> requiredHanjaDescriptions,
+        List<HanjaData.HanjaInfo> requiredShown,
         HanjaData.HanjaInfo otherHanja, double hScore,
         HanjaData.HanjaInfo? fixedHanja,
         string gender, bool allowSurnameStart)
@@ -376,7 +386,7 @@ public class RequiredCharEngine : IRequiredCharEngine
             score += 50; // 항렬자 모드는 의도적 선택이므로 약한 가산
         }
 
-        scored.Add((BuildCandidate(name, pos, requiredChar, requiredHanjaList, requiredHanjaDescriptions, otherHanja, fixedHanja), score));
+        scored.Add((BuildCandidate(name, pos, requiredChar, requiredShown, otherHanja, fixedHanja), score));
     }
 
     /// <summary>
@@ -417,34 +427,51 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// <summary>두음 적용형 첫 음절 — <see cref="NamingPrinciples.ApplyInitialDueum"/>.</summary>
     public static char ApplyInitialDueum(char syllable) => NamingPrinciples.ApplyInitialDueum(syllable);
 
+    /// <summary>
+    /// 후보 카드의 한자 칩·뜻. 칩은 '字(그 글자가 맡은 음절의 훈 한 조각)'이다 — 필수 칩은 필수 음절, 짝 칩은 짝 음절의 독음으로
+    /// <see cref="HanjaData.GlossForReading"/>(/name 카드·/evaluate 메모·이중 이름·희귀 성씨 칸과 같은 계약). 순서·개수는 그대로(first: 필수…, 짝 / last: 짝, 필수…).
+    /// 옛 칩은 사전 훈 문자열 통째라 다른 독음의 훈(民 '백성 민, 잠잘 면'·亨 '형통할 형, 삶을 팽'·嘯 '휘파람 불 소, 꾸짖을 질')과
+    /// 같은 독음의 무거운 부훈(勤 '근심할 근'·創 '다칠 창')이 이름 옆에 찍혔다(2026-12-08 이름 품질 — 덤프 상위 10 의 68,453/99,474줄 칩 글이 바뀜).
+    /// 뜻(<see cref="RequiredCharCandidate.Meaning"/>)은 이름 순서로 음절마다 그 훈 한 조각을 ' + '로 잇는다 — 프런트 requiredCharMeaning 이 칩에서 짓는 뜻 줄과
+    /// 같은 문자열이다(필수 음절에 한자가 없으면 '{음절}(한글)'). 화면 뜻 줄은 프런트가 짓기 때문에 화면 변화는 없고 API·덤프 일관성 몫이다
+    /// (옛 뜻은 '필수 훈 통째, 짝 훈 통째'라 끝 자리 후보는 이름 순서와도 반대였다).
+    /// </summary>
     private static RequiredCharCandidate BuildCandidate(
         string name, string pos, string requiredChar,
-        List<HanjaData.HanjaInfo> requiredHanjaList,
-        List<string> requiredHanjaDescriptions,
+        List<HanjaData.HanjaInfo> requiredShown,
         HanjaData.HanjaInfo otherHanja,
         HanjaData.HanjaInfo? fixedHanja)
     {
-        var otherDescription = !string.IsNullOrEmpty(otherHanja.Meaning)
-            ? $"{otherHanja.Character}({otherHanja.Meaning})"
-            : otherHanja.Character.ToString();
+        bool first = pos == "first";
+        var reqSyl = name[first ? 0 : 1].ToString();
+        var partnerSyl = name[first ? 1 : 0].ToString();
+
+        static string Chip(HanjaData.HanjaInfo h, string syllable)
+        {
+            var g = HanjaData.GlossForReading(h.Meaning, syllable);
+            return string.IsNullOrEmpty(g) ? h.Character : $"{h.Character}({g})";
+        }
+
+        var requiredChips = requiredShown.Select(h => Chip(h, reqSyl)).ToList();
+        var otherChip = Chip(otherHanja, partnerSyl);
 
         var hanjaOptions = new List<string>();
-        if (pos == "first")
+        if (first)
         {
-            hanjaOptions.AddRange(requiredHanjaDescriptions.Take(2));
-            hanjaOptions.Add(otherDescription);
+            hanjaOptions.AddRange(requiredChips);
+            hanjaOptions.Add(otherChip);
         }
         else
         {
-            hanjaOptions.Add(otherDescription);
-            hanjaOptions.AddRange(requiredHanjaDescriptions.Take(2));
+            hanjaOptions.Add(otherChip);
+            hanjaOptions.AddRange(requiredChips);
         }
 
-        var requiredMeaning = requiredHanjaList
-            .FirstOrDefault(h => !string.IsNullOrEmpty(h.Meaning))?.Meaning ?? "";
-        var meaning = !string.IsNullOrEmpty(requiredMeaning) && !string.IsNullOrEmpty(otherHanja.Meaning)
-            ? $"{requiredMeaning}, {otherHanja.Meaning}"
-            : (requiredMeaning + otherHanja.Meaning);
+        var reqPart = requiredShown.Count > 0
+            ? HanjaData.GlossForReading(requiredShown[0].Meaning, reqSyl)
+            : $"{reqSyl}(한글)";
+        var partnerPart = HanjaData.GlossForReading(otherHanja.Meaning, partnerSyl);
+        var meaning = first ? $"{reqPart} + {partnerPart}" : $"{partnerPart} + {reqPart}";
 
         return new RequiredCharCandidate
         {
