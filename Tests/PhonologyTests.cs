@@ -142,6 +142,50 @@ public class PhonologyTests
         Assert.Contains(notes, n => n.Id == "r_initial_after_final");
     }
 
+    // ── 2026-12-08: ㅁ 받침 + ㄹ (표준 발음법 제19항 본문 — 담력 [담녁]) ──────
+    // 옛 표는 ㄱ·ㄷ·ㅂ·ㅇ + ㄹ 넷뿐이라 같은 [ㄴ] 소리인데 김라온빛 [김나온빛]에는 안내가 없고 박라온하 [방나온하]에는 있었다.
+
+    [Fact]
+    public void DescribePhonology_KimRaon_ReportsRInitialAtSurnameBoundary()
+    {
+        // 김(받침 ㅁ) + 라(초성 ㄹ) → [김나온] — 경계는 첫 음절 뒤(Position 0)
+        var notes = KoreanUtils.DescribePhonology("김라온");
+        Assert.Contains(notes, n => n.Id == "r_initial_after_final" && n.Position == 0);
+    }
+
+    [Theory]
+    [InlineData("임리")]   // [임니]
+    [InlineData("담림")]   // [담님] — CompanyNamingEngineTests 의 제19항 사례와 같은 꼴
+    public void DescribePhonology_MieumFinalBeforeRieul_ReportsRInitial(string name)
+    {
+        var notes = KoreanUtils.DescribePhonology(name);
+        Assert.Contains(notes, n => n.Id == "r_initial_after_final" && n.Position == 0);
+    }
+
+    [Theory]
+    [InlineData("ㄱ")]
+    [InlineData("ㄷ")]
+    [InlineData("ㅂ")]
+    [InlineData("ㅁ")]
+    [InlineData("ㅇ")]
+    [InlineData("ㅅ")]   // 7종성으로 ㄷ
+    [InlineData("ㅍ")]   // 7종성으로 ㅂ
+    [InlineData("ㄲ")]   // 7종성으로 ㄱ
+    public void GetJointCharacteristic_FinalsBeforeRieul_AreRInitial(string final)
+    {
+        // 받침 ㄱ·ㄷ·ㅂ·ㅁ·ㅇ(대표음) 뒤 ㄹ 은 [ㄴ] — 제19항(ㅁ·ㅇ 본문, ㄱ·ㅂ 붙임)
+        Assert.Equal("r_initial_after_final", PhonologyJointLoader.GetJointCharacteristic(final, "ㄹ")?.Id);
+    }
+
+    [Theory]
+    [InlineData("ㄴ")]   // 윤리 [율리] — 제20항 유음화([ㄹㄹ]), [ㄴ] 소리가 아니다
+    [InlineData("ㄹ")]   // 달라 [달라] — 소리 그대로
+    public void GetJointCharacteristic_LiquidFinalsBeforeRieul_AreNotRInitial(string final)
+    {
+        // null 이 아니라 '이 특성이 아님'만 본다 — ㄴ + ㄹ 안내는 따로 정할 일이라(새 특성이 생길 수 있다) 그 결정을 막지 않는다
+        Assert.NotEqual("r_initial_after_final", PhonologyJointLoader.GetJointCharacteristic(final, "ㄹ")?.Id);
+    }
+
     [Fact]
     public void DescribePhonology_ParkJihun_NoCharacteristics()
     {
@@ -177,12 +221,31 @@ public class PhonologyTests
         Assert.DoesNotContain(notes, n => n.Id == "same_vowel_three_streak");
     }
 
-    [Fact]
-    public void DescribePhonology_PureNeutralStreak_Detected()
+    [Theory]
+    [InlineData("민지니")]     // 민(ㅣ) + 지(ㅣ) + 니(ㅣ) = ㅣ 3연속
+    [InlineData("김미리내")]   // 김(ㅣ) + 미(ㅣ) + 리(ㅣ) — 받침 경계는 ㅁ + ㅁ 하나(노트 없음)
+    public void DescribePhonology_NeutralVowelStreak_OnlySameVowelNote(string name)
     {
-        // 민(ㅣ) + 지(ㅣ) + 니(ㅣ) = ㅣ 3연속
-        var notes = KoreanUtils.DescribePhonology("민지니");
-        Assert.Contains(notes, n => n.Id == "pure_neutral_streak");
+        // 2026-12-08: ㅣ 3연속은 같은 모음 세 번(same_vowel_three_streak)과 늘 같은 자리라 노트가 둘 붙었고, 둘째(pure_neutral_streak
+        // '…부드럽고 차분한 인상이에요')는 칭찬 문구였다(2026-12-01 T4 참고 문장 규칙 위반) — 표에서 지웠다. 같은 모음 노트 하나만 남는다
+        var notes = KoreanUtils.DescribePhonology(name);
+        Assert.Equal(new[] { "same_vowel_three_streak" }, notes.Select(n => n.Id).ToArray());
+        Assert.Equal("'ㅣ' 모음이 세 번 이어져 같은 소리가 되풀이돼요", notes[0].Message);
+        Assert.Equal(0, notes[0].Position);
+    }
+
+    [Fact]
+    public void PhonologyCharacteristics_Hints_AreNotPraise()
+    {
+        // 노트 문장은 참고 문장이다(T4) — 두 표의 모든 explanationHint 에 칭찬 낱말이 없다. 옛 문구: '세련되고 이국적인 느낌'·'또렷한 리듬감'·'부드럽고 차분한 인상'
+        var hints = PhonologyJointLoader.Characteristics.Select(c => c.ExplanationHint)
+            .Concat(PhonologyVowelLoader.Characteristics.Select(c => c.ExplanationHint))
+            .ToList();
+        Assert.NotEmpty(hints);
+        string[] praise = { "세련", "이국", "리듬감", "차분", "부드럽", "인상", "좋", "아름다" };
+        foreach (var h in hints)
+            Assert.DoesNotContain(praise, p => h.Contains(p, StringComparison.Ordinal));
+        Assert.DoesNotContain(PhonologyVowelLoader.Characteristics, c => c.Id == "pure_neutral_streak");
     }
 
     // ── PhonologyVowelLoader 단위 ────────────────────────────────────────

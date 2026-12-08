@@ -217,15 +217,17 @@ public class SpecialtyEngineFix1127Tests
     }
 
     [Theory]
-    [InlineData("탁", "ㅇ·ㄴ·ㅁ", "ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
-    [InlineData("국", "ㅇ·ㄴ·ㅁ", "ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
-    [InlineData("설", "ㅇ·ㅁ", "ㄴ")]
-    [InlineData("제갈", "ㅇ·ㅁ", "ㄴ")]
-    [InlineData("김", "ㅇ·ㄴ·ㅁ", "")]
-    [InlineData("봉", "ㅇ·ㄴ·ㅁ", "")]
-    [InlineData("남궁", "ㅇ·ㄴ·ㅁ", "")]
-    [InlineData("반", "ㅇ·ㄴ·ㅁ", "")]
-    [InlineData("허", "ㅇ·ㄴ·ㅁ·ㅎ", "")]
+    // 2026-12-08: 발음 분석이 이름 첫소리 ㄹ 도 훑는다(PhoneticSampleInitials — 옛 문장은 ㄹ 을 '그 밖의 자음 … 소리가 바뀌지 않아 무난'에 넣어
+    // 받침 ㄱ·ㄷ·ㅂ·ㅁ·ㅇ 성에서 거짓이었다 — 김라 [김나]). 장애음·ㅁ·ㅇ 받침은 ㄹ 이 바뀌는 묶음 맨 앞, ㄴ·ㄹ 받침과 받침 없는 성은 부드러운 묶음
+    [InlineData("탁", "ㅇ·ㄴ·ㅁ", "ㄹ|ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
+    [InlineData("국", "ㅇ·ㄴ·ㅁ", "ㄹ|ㅅ·ㅈ·ㄱ·ㄷ·ㅂ|ㅎ")]
+    [InlineData("설", "ㅇ·ㅁ·ㄹ", "ㄴ")]
+    [InlineData("제갈", "ㅇ·ㅁ·ㄹ", "ㄴ")]
+    [InlineData("김", "ㅇ·ㄴ·ㅁ", "ㄹ")]
+    [InlineData("봉", "ㅇ·ㄴ·ㅁ", "ㄹ")]
+    [InlineData("남궁", "ㅇ·ㄴ·ㅁ", "ㄹ")]
+    [InlineData("반", "ㅇ·ㄴ·ㅁ·ㄹ", "")]
+    [InlineData("허", "ㅇ·ㄴ·ㅁ·ㄹ·ㅎ", "")]
     public void Rare_PhoneticAnalysis_SameBasisAsCardReasons(string lastName, string smoothExpected, string shiftedExpected)
     {
         // 같은 화면의 '발음 분석'(PhoneticAnalysis)과 카드 근거가 같은 근거를 말한다(2026-11-27 재검토 must — 옛 문장은 받침 있는 성 모두에
@@ -254,8 +256,9 @@ public class SpecialtyEngineFix1127Tests
                 $"{lastName} + {SampleName(ini)}: 문장은 '이름 첫소리가 바뀐다', 카드는 '{joint}'");
         }
         // 나머지 초성(문장의 '그 밖의 자음')은 카드도 '무난' 또는 받침 없는 성의 된소리 '딱딱함' — 소리가 바뀐다고 말하지 않는다
+        // (ㄹ 포함 — 2026-12-08 전에는 ㄹ 이 문장 목록에도 이 검사에도 없어, 김·탁 + 라윤 카드의 '바뀜'과 문장의 '소리가 바뀌지 않아'가 어긋난 것을 놓쳤다)
         var listed = smooth.Groups[1].Value.Split('·').Concat(shifted.Split(new[] { '|', '·' }, StringSplitOptions.RemoveEmptyEntries)).ToHashSet();
-        foreach (var ini in new[] { "ㅅ", "ㅈ", "ㄱ", "ㄷ", "ㅂ", "ㅎ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ" }.Where(i => !listed.Contains(i)))
+        foreach (var ini in new[] { "ㄹ", "ㅅ", "ㅈ", "ㄱ", "ㄷ", "ㅂ", "ㅎ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㄲ", "ㄸ", "ㅃ", "ㅆ", "ㅉ" }.Where(i => !listed.Contains(i)))
         {
             var joint = JointReason(lastName, SampleName(ini));
             Assert.False(joint.Contains("바뀜", StringComparison.Ordinal) || joint.Contains("매우 자연스러움", StringComparison.Ordinal),
