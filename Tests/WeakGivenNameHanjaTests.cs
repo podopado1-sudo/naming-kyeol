@@ -1035,4 +1035,171 @@ public class WeakGivenNameHanjaTests
             }
         Assert.Equal(Cp(0x6709), HanjaSelector.Select("유", "none", "土", "火", "木")[0]!.Character);
     }
+
+    // ===== 2026-12-08 생성 덤프 재심사(WEAK-ADD) — dc9f437 dump-gen 의 쌍둥이 카드·희귀 성씨 칩·필수 글자 칩·standard 에서 본 17자(근거는 HanjaData.cs 같은 날 블록) =====
+    // 기대값은 실제 배정 격자(성별 3 × (생년월일 없음 + 용신 5) = 18칸, 희신·기신은 NegGlossTriple)에서 반박 메모가 손으로 적은 글자다 — 검사 대상 함수로 다시 세지 않는다.
+
+    /// <summary>이번에 넣은 17자: 嵂 矞 · 勲 塤 壎 獯 · 凛 · 婇 埰 · 妘 鄆 鄖 · 際 · 柰 来 · 案 · 熅</summary>
+    private static readonly int[] Review20261208Added =
+    {
+        0x5D42, 0x77DE, 0x52F2, 0x5864, 0x58CE, 0x736F, 0x51DB, 0x5A47, 0x57F0,
+        0x5998, 0x9106, 0x9116, 0x969B, 0x67F0, 0x6765, 0x6848, 0x7185,
+    };
+
+    [Fact]
+    public void Review20261208_IsWeak_NotForbidden()
+    {
+        Assert.Equal(17, Review20261208Added.Distinct().Count());
+        foreach (var cp in Review20261208Added)
+        {
+            Assert.True(HanjaData.IsWeakGivenNameHanja(Cp(cp)), $"U+{cp:X4} weak 아님");
+            Assert.False(HanjaData.IsForbiddenNameHanja(Cp(cp)), $"U+{cp:X4} 불용");
+        }
+    }
+
+    [Theory]
+    [InlineData(0x840A)] // 萊 명아주 래 — 2026-07-02 경계 글자(藜 는 넣고 萊·蓬 은 둠). 넣을지는 사용자 결정 — 그래서 내 木 칸이 萊 가 된다
+    [InlineData(0x5F57)] // 彗 비 혜 — 대체 洗·稅 가 낫지 않아 넣지 않음
+    [InlineData(0x572A)] // 圪 흙더미 흘 — 사용자 결정 대기 목록
+    public void Review20261208_NotAdded_StaysNotWeak(int codepoint)
+    {
+        Assert.False(HanjaData.IsWeakGivenNameHanja(Cp(codepoint)));
+    }
+
+    [Theory]
+    [InlineData("율")] [InlineData("률")] [InlineData("훈")] [InlineData("름")] [InlineData("늠")] [InlineData("채")]
+    [InlineData("운")] [InlineData("제")] [InlineData("나")] [InlineData("내")] [InlineData("래")] [InlineData("안")] [InlineData("온")]
+    public void Review20261208_RealGrid_NeverPicksAdded_NoWeakPick(string syllable)
+    {
+        // 18칸 모두 배정이 있고, 이번 17자도 다른 약자도 아니다(이 음절들은 비약자 대안이 있다 — 두더지 1라운드 수렴)
+        var added = Review20261208Added.Select(Cp).ToHashSet(StringComparer.Ordinal);
+        foreach (var g in new[] { "none", "male", "female" })
+            foreach (var y in LeftCellsYongshin)
+            {
+                var (p, h, gi) = NegGlossTriple(y);
+                var picked = HanjaSelector.Select(syllable, g, p, h, gi)[0];
+                Assert.NotNull(picked);
+                Assert.DoesNotContain(picked!.Character, added);
+                Assert.False(HanjaData.IsWeakGivenNameHanja(picked.Character), $"{syllable} {g} {y ?? "-"} = {picked.Character} weak");
+                Assert.False(HanjaData.IsForbiddenNameHanja(picked.Character));
+            }
+    }
+
+    [Theory]
+    // 율·률 — 嵂(가파를)·矞(송곳질할) 자리: 율 남 金 = 溧(옛 矞), 률 土 = 律(옛 嵂)
+    [InlineData("율", "male", "金", 0x6EA7)]
+    [InlineData("율", "female", "土", 0x5F8B)]
+    [InlineData("률", "male", "土", 0x5F8B)]
+    [InlineData("률", "none", "金", 0x746E)]   // 瑮 옥 아름다울
+    // 훈 土·火 = 勳(옛 勲 — 勳 의 일본 신자체)
+    [InlineData("훈", "male", "土", 0x52F3)]
+    [InlineData("훈", "female", "土", 0x52F3)]
+    [InlineData("훈", "none", "火", 0x52F3)]
+    // 채 土 = 彩(옛 여·무관 婇, 남 埰), 남 金 = 采(옛 埰)
+    [InlineData("채", "female", "土", 0x5F69)]
+    [InlineData("채", "none", "土", 0x5F69)]
+    [InlineData("채", "male", "土", 0x5F69)]
+    [InlineData("채", "male", "金", 0x91C7)]
+    // 운 여 생년월일 없음 = 雲(옛 妘), 土 = 惲(옛 妘·鄆)
+    [InlineData("운", "female", null, 0x96F2)]
+    [InlineData("운", "female", "土", 0x60F2)]
+    [InlineData("운", "male", "土", 0x60F2)]
+    // 제 남·무관 土 = 齊(옛 際 — 같은 土·관련도)
+    [InlineData("제", "male", "土", 0x9F4A)]
+    [InlineData("제", "none", "土", 0x9F4A)]
+    // 내 木 = 萊(옛 柰 → 来 → 萊 — 萊 는 넣지 않은 경계 글자라 여기서 멈춘다)
+    [InlineData("내", "none", "木", 0x840A)]
+    [InlineData("내", "male", "木", 0x840A)]
+    // 온 火·土 = 昷(옛 熅 '숯불')
+    [InlineData("온", "male", "火", 0x6637)]
+    [InlineData("온", "female", "土", 0x6637)]
+    public void Review20261208_SelectPicks(string syllable, string gender, string? yongshin, int expectedCp)
+    {
+        var (p, h, g) = NegGlossTriple(yongshin);
+        var picked = HanjaSelector.Select(syllable, gender, p, h, g);
+        Assert.Single(picked);
+        Assert.Equal(Cp(expectedCp), picked[0]!.Character);
+    }
+
+    [Fact]
+    public void Review20261208_RumNeum_AlwaysStandardGlyph()
+    {
+        // 凛 은 凜 의 이체 — 름·늠 18칸이 모두 凛 이던 것이 정자 凜 으로(/name 은 자형 묶음 정자라 이미 凜)
+        foreach (var syllable in new[] { "름", "늠" })
+            foreach (var g in new[] { "none", "male", "female" })
+                foreach (var y in LeftCellsYongshin)
+                {
+                    var (p, h, gi) = NegGlossTriple(y);
+                    Assert.Equal(Cp(0x51DC), HanjaSelector.Select(syllable, g, p, h, gi)[0]!.Character);
+                }
+        Assert.Equal(Cp(0x51DC), HanjaSelector.TopForDisplay("름", 3)[0].Character);
+        Assert.DoesNotContain(HanjaSelector.TopForDisplay("름", 3), x => x.Character == Cp(0x51DB));
+        Assert.DoesNotContain(HanjaSelector.TopForDisplay("늠", 3), x => x.Character == Cp(0x51DB));
+    }
+
+    [Fact]
+    public void Review20261208_Twin_AssignedHanja()
+    {
+        // 쌍둥이 카드(TwinNameEngine.AssignedHanja = Select 첫 칸): 나율·여율 같은 율 여 土 = 律(옛 嵂), 주훈·태훈 훈 土 = 勳(옛 勲), 윤제 제 남 土 = 齊(옛 際)
+        Assert.Equal(Cp(0x5F8B), NameForm.Application.Engines.TwinNameEngine.AssignedHanja('율', "female", "土", "火", "木")!.Character);
+        Assert.Equal(Cp(0x52F3), NameForm.Application.Engines.TwinNameEngine.AssignedHanja('훈', "male", "土", "火", "木")!.Character);
+        Assert.Equal(Cp(0x9F4A), NameForm.Application.Engines.TwinNameEngine.AssignedHanja('제', "male", "土", "火", "木")!.Character);
+        Assert.Equal(Cp(0x5F69), NameForm.Application.Engines.TwinNameEngine.AssignedHanja('채', "female", "土", "火", "木")!.Character);
+    }
+
+    [Theory]
+    // 희귀 성씨 칩·/name-analysis 후보(TopForDisplay 상위 3): 나 3번째 柰 → 梛, 안 3번째 案 → 雁, 내 3번째 柰 → 淶
+    [InlineData("나", 0x7F85, 0x5A1C, 0x689B)]
+    [InlineData("안", 0x5B89, 0x664F, 0x96C1)]
+    [InlineData("내", 0x4F86, 0x8010, 0x6DF6)]
+    public void Review20261208_TopForDisplay_Top3(string syllable, int first, int second, int third)
+    {
+        var top = HanjaSelector.TopForDisplay(syllable, 3).Select(h => h.Character).ToArray();
+        Assert.Equal(new[] { Cp(first), Cp(second), Cp(third) }, top);
+    }
+
+    [Theory]
+    [InlineData("은제")] [InlineData("리제")] [InlineData("명제")] [InlineData("제율")] [InlineData("제혁")] [InlineData("준제")]
+    [InlineData("채란")] [InlineData("채미")] [InlineData("채언")] [InlineData("나온")] [InlineData("온찬")] [InlineData("평온")] [InlineData("휘온")]
+    [InlineData("아름")] [InlineData("여름")] [InlineData("구름")] [InlineData("나율")] [InlineData("주훈")] [InlineData("도운")]
+    public void Review20261208_SelectCombos_NoAddedHanja(string name)
+    {
+        // /name 조합(SelectCombos): 이번 17자는 비약자 쌍이 있는 이름에서 빈칸 채우기로도 쓰지 않는다
+        var added = Review20261208Added.Select(Cp).ToHashSet(StringComparer.Ordinal);
+        foreach (var g in new[] { "male", "female", "none" })
+        {
+            var combos = HanjaSelector.SelectCombos(name, g, 4);
+            Assert.NotEmpty(combos);
+            Assert.DoesNotContain(combos, c => added.Contains(c.First) || added.Contains(c.Second));
+        }
+    }
+
+    [Fact]
+    public void Review20261208_NameSeo_EunJe_Meaning()
+    {
+        // 은제 1순위가 恩際 → 恩齊 로 바뀌어 대표 뜻의 際 '이음새' 결('은혜로운 인연을 이어가는')을 손으로 고쳤다
+        // (빌드의 모순 자동 교체는 '인연'을 잡지 못한다 — 緣 이 아니라 際 '사이·이음새'를 풀어 쓴 문장).
+        var creative = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "creative-name-meanings.json")))!;
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Review20261208RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var eunje = doc.RootElement.GetProperty("names").GetProperty("은제");
+        var top = eunje.GetProperty("combos")[0];
+        Assert.Equal(Cp(0x6069), top[0].GetString()); // 恩
+        Assert.Equal(Cp(0x9F4A), top[1].GetString()); // 齊
+        foreach (var text in new[] { eunje.GetProperty("mean").GetString()!, creative["은제"] })
+        {
+            Assert.DoesNotContain("인연", text);
+            Assert.DoesNotContain("이어", text);
+        }
+    }
+
+    private static string Review20261208RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
+    {
+        foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        {
+            for (var dir = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "NameForm.csproj"))) return dir.FullName;
+        }
+        throw new InvalidOperationException("저장소 루트(NameForm.csproj)를 찾지 못함");
+    }
 }
