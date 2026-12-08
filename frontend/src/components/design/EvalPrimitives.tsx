@@ -59,11 +59,14 @@ export function ScoreBar({
   value,
   max,
   bonus,
+  detail,
 }: {
   label: string;
   value: number;
   max: number;
   bonus?: boolean;
+  /** 이 점수가 나온 까닭 한두 문장(/evaluate — 서버 `explain`, 2026-12-08). 막대 아래 줄 전체 폭에 그린다(인쇄에도 찍힌다) */
+  detail?: string | null;
 }) {
   const pct = max > 0 ? Math.max(2, (value / max) * 100) : 0;
   const ratio = max > 0 ? value / max : 1;
@@ -160,6 +163,23 @@ export function ScoreBar({
             ? `${value}/${max}`
             : `${value}`}
       </div>
+      {/* 풀이 문장 — 위치를 정하지 않고 줄 전체 폭만 준다: 넓은 화면은 둘째 줄, 접힌 모바일은 막대(둘째 줄 고정) 다음 셋째 줄,
+          막대를 숨긴 가감 행은 둘째 줄(자동 배치가 빈 줄을 채운다) */}
+      {detail && (
+        <p
+          className="eval-score-bar__detail"
+          style={{
+            gridColumn: "1 / -1",
+            margin: "2px 0 0",
+            fontSize: 12.5,
+            lineHeight: 1.6,
+            color: "var(--color-text-2)",
+            wordBreak: "keep-all",
+          }}
+        >
+          {detail}
+        </p>
+      )}
     </div>
   );
 }
@@ -247,10 +267,12 @@ export function BreakdownPanel({
 }: {
   title: string;
   total: number;
-  rows: { label: string; value: number; max: number; bonus?: boolean }[];
+  rows: { label: string; value: number; max: number; bonus?: boolean; detail?: string | null }[];
   notes?: string[];
   footer?: ReactNode;
 }) {
+  // 풀이 문장이 붙은 표는 행 사이를 조금 더 띄운다(막대·문장이 다음 행 라벨과 붙어 보이지 않게)
+  const hasDetail = rows.some((r) => r.detail);
   return (
     <div>
       <SectionHead title={`${title} — ${total}점 / 100점`} />
@@ -263,7 +285,7 @@ export function BreakdownPanel({
           padding: "24px 26px",
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: hasDetail ? 16 : 10 }}>
           {rows.map((r, i) => (
             <ScoreBar key={i} {...r} />
           ))}

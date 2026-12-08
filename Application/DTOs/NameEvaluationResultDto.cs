@@ -98,6 +98,21 @@ public class AestheticBreakdownDto
 
     /// <summary>의미 행 막대의 만점 — 이 톤에서 받을 수 있는 가장 높은 의미 점수(중립 9·부드러운/강한 10). 점수는 그대로(결정 B).</summary>
     public int MeaningMax { get; set; } = 10;
+
+    /// <summary>행마다 '왜 이 점수인지' 한두 문장(2026-12-08 — `ScoreExplain`). 값이 없는 행은 null(화면은 문장 없이 막대만)</summary>
+    public AestheticExplainDto Explain { get; set; } = new();
+}
+
+/// <summary>미학 표 행별 풀이 문장 — 엔진이 점수를 매기며 본 값으로 쓴다(점수와 같은 숫자 — Tests/ScoreExplain1208Tests)</summary>
+public class AestheticExplainDto
+{
+    public string? Pronunciation { get; set; }
+    public string? Rhythm { get; set; }
+    public string? Syllable { get; set; }
+    public string? Neutrality { get; set; }
+    public string? Meaning { get; set; }
+    public string? Tone { get; set; }
+    public string? Penalty { get; set; }
 }
 
 /// <summary>
@@ -115,6 +130,19 @@ public class HarmonyBreakdownDto
     public int Total { get; set; }
     public bool UsedFallback { get; set; }
     public List<string> Notes { get; set; } = new();
+
+    /// <summary>행마다 '왜 이 점수인지' 한두 문장(2026-12-08 — `ScoreExplain`)</summary>
+    public HarmonyExplainDto Explain { get; set; } = new();
+}
+
+/// <summary>조화 표 행별 풀이 문장 — 필드 이름은 점수 필드와 같다(fiveElement = 자원오행 보완, resourceElement = 획수 조화)</summary>
+public class HarmonyExplainDto
+{
+    public string? FiveElement { get; set; }
+    public string? ResourceElement { get; set; }
+    public string? YinYang { get; set; }
+    public string? PronunciationElement { get; set; }
+    public string? SuriSagyeok { get; set; }
 }
 
 /// <summary>

@@ -69,7 +69,7 @@ test("/evaluate 가점·감점 행(미학·조화 성별 보너스·감점)이 �
   const result = read("src", "app", "evaluate", "EvaluateResult.tsx");
   for (const row of [
     /\{ label: "성별 보너스", value: data\.aesthetic\.genderBonus, max: 0, bonus: true \}/,
-    /\{ label: "감점", value: -data\.aesthetic\.penalty, max: 0, bonus: true \}/,
+    /\{ label: "감점", value: -data\.aesthetic\.penalty, max: 0, bonus: true(, detail: ax\?\.penalty)? \}/,
     /\{ label: "성별 보너스", value: data\.harmony\.genderBonus, max: 0, bonus: true \}/,
   ]) {
     assert.match(result, row);

@@ -788,6 +788,19 @@ export interface AestheticBreakdown {
   rhythmMax?: number;
   /** 의미 막대 만점 — 이 톤의 실제 최대(중립 9·부드러운·강한 10). 없으면 10 */
   meaningMax?: number;
+  /** 행마다 '왜 이 점수인지' 한두 문장(2026-12-08 — 서버 ScoreExplain). 옛 백엔드면 없음, 문장이 없는 행은 null */
+  explain?: AestheticExplain;
+}
+
+/** 미학 표 행별 풀이 — 숫자는 그 행의 점수와 같다(백엔드 Tests/ScoreExplain1208Tests) */
+export interface AestheticExplain {
+  pronunciation?: string | null;
+  rhythm?: string | null;
+  syllable?: string | null;
+  neutrality?: string | null;
+  meaning?: string | null;
+  tone?: string | null;
+  penalty?: string | null;
 }
 
 export interface HarmonyBreakdown {
@@ -803,6 +816,17 @@ export interface HarmonyBreakdown {
   total: number;
   usedFallback: boolean;
   notes: string[];
+  /** 행마다 '왜 이 점수인지' 한두 문장(2026-12-08). 필드 이름은 점수 필드와 같다 */
+  explain?: HarmonyExplain;
+}
+
+/** 조화 표 행별 풀이 — fiveElement = 자원오행 보완, resourceElement = 획수 조화 */
+export interface HarmonyExplain {
+  fiveElement?: string | null;
+  resourceElement?: string | null;
+  yinYang?: string | null;
+  pronunciationElement?: string | null;
+  suriSagyeok?: string | null;
 }
 
 export interface HanjaCandidate {

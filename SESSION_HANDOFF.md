@@ -5,7 +5,25 @@
 
 ---
 
-## 마지막 세션 요약 (2026-12-03 — 한자 이름 입력(K1 — 인계 §3 4번))
+## 마지막 세션 요약 (2026-12-08 — 결과지 풀이 + 인쇄물 주소 빼기(인계 §3 5번))
+
+**발단**: 사용자 '이거 처리해줘' — 인계 §3 5번(결과지 풀이 보강·인쇄용 스타일(주소 안 찍히게)) + 다음 이름 품질 묶음. 결제(6번)는 범위 밖.
+**한 것**(main 에서 바로, 로컬 커밋 — push 는 사용자):
+① **인쇄물에 주소가 찍히지 않게**(K5 남은 절반 — 11/26 진단 (3)): globals.css 인쇄 `@page` 에 아래 여백 상자 둘(`@bottom-left` '이름의 결 · namingkyeol.com'·`@bottom-right` 쪽 번호) —
+Chrome 은 여백 상자가 있는 가장자리의 브라우저 바닥글(주소·쪽 번호)을 그리지 않는다(위쪽 날짜·제목은 남는다). 받침으로 `lib/print-url.ts` — /evaluate 'PDF 저장' 단추가 `window.print()` 전에
+주소에서 쿼리·해시를 걷고 afterprint·다음 클릭/키에 되돌린다(history.state 를 그대로 넘겨 Next 라우터가 무시하게). 계약은 CLAUDE.md '인쇄' 약속.
+② **결과지 풀이**(11/26 진단 (2)): /evaluate 응답 `aesthetic.explain`·`harmony.explain` — 표의 행마다 '왜 이 점수인지' 한두 문장(`Application/Engines/Utils/ScoreExplain.cs`).
+엔진이 점수를 매기며 본 값(받침·음절 경계·흔한 이름 단계·오행 가감·획수 합·이음 점수·수리 분류 합)을 받아 쓰고 다시 매기지 않는다 — **점수 산식 그대로**.
+화면은 막대 아래 줄 전체 폭(`ScoreBar` detail — 인쇄에도 찍힘). 출생일이 없으면 조화 문장도 없다(조화를 매기지 않는다). 계약은 CLAUDE.md '결과지 풀이' 줄.
+**확인**: dotnet test 4,170(새 `ScoreExplain1208Tests` 12 — 이름 격자 23 × 성 4 × 출생일 3 × 성별 3 에서 문장 숫자를 배점표로 다시 셈해 대조) · npm test 949(새 `score-explain-1208`·`print-url-1208`,
+옛 테스트 4개는 detail 칸·새 엔진 꼴을 받게 넓힘) · tsc · lint · next build(21,136쪽, 빌드 CSS 에 `@bottom-left`·`@bottom-right` 남음 확인) ·
+로컬(백엔드 + next dev) 손 확인 — 데스크톱·375 배치, 헤드리스 크롬 printToPDF(박빛나 5쪽 — 풀이 문장 찍힘, 바닥글에 주소 없음).
+**push**: 백엔드가 바뀌어 맨 위 커밋 메시지에 skip 표시 글자가 없어야 한다(확인함) → `git push origin main` 한 번(Render·Vercel 함께).
+배포 뒤 운영 확인(가짜 값): /evaluate?lastName=김&name=서윤&gender=female&birthDate=2024-03-15 → 미학·조화 표 행마다 아래 문장, 'PDF 저장' → 미리보기 바닥글에 주소 없음.
+**남은 것**: ① 인쇄 때 '한자 후보' 절 제목이 쪽 끝에 홀로 남을 수 있다(전부터 — 제목 break-after: avoid 가 있어도 다음 블록이 break-inside: avoid 라 Chrome 이 지키지 못함) ② Chrome 밖 브라우저(사파리·파이어폭스)의 바닥글은 확인 안 함 —
+메뉴 인쇄(Ctrl+P)는 beforeprint 에서 같은 처리(최선) ③ 화면 읽기 프로그램·실기기 인쇄 미확인.
+
+## 이전 세션 요약 (2026-12-03 — 한자 이름 입력(K1 — 인계 §3 4번))
 
 **발단**: 사용자 '다음 거 진행해' → 인계 §3 4번. 사용자가 정할 것은 모두 설계 기본값(설계 docs/plan-hanja-input-2026-11.md §28).
 **한 것**(갈래 feat/hanja-name-input worktree 구현 → 두 관점 반박 검토 → 반영 → main merge ffa64e3, 충돌 0, 백업 backup/pre-hanja-name-1203 — 프런트·문서만, 서버 변경 없음):

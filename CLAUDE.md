@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (4,158 테스트, 2026-12-02 이름 품질 결정(추천대로) 다섯 갈래를 합친 뒤 — 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (4,170 테스트, 2026-12-08 결과지 풀이 뒤 — 2026-12-02 이름 품질 결정(추천대로) 뒤 4,158. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.2 (App Router) + React 19.2 + TypeScript 5
@@ -74,6 +74,12 @@
     인쇄에서는 종이색 토큰(`--color-background-token`)이 흰색이고(결과 화면 감싸개·오류 화면 PaperBg 가 main 밖에서 종이색을 깔아 쪽마다 찍혔다),
     인라인 `position: sticky` 요소(`[style*="sticky"]` — 결과 화면 미니 머리)는 제자리·바탕 없음(인쇄 때의 스크롤 위치에 찍혀 카드를 덮었다).
     카드 위에 걸친 꼬리표는 `data-print-inline-tag`(카드 안 첫 줄 — 부모 기반 후보 카드), 옆으로 넘겨 보는 줄은 `data-print-wrap`(접어 내림).
+    **인쇄물에 주소가 찍히지 않게(2026-12-08 — K5 남은 절반)**: globals.css 인쇄 `@page` 에 아래 여백 상자 둘(`@bottom-left` '이름의 결 · namingkyeol.com'·`@bottom-right` 쪽 번호)을 둔다 —
+    Chrome(131+, 158 에서 확인)은 여백 상자가 있는 가장자리의 브라우저 머리글·바닥글을 그리지 않아 생년월일이 든 주소·쪽 번호가 빠진다(위쪽 날짜·제목은 남는다 — 위 상자를 두지 않았다).
+    상자 내용에 `attr()`·`url()`·`string()` 을 쓰지 않는다(주소가 다시 찍힌다). 받침으로 `lib/print-url.ts` `stripUrlForPrint` — /evaluate 'PDF 저장' 단추(onPdf)가 `window.print()` **전에**
+    주소에서 쿼리·해시를 걷고(Chrome 은 beforeprint 전에 주소를 잡는다) afterprint·다음 클릭/키에 되돌린다. replaceState 는 `history.state` 를 그대로 넘긴다(Next 라우터 표시 `__NA`/`_N`
+    가 있어야 라우터가 이 변경을 무시한다 — null 을 넘기면 useSearchParams 가 바뀌어 다시 평가·빈 폼, EvaluateClient.replaceUrl 은 일부러 null). 표시가 없으면 걷지 않는다.
+    브라우저 메뉴 인쇄(Ctrl+P)는 beforeprint 에서 같은 처리 — Chrome 에서는 효과가 없고(여백 상자가 막는다) 다른 브라우저용 최선(확인 안 함). 회귀 `tests/print-url-1208.test.mjs`
     새 결과 화면은 375·인쇄(스크롤을 내린 뒤 포함)를 헤드리스 크롬 printToPDF(printBackground false)로 본다 — 11/27 런타임 검증에서 이 셋이 모두 그렇게 드러났다
   - **결과 화면 단추**: '← 조건 바꾸기' = 각 페이지의 handleReset(`onRegenerate` — 입력값 남은 폼으로). 자기 경로로 가는 Link 는 페이지 useState 를 지우지 않아 눌러도 그대로였다.
     결정적 엔진이라 '↻ 새로 생성'은 두지 않는다. 결과 꼬리말 링크는 /about·/contact. 추천 카드는 2위 이하도 '상세 보기'(onCandidateDetail(fullName, evaluateHanja)).
@@ -100,7 +106,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 4,158개, 2026-12-02 이름 품질 결정 뒤)
+# 테스트 실행 (NameForm.slnx 경유 — 4,170개, 2026-12-08 결과지 풀이 뒤)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -129,7 +135,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-03 한자 이름 입력 뒤 940개, 2026-12-02 이름 품질 결정 뒤 881개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-08 결과지 풀이·인쇄 주소 뒤 949개, 2026-12-03 한자 이름 입력 뒤 940개, 2026-12-02 이름 품질 결정 뒤 881개, 2026-11-27 기준 861개 — 서버 묶음 뒤(프런트 수정 뒤 825, 같은 날 앞선 520, 10-28 기준 249)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -320,6 +326,13 @@ D:\MyDev\NameForm\
   (/evaluate·/name 카드, /name 데이터 sc 의 rm·mm). 세대 판정 `GenerationNameData.DataEndYear` 2025·`LateTolerance` 5 — 표를 새 통계로 고치면 DataEndYear 도 올린다
 - **조화(HarmonyEngine)**: 수리 15 는 통용 원형이정 네 격 `HarmonyEngine.SuriSagyeok` — 원격 = 이름 글자 합, 형격 = 성 + 첫 글자, 이격 = 성 + 첫 글자 뒤의 글자(외자는 성만), 정격 = 성 + 이름 전체
   (81수리 길흉 표·배점은 그대로, /method·/evaluate 설명 글도 같은 정의 — `tests/fix1127-harmony.test.mjs`). 원국은 배정 단계의 것을 자원오행 보완에 그대로 쓰고, 없으면 기본값 15 + 노트
+- **결과지 풀이(2026-12-08 — 인계 §3 5번, 11/26 PDF 진단 (2))**: /evaluate 응답 `aesthetic.explain`·`harmony.explain` 이 표의 행마다 '왜 이 점수인지' 한두 문장을 준다
+  (`Application/Engines/Utils/ScoreExplain.cs` — 미학 발음·리듬·음절·세대 중립·의미·톤·감점, 조화 자원오행 보완·획수 조화·음양·발음오행·수리. 성별 보너스·성씨 리듬 보정은 노트가 같은 말).
+  문장은 엔진이 점수를 매기며 본 값(받침·음절 경계 `KoreanUtils.RhythmBoundaries` — EvaluateRhythm 이 같은 목록을 더한다 · 흔한 이름 단계 · 오행 가감 · 획수 합 · 이음 점수 · 수리 분류 합)을 받아 쓰고
+  점수를 다시 매기지 않는다 — **점수 산식은 바뀌지 않았다**(전체 테스트·HarmonyAutoPathPin·NameSeo 대조 통과). 숫자를 적는 문장은 그 행 점수와 같아야 한다 — `Tests/ScoreExplain1208Tests`
+  가 이름 격자(외자~4음절·한자 없는 음절·유행·옛 세대·출생일 3·성별 3)에서 문장의 숫자를 배점표로 다시 셈해 대조한다. 산식을 바꾸면 ScoreExplain 문장도 함께 고칠 것.
+  출생일이 없으면 조화 문장도 없다(조화를 매기지 않는다). 화면은 막대 아래 줄 전체 폭(`ScoreBar` detail — 인쇄에도 찍힌다), 키 대조 `frontend/tests/score-explain-1208.test.mjs`.
+  문구: 길흉 단정·사람 검수 주장 없음, 기준은 '이 사이트'의 것(81수리는 분류 이름 '길한 수·피하는 수'만)
 - **설명(ExplanationEngine)**: 발음 줄은 미학 발음 항목 'p/30'(옛 '발음 N점' = 미학 총점), 음령오행 강점·참고는 성 + 이름 사슬의 정방향 상생·상극만(`KoreanUtils.GetEumryeongRelation` — 조화 점수와 공용),
   리듬 '(최적)'은 그 음절 수의 최고점일 때만, 희소성 '유니크 10점 — 아주 흔한 이름'. /analysis 강점·약점은 '미학 점수가 …'(미학 총점을 '발음과 리듬' 평으로 쓰지 않는다), 대표 오행은 최댓값이 하나일 때만.
   /evaluate '참고할 점'(BuildCautions, 2026-12-01)은 미학 표와 같은 판정을 싣는다 — 부정 연상은 `AestheticEngine.EvaluateNegativePatterns` 가 센 항목의 노트를
@@ -1444,7 +1457,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 - **2026-11-27 프런트 수정에서 남긴 것**: ① 글꼴 preload — 모든 쪽이 2.0MB Pretendard Variable 전체를 preload 한다(캐시 없는 홈 첫 방문의 40%). preload 를 끄면 첫 화면이
   대체 글꼴로 먼저 보여 사용자 결정 대기(근본은 dynamic-subset·KS X 1001 서브셋 자체 호스팅). ② 애드센스 CSP 는 손으로 적은 허용 목록에 위반 보고가 없다 — 재검토(2027-01) 전에
   Report-Only + report-to 로 막히는 호스트를 모은 뒤 보강(지금은 Permissions-Policy 의 폐지된 interest-cohort 만 지웠다). ③ /evaluate 인쇄 머리글·바닥글(브라우저가 찍는 주소)에
-  생년월일이 든 주소가 찍힌다(K5 남은 절반 — 평가 뒤 주소에서 생년월일을 걷으면 공유·새로 고침이 바뀌어 사용자 결정). ④ '상세 보기'(useCandidateDetail)는 같은 탭 이동이라
+  생년월일이 든 주소가 찍힌다 — 2026-12-08 해결(주소는 그대로 두고 인쇄물에서만 뺀다 — 위 '인쇄' 약속의 @page 여백 상자 + `lib/print-url.ts`). ④ '상세 보기'(useCandidateDetail)는 같은 탭 이동이라
   /creative·/required-char·/pure-korean·/three-syllable 에서 뒤로 가면 결과가 사라진다(/search 는 세션 복원이 있다 — 카드마다 상세 보기가 생겨 더 자주 겪는다).
   ⑤ 추천 카드 2위 이하에는 저장 단추가 없다(상세 → /evaluate 에서 저장). ⑥ /favorites 첫 그림(정적 HTML·하이드레이션)이 저장한 것이 있어도 '아직 저장한 이름이 없어요'를 잠깐 보인다.
   ⑦ Hero WebP 는 기본 캐시(max-age=0 — 매번 재검증). ⑧ Render Build Filter(Api/·Application/·Domain/·Infrastructure/·data/·Program.cs·NameForm.csproj·Dockerfile)는 대시보드

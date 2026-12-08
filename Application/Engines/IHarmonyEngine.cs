@@ -30,6 +30,22 @@ public class HarmonyBreakdown
     /// 조화를 계산하지 않았거나(출생일 없음) 사주를 못 구했으면 null.
     /// </summary>
     public NameForm.Application.Engines.Utils.ElementFit? ElementFit { get; set; }
+
+    /// <summary>점수 행마다 '왜 이 점수인지' 문장(<see cref="NameForm.Application.Engines.Utils.ScoreExplain"/> — 2026-12-08 결과지 풀이). 점수에는 닿지 않는다</summary>
+    public HarmonyExplain Explain { get; set; } = new();
+}
+
+/// <summary>
+/// 조화 점수 행의 풀이 문장 — 엔진이 점수를 매기며 본 값으로 쓴다(ScoreExplain). 필드 이름은 breakdown 과 같다
+/// (FiveElement = 자원오행 보완 · ResourceElement = 획수 조화). 성별 보너스는 노트가 이미 까닭을 말한다.
+/// </summary>
+public class HarmonyExplain
+{
+    public string? FiveElement { get; set; }
+    public string? ResourceElement { get; set; }
+    public string? YinYang { get; set; }
+    public string? PronunciationElement { get; set; }
+    public string? SuriSagyeok { get; set; }
 }
 
 /// <summary>

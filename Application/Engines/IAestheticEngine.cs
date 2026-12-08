@@ -37,6 +37,24 @@ public class AestheticBreakdown
 
     /// <summary>세대 적합도 결과 (birthYear 제공 시에만 설정)</summary>
     public GenerationFitResult? GenerationFit { get; set; }
+
+    /// <summary>점수 행마다 '왜 이 점수인지' 문장(<see cref="NameForm.Application.Engines.Utils.ScoreExplain"/> — 2026-12-08 결과지 풀이). 점수에는 닿지 않는다</summary>
+    public AestheticExplain Explain { get; set; } = new();
+}
+
+/// <summary>
+/// 미학 점수 행의 풀이 문장 — 엔진이 점수를 매기며 본 값으로 쓴다(ScoreExplain). 설명할 것이 없는 행은 null
+/// (톤 보너스: 중립 톤이거나 톤 소리가 하나도 없을 때 · 감점: 감점이 없을 때). 성별 보너스·성씨 리듬 보정은 노트가 이미 까닭을 말한다.
+/// </summary>
+public class AestheticExplain
+{
+    public string? Pronunciation { get; set; }
+    public string? Rhythm { get; set; }
+    public string? Syllable { get; set; }
+    public string? Neutrality { get; set; }
+    public string? Meaning { get; set; }
+    public string? Tone { get; set; }
+    public string? Penalty { get; set; }
 }
 
 /// <summary>

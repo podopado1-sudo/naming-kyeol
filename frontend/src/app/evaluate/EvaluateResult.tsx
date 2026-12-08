@@ -60,6 +60,7 @@ import {
   shareNotice,
   shareOrCopy,
 } from "@/lib/hanja-summary-text";
+import { stripUrlForPrint } from "@/lib/print-url";
 import type { AestheticBreakdown, GenerationFit, NameEvaluationResponse } from "@/lib/types";
 
 import { evaluateHref, similarSearchHref, type EvalInput } from "./evaluate-params";
@@ -185,17 +186,19 @@ export function EvaluateResultView({
 
   // 미학 표 — 행을 모두 더하면 총점(0~100 자르기 전). 리듬·의미 막대의 만점은 서버가 주는 실제 최대(옛 백엔드면 명목 25·10) —
   // 옛 /25·/10 눈금에서는 가장 좋은 2음절 이름도 리듬 막대가 72% 에서 멈춰 '높음' 색이 될 수 없었다(aesthetic-subscore-max).
+  // detail = 서버가 그 행 점수를 매기며 본 값으로 쓴 풀이(explain — 2026-12-08, 옛 백엔드면 없음). 성별 보너스·성씨 리듬 보정은 노트가 같은 말을 한다
   const aesthetic: AestheticWithRows = data.aesthetic;
+  const ax = data.aesthetic.explain;
   const aestheticRows = [
-    { label: "발음", value: data.aesthetic.pronunciation, max: 30 },
-    { label: "리듬", value: data.aesthetic.rhythm, max: aesthetic.rhythmMax || 25 },
-    { label: "음절", value: data.aesthetic.syllable, max: 15 },
-    { label: "세대 중립", value: data.aesthetic.neutrality, max: 15 },
-    { label: "의미", value: data.aesthetic.meaning, max: aesthetic.meaningMax || 10 },
-    { label: "톤 보너스", value: data.aesthetic.toneBonus, max: 0, bonus: true },
+    { label: "발음", value: data.aesthetic.pronunciation, max: 30, detail: ax?.pronunciation },
+    { label: "리듬", value: data.aesthetic.rhythm, max: aesthetic.rhythmMax || 25, detail: ax?.rhythm },
+    { label: "음절", value: data.aesthetic.syllable, max: 15, detail: ax?.syllable },
+    { label: "세대 중립", value: data.aesthetic.neutrality, max: 15, detail: ax?.neutrality },
+    { label: "의미", value: data.aesthetic.meaning, max: aesthetic.meaningMax || 10, detail: ax?.meaning },
+    { label: "톤 보너스", value: data.aesthetic.toneBonus, max: 0, bonus: true, detail: ax?.tone },
     { label: "성별 보너스", value: data.aesthetic.genderBonus, max: 0, bonus: true },
     { label: "성씨 리듬 보정", value: aesthetic.surnameBonus ?? 0, max: 0, bonus: true },
-    { label: "감점", value: -data.aesthetic.penalty, max: 0, bonus: true },
+    { label: "감점", value: -data.aesthetic.penalty, max: 0, bonus: true, detail: ax?.penalty },
   ].filter((r) => r.max > 0 || r.value !== 0);
 
   // HarmonyEngine 산식 그대로 — 자원오행 보완 30 + 획수 조화 20 + 음양 10 + 발음오행 25 + 수리 15 (+성별 보정).
@@ -203,12 +206,13 @@ export function EvaluateResultView({
   // resourceElement = 획수 조화(두 글자 획수 합 — 오행 무관, 옛 화면 이름 '자원오행'). 필드명은 호환으로 유지.
   // 예전 막대는 옛 만점 40/30/20/10에 폐기 필드 '성 조화'(항상 0)를 그려 합계(41)가 총점(75)과 안 맞았다(감사 EV-2).
   // 수리 표기는 백엔드 노트와 같은 '전통 81수리(참고)' (감사 EV-4).
+  const hx = data.harmony.explain;
   const harmonyRows = [
-    { label: "자원오행 보완", value: data.harmony.fiveElement, max: 30 },
-    { label: "획수 조화", value: data.harmony.resourceElement, max: 20 },
-    { label: "음양", value: data.harmony.yinYang, max: 10 },
-    { label: "발음오행", value: data.harmony.pronunciationElement, max: 25 },
-    { label: "전통 81수리(참고)", value: data.harmony.suriSagyeok, max: 15 },
+    { label: "자원오행 보완", value: data.harmony.fiveElement, max: 30, detail: hx?.fiveElement },
+    { label: "획수 조화", value: data.harmony.resourceElement, max: 20, detail: hx?.resourceElement },
+    { label: "음양", value: data.harmony.yinYang, max: 10, detail: hx?.yinYang },
+    { label: "발음오행", value: data.harmony.pronunciationElement, max: 25, detail: hx?.pronunciationElement },
+    { label: "전통 81수리(참고)", value: data.harmony.suriSagyeok, max: 15, detail: hx?.suriSagyeok },
     { label: "성별 보너스", value: data.harmony.genderBonus, max: 0, bonus: true },
   ].filter((r) => r.max > 0 || r.value !== 0);
 
@@ -776,8 +780,39 @@ function ResultActions({
   const restoreTitleRef = useRef<(() => void) | null>(null);
   useEffect(() => () => restoreTitleRef.current?.(), []);
 
+  // 인쇄하는 동안 주소의 입력값(생년월일 등)을 걷는다 — 브라우저 바닥글에 찍히지 않게(lib/print-url.ts, 2026-12-08).
+  // 'PDF' 단추는 window.print() 전에, 단축키 인쇄는 beforeprint 에 걷고 afterprint 에 되돌린다. afterprint 가 오지 않는 브라우저는
+  // 다음 누르기·키 입력에, 결과 화면을 떠날 때도 되돌린다(걷힌 주소로 새로 고침하면 빈 폼이 되니 오래 두지 않는다)
+  const restoreUrlRef = useRef<(() => void) | null>(null);
+  const stripPrintUrl = useRef(() => {});
+  useEffect(() => {
+    const restore = () => {
+      const r = restoreUrlRef.current;
+      restoreUrlRef.current = null;
+      window.removeEventListener("pointerdown", restore, true);
+      window.removeEventListener("keydown", restore, true);
+      r?.();
+    };
+    const strip = () => {
+      if (restoreUrlRef.current) return;
+      restoreUrlRef.current = stripUrlForPrint(window.history, window.location);
+      if (!restoreUrlRef.current) return;
+      window.addEventListener("pointerdown", restore, true);
+      window.addEventListener("keydown", restore, true);
+    };
+    stripPrintUrl.current = strip;
+    window.addEventListener("beforeprint", strip);
+    window.addEventListener("afterprint", restore);
+    return () => {
+      window.removeEventListener("beforeprint", strip);
+      window.removeEventListener("afterprint", restore);
+      restore();
+    };
+  }, []);
+
   function onPdf() {
     if (typeof window === "undefined") return;
+    stripPrintUrl.current();
     const title = pdfTitle(data.fullName);
     if (!restoreTitleRef.current) {
       const previous = document.title;

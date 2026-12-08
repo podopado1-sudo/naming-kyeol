@@ -932,10 +932,27 @@
     /* 그림자 제거 → 잉크 절약 + 깔끔 */
     box-shadow: none !important;
   }
-  /* 페이지 여백 */
+  /* 페이지 여백 + 쪽 아래 여백의 우리 바닥글(2026-12-08 — 11/26 PDF 진단 (3)).
+     브라우저가 쪽마다 찍는 바닥글(왼쪽 주소·오른쪽 쪽 번호)의 주소에 /evaluate 입력값(성·이름·생년월일·시각)이 그대로 실렸다.
+     Chrome 131+ 는 한 여백 가장자리에 여백 상자를 하나라도 두면 그 가장자리의 브라우저 머리글·바닥글을 찍지 않는다(아래 가장자리만 —
+     위 머리글의 날짜·문서 제목은 그대로, 2026-12-08 Chrome 158 printToPDF 로 확인). 여백 상자를 모르는 브라우저(파이어폭스·사파리)는
+     이 상자를 그리지 않고 주소를 찍는다 — /evaluate 는 인쇄하는 동안 주소의 쿼리를 걷는 받침을 따로 둔다(lib/print-url.ts).
+     문구는 모든 쪽 공통(입력값 없음). 'PDF로 저장'에서 머리글·바닥글을 꺼도 이 두 줄은 찍힌다 */
   @page {
     margin: 16mm;
     size: A4;
+    @bottom-left {
+      content: "이름의 결 · namingkyeol.com";
+      font-family: var(--font-sans), sans-serif;
+      font-size: 8pt;
+      color: #6e6961;
+    }
+    @bottom-right {
+      content: counter(page) " / " counter(pages);
+      font-family: var(--font-sans), sans-serif;
+      font-size: 8pt;
+      color: #6e6961;
+    }
   }
   /* 쪽 바탕 — html 에도 종이색(--color-background)이 깔려 있어 exact 면 쪽 전체가 찍힌다 */
   html,

@@ -166,19 +166,23 @@ public class AestheticEngine : IAestheticEngine
         // 1. 발음 난이도 평가 (30점)
         int pronunciationRaw = KoreanUtils.EvaluatePronunciationDifficulty(name);
         breakdown.PronunciationScore = (int)(pronunciationRaw * 0.3);
+        breakdown.Explain.Pronunciation = ScoreExplain.Pronunciation(name);
 
         // 2. 리듬 평가 (25점) — 화면 막대 만점은 이 이름 길이의 실제 최대(2음절 18 — 결정 B)
         int rhythmRaw = KoreanUtils.EvaluateRhythm(name);
         breakdown.RhythmScore = (int)(rhythmRaw * 0.25);
         breakdown.RhythmMax = (int)(KoreanUtils.RhythmMaxRaw(name.Length) * 0.25);
+        breakdown.Explain.Rhythm = ScoreExplain.Rhythm(name, breakdown.RhythmScore, breakdown.RhythmMax);
 
         // 3. 음절 길이 평가 (15점)
         int lengthRaw = KoreanUtils.EvaluateLength(name);
         breakdown.SyllableScore = (int)(lengthRaw * 0.15);
+        breakdown.Explain.Syllable = ScoreExplain.Syllable(name.Length, breakdown.SyllableScore);
 
         // 4. 세대 중립성 평가 (15점)
-        int neutralityRaw = EvaluateGenerationalNeutrality(name);
+        var (neutralityTier, neutralityRaw) = NeutralityTierOf(name);
         breakdown.NeutralityScore = (int)(neutralityRaw * 0.15);
+        int neutralityBase = breakdown.NeutralityScore;
 
         // 4-1. 세대 적합도 보정 (birthYear가 제공된 경우)
         if (birthYear.HasValue)
@@ -210,24 +214,31 @@ public class AestheticEngine : IAestheticEngine
             }
         }
 
+        breakdown.Explain.Neutrality = ScoreExplain.Neutrality(name, neutralityTier, neutralityBase, breakdown.NeutralityScore, breakdown.GenerationFit);
+
         // 5. 의미 평가 (10점)
-        int meaningRaw = EvaluateMeaning(name, tone);
+        var meaningParts = MeaningPartsOf(name, tone);
+        int meaningRaw = meaningParts.Raw;
         breakdown.MeaningScore = (int)(meaningRaw * 0.10);
         breakdown.MeaningMax = (int)(MeaningMaxRaw(tone) * 0.10);
+        breakdown.Explain.Meaning = ScoreExplain.Meaning(meaningParts.WishHits, meaningParts.HasCategory, tone, meaningParts.ToneMatch);
 
         // 6. 톤 보너스 (발음 패턴 기반)
-        breakdown.ToneBonus = EvaluateToneBonus(name, tone, breakdown.Notes);
+        breakdown.ToneBonus = EvaluateToneBonus(name, tone, breakdown.Notes, out int toneMatches, out int tonePenalties);
+        breakdown.Explain.Tone = ScoreExplain.Tone(tone, toneMatches, Math.Max(1, name.Length), tonePenalties, breakdown.ToneBonus);
 
         // 7. gender 보너스 (화면에 보이는 한자의 GenderPref 일치도)
         breakdown.GenderBonus = EvaluateGenderBonus(name, gender, displayedHanja, breakdown.Notes);
 
-        // 감점 합산
+        // 감점 합산 — 항목마다 풀이 문장에도 적는다(penaltyItems — 노트는 무엇이 걸렸는지, 풀이는 몇 점인지)
         int penaltyTotal = 0;
+        var penaltyItems = new List<(string Label, int Points)>();
 
         // 생활어 충돌 (5점)
         if (IsCollisionWithCommonWord(name))
         {
             penaltyTotal += 5;
+            penaltyItems.Add(("생활어 충돌", 5));
             breakdown.Notes.Add("생활어와 충돌");
         }
 
@@ -235,6 +246,7 @@ public class AestheticEngine : IAestheticEngine
         if (Data.ForbiddenWordData.IsNegativeHomophoneName(name))
         {
             penaltyTotal += 10;
+            penaltyItems.Add(("부정 연상 낱말과 같은 소리", 10));
             breakdown.Notes.Add("부정 연상 단어와 동음");
         }
 
@@ -242,6 +254,7 @@ public class AestheticEngine : IAestheticEngine
         if (TrendyNames.Contains(name))
         {
             penaltyTotal += 5;
+            penaltyItems.Add(("유행 이름", 5));
             breakdown.Notes.Add("유행 이름 감점");
         }
 
@@ -249,6 +262,7 @@ public class AestheticEngine : IAestheticEngine
         if (NamingPrinciples.EvalGenderSyllableFit(name, gender) < 0.7)
         {
             penaltyTotal += 3;
+            penaltyItems.Add((gender == "female" ? "남성형 어미" : "여성형 어미", 3));
             breakdown.Notes.Add(gender == "female" ? "남성형 어미 (여자 기준 참고)" : "여성형 어미 (남자 기준 참고)");
         }
 
@@ -256,7 +270,9 @@ public class AestheticEngine : IAestheticEngine
         // 옛 코드는 이름 음절 목록(상한 30)과 성+이름 목록(상한 50)을 따로 더하고 노트를 달지 않아, 화면에는 '유행 이름 감점'만 보였다.
         var negative = EvaluateNegativePatterns(_negativePatterns, lastName, name);
         penaltyTotal += negative.Total;
+        if (negative.Total > 0) penaltyItems.Add(("부정 연상", negative.Total));
         breakdown.Notes.AddRange(negative.Notes);
+        breakdown.Explain.Penalty = ScoreExplain.Penalty(penaltyItems);
 
         // 복성·흔하지 않은 성씨 리듬 보정 — 표의 한 행(SurnameBonus)과 노트로 보인다(surname-bonus-hidden)
         int surnameBonus = 0;
@@ -287,14 +303,14 @@ public class AestheticEngine : IAestheticEngine
     /// <summary>
     /// 이름의 자모 구성이 톤 프로파일과 얼마나 맞는지 평가
     /// </summary>
-    private int EvaluateToneBonus(string name, string tone, List<string> notes)
+    private int EvaluateToneBonus(string name, string tone, List<string> notes, out int matchCount, out int penaltyCount)
     {
+        matchCount = 0;
+        penaltyCount = 0;
         if (!ToneProfiles.TryGetValue(tone, out var profile) || profile.BonusPoints == 0)
             return 0;
 
         int bonus = 0;
-        int matchCount = 0;
-        int penaltyCount = 0;
 
         foreach (char c in name)
         {
@@ -496,18 +512,21 @@ public class AestheticEngine : IAestheticEngine
     /// 현세대 흔한 어미 사용:            70  → NeutralityScore 10
     /// 독특함/매우 독특함:              100  → NeutralityScore 15
     /// </summary>
-    private int EvaluateGenerationalNeutrality(string name)
+    private int EvaluateGenerationalNeutrality(string name) => NeutralityTierOf(name).Raw;
+
+    /// <summary>세대 중립 단계와 원점수 — 결과지 풀이(ScoreExplain.Neutrality)가 단계를 읽는다(2026-12-08, 판정·값은 그대로)</summary>
+    private (ScoreExplain.NeutralityTier Tier, int Raw) NeutralityTierOf(string name)
     {
         // 1단계: 매우 흔함 — 통계청 TOP 이름 (특정 세대 대표 이름)
         if (_veryCommonNames.Contains(name))
         {
-            return 20;
+            return (ScoreExplain.NeutralityTier.VeryCommon, 20);
         }
 
         // 2단계: 흔함 — 통계청 인기 300+ DB에 있는 이름
         if (_commonNames.Contains(name))
         {
-            return 40;
+            return (ScoreExplain.NeutralityTier.Common, 40);
         }
 
         // 3단계: 구세대 돌림자 패턴 (특정 구세대에 치우침)
@@ -516,7 +535,7 @@ public class AestheticEngine : IAestheticEngine
             var lastChar = name[^1].ToString();
             if (_oldStyleEndings.Contains(lastChar))
             {
-                return 50;
+                return (ScoreExplain.NeutralityTier.OldEnding, 50);
             }
         }
 
@@ -526,7 +545,7 @@ public class AestheticEngine : IAestheticEngine
             var lastChar = name[^1].ToString();
             if (_modernCommonEndings.Contains(lastChar))
             {
-                return 70;
+                return (ScoreExplain.NeutralityTier.ModernEnding, 70);
             }
         }
 
@@ -535,9 +554,9 @@ public class AestheticEngine : IAestheticEngine
         // 통계에서 벗어난 조합은 세대중립이 아니라 비(非)이름이므로 만점 제외.
         // 두 음절 모두 실명에서 흔한 조합만 만점, 한쪽이 어중간하면 차등.
         double likeness = NamingPrinciples.EvalNameLikeness(name);
-        if (likeness >= 0.85) return 100;
-        if (likeness >= 0.55) return 85;
-        return 70;
+        if (likeness >= 0.85) return (ScoreExplain.NeutralityTier.NameLike, 100);
+        if (likeness >= 0.55) return (ScoreExplain.NeutralityTier.PartlyNameLike, 85);
+        return (ScoreExplain.NeutralityTier.RareCombination, 70);
     }
 
     // ========== 의미 평가 ==========
@@ -545,9 +564,14 @@ public class AestheticEngine : IAestheticEngine
     /// <summary>
     /// 의미 평가 (한자 카테고리 + 톤 매칭)
     /// </summary>
-    private int EvaluateMeaning(string name, string tone)
+    private int EvaluateMeaning(string name, string tone) => MeaningPartsOf(name, tone).Raw;
+
+    /// <summary>의미 원점수와 그 가감 — 결과지 풀이(ScoreExplain.Meaning)가 읽는다(2026-12-08, 판정·값은 그대로)</summary>
+    private (int Raw, List<string> WishHits, bool HasCategory, bool ToneMatch) MeaningPartsOf(string name, string tone)
     {
         int score = 70; // 기본 점수
+        var wishHits = new List<string>();
+        bool hasCategory = false, toneMatch = false;
 
         // 과도한 소망 표현 감점
         foreach (var word in _excessiveWishWords)
@@ -555,6 +579,7 @@ public class AestheticEngine : IAestheticEngine
             if (name.Contains(word))
             {
                 score -= 20;
+                wishHits.Add(word);
             }
         }
 
@@ -566,6 +591,7 @@ public class AestheticEngine : IAestheticEngine
             if (hanjaInfo.Any(h => h.Category == "자연" || h.Category == "덕목" || h.Category == "개념"))
             {
                 score += 20;
+                hasCategory = true;
             }
 
             // 톤과 맞는 의미는 가점
@@ -574,6 +600,7 @@ public class AestheticEngine : IAestheticEngine
                 if (hanjaInfo.Any(h => h.TonePref == HanjaData.TonePreference.Soft))
                 {
                     score += 10;
+                    toneMatch = true;
                 }
             }
             else if (tone == "strong")
@@ -581,11 +608,12 @@ public class AestheticEngine : IAestheticEngine
                 if (hanjaInfo.Any(h => h.TonePref == HanjaData.TonePreference.Strong))
                 {
                     score += 10;
+                    toneMatch = true;
                 }
             }
         }
 
-        return Math.Max(0, Math.Min(100, score));
+        return (Math.Max(0, Math.Min(100, score)), wishHits, hasCategory, toneMatch);
     }
 
     /// <summary>

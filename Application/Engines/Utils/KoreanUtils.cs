@@ -134,41 +134,64 @@ public static class KoreanUtils
     }
 
     /// <summary>
-    /// 자음-모음 전환 리듬 평가 (강화된 버전)
+    /// 자음-모음 전환 리듬 평가 (강화된 버전) — 70 에서 음절 경계마다 <see cref="RhythmBoundaries"/> 의 가감을 더한다(0~100).
+    /// 외자는 늘 50. 결과지 풀이 문장(ScoreExplain.Rhythm)이 같은 경계 목록을 읽는다(2026-12-08 — 점수는 그대로).
     /// </summary>
     public static int EvaluateRhythm(string name)
     {
         if (name.Length < 2) return 50;
 
         int score = 70;
-        var syllables = name.ToCharArray();
-        var patterns = NegativePatternLoader.Data;
-
-        for (int i = 0; i < syllables.Length - 1; i++)
-        {
-            var (init1, _, final1) = Decompose(syllables[i]);
-            var (init2, _, _) = Decompose(syllables[i + 1]);
-
-            // 같은 자음 반복은 감점 (기존)
-            if (init1 == init2 && init1 != "ㅇ")
-            {
-                score -= patterns.SameConsonantRepetitionPenalty;
-            }
-
-            // 강한 파열음 연속 체크
-            if (patterns.StrongPlosives.Contains(init1) && patterns.StrongPlosives.Contains(init2))
-            {
-                score -= patterns.ConsecutiveStrongPlosivesPenalty;
-            }
-
-            // 자연스러운 전환은 가점
-            if (final1 == "" && init2 != "ㅇ")
-            {
-                score += 5;
-            }
-        }
+        foreach (var b in RhythmBoundaries(name))
+            score += b.Delta;
 
         return Math.Max(0, Math.Min(100, score));
+    }
+
+    /// <summary>리듬 점수가 음절 경계 하나에서 본 것 — <see cref="RhythmBoundaries"/></summary>
+    /// <param name="Index">앞 음절의 자리(0부터)</param>
+    /// <param name="SameInitial">두 음절이 같은 첫소리(ㅇ 제외)로 시작 — 감점</param>
+    /// <param name="StrongPlosives">두 첫소리가 모두 딱딱한 첫소리(negative_phonetic_patterns.json strong_plosives) — 감점</param>
+    /// <param name="SmoothJoin">앞 음절에 받침이 없고 뒤 첫소리가 ㅇ 이 아님 — 가점 5</param>
+    /// <param name="PrevInitial">앞 음절의 첫소리 자모</param>
+    /// <param name="PrevFinal">앞 음절의 받침 자모(없으면 빈 문자열)</param>
+    /// <param name="NextInitial">뒤 음절의 첫소리 자모</param>
+    /// <param name="Delta">이 경계의 원점수 가감 합</param>
+    public readonly record struct RhythmBoundary(
+        int Index, bool SameInitial, bool StrongPlosives, bool SmoothJoin,
+        string PrevInitial, string PrevFinal, string NextInitial, int Delta);
+
+    /// <summary>
+    /// 리듬 점수의 음절 경계별 판정 — <see cref="EvaluateRhythm"/> 이 이 목록의 Delta 를 더한다(둘이 갈라지지 않게 한 곳).
+    /// 같은 첫소리 반복(ㅇ 제외)·딱딱한 첫소리 연속은 감점(값은 negative_phonetic_patterns.json), 받침 없는 음절 뒤에 ㅇ 아닌 첫소리가 오면 +5.
+    /// </summary>
+    public static List<RhythmBoundary> RhythmBoundaries(string name)
+    {
+        var list = new List<RhythmBoundary>();
+        if (name.Length < 2) return list;
+        var patterns = NegativePatternLoader.Data;
+
+        for (int i = 0; i < name.Length - 1; i++)
+        {
+            var (init1, _, final1) = Decompose(name[i]);
+            var (init2, _, _) = Decompose(name[i + 1]);
+
+            int delta = 0;
+            // 같은 자음 반복은 감점 (기존)
+            bool same = init1 == init2 && init1 != "ㅇ";
+            if (same) delta -= patterns.SameConsonantRepetitionPenalty;
+
+            // 강한 파열음 연속 체크
+            bool plosive = patterns.StrongPlosives.Contains(init1) && patterns.StrongPlosives.Contains(init2);
+            if (plosive) delta -= patterns.ConsecutiveStrongPlosivesPenalty;
+
+            // 자연스러운 전환은 가점
+            bool smooth = final1 == "" && init2 != "ㅇ";
+            if (smooth) delta += 5;
+
+            list.Add(new RhythmBoundary(i, same, plosive, smooth, init1, final1, init2, delta));
+        }
+        return list;
     }
 
     /// <summary>

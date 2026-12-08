@@ -503,7 +503,7 @@ test("톤 도움말은 결과에 실제로 보이는 것만 말한다 — 엔진
   // 옛 문장('붙거나 줄어든 점수는 … 톤 보너스 줄로')은 톤의 효과가 모두 그 줄에 있다고 읽혀 의미 +1 을 찾지 못하게 했다
   assert.ok(!flat.includes("붙거나 줄어든 점수는 결과의 미학 점수에"));
   // 그 줄이 결과 화면에 있다(이름을 바꾸면 이 도움말도 함께)
-  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "톤 보너스", value: data\.aesthetic\.toneBonus, max: 0, bonus: true \}/);
+  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "톤 보너스", value: data\.aesthetic\.toneBonus, max: 0, bonus: true(, detail: ax\?\.tone)? \}/);
   // 엔진 규칙 — 부드러운 톤만 된소리 첫소리로 깎고, 중립은 보너스 0
   const engine = readAt(FRONT, "..", "Application", "Engines", "AestheticEngine.cs");
   assert.match(engine, /\["soft"\] = new ToneProfile\s*\{[\s\S]*?PenaltyConsonants = new\[\] \{ 'ㄲ', 'ㄸ', 'ㅃ', 'ㅆ', 'ㅉ' \},\s*BonusPoints = 8/);
@@ -533,18 +533,20 @@ test("톤 도움말은 '의미' 줄의 톤 가점(+1)도 말한다 — Aesthetic
   );
   // 결과 화면의 '의미' 줄(늘 그린다). 2026-11-27 미학 갈래 결정 B: 막대 만점은 서버가 주는 실제 최대(meaningMax — 중립 9·부드러운/강한 10,
   // 옛 백엔드면 10)라 고정 'max: 10' 대신 그 값을 본다 — 톤 가점 1점이 이 줄의 10점 만점을 채우는 것은 그대로다
-  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "의미", value: data\.aesthetic\.meaning, max: aesthetic\.meaningMax \|\| 10 \}/);
+  assert.match(readAt(SRC, "app", "evaluate", "EvaluateResult.tsx"), /\{ label: "의미", value: data\.aesthetic\.meaning, max: aesthetic\.meaningMax \|\| 10(, detail: ax\?\.meaning)? \}/);
 
   const engine = readAt(FRONT, "..", "Application", "Engines", "AestheticEngine.cs");
   // 고른 톤이 의미 평가로 들어가고, 원점수 ×0.10 이 '의미' 줄이다
-  assert.match(engine, /int meaningRaw = EvaluateMeaning\(name, tone\);\s*breakdown\.MeaningScore = \(int\)\(meaningRaw \* 0\.10\);/);
-  const meaning = csMethodBody(engine, "private int EvaluateMeaning(string name, string tone)");
+  // 2026-12-08 결과지 풀이: 의미 원점수 산식이 MeaningPartsOf 로 옮겨 갔다(가감을 풀이 문장에도 넘긴다) — EvaluateMeaning 은 그 .Raw 를 돌려주는 한 줄
+  assert.match(engine, /var meaningParts = MeaningPartsOf\(name, tone\);\s*int meaningRaw = meaningParts\.Raw;\s*breakdown\.MeaningScore = \(int\)\(meaningRaw \* 0\.10\);/);
+  assert.match(engine, /private int EvaluateMeaning\(string name, string tone\) => MeaningPartsOf\(name, tone\)\.Raw;/);
+  const meaning = csMethodBody(engine, "private (int Raw, List<string> WishHits, bool HasCategory, bool ToneMatch) MeaningPartsOf(string name, string tone)");
   // '1점' 이 참인 조건: 원점수가 10 단위(기본 70·카테고리 +20·톤 +10 — 합 100 이라 위 상한에 잘리지 않는다)
   assert.match(meaning, /int score = 70;/);
   assert.match(meaning, /if \(hanjaInfo\.Any\(h => h\.Category == "자연" \|\| h\.Category == "덕목" \|\| h\.Category == "개념"\)\)\s*\{\s*score \+= 20;/);
   assert.match(meaning, /if \(tone == "soft"\)\s*\{\s*if \(hanjaInfo\.Any\(h => h\.TonePref == HanjaData\.TonePreference\.Soft\)\)\s*\{\s*score \+= 10;/);
   assert.match(meaning, /else if \(tone == "strong"\)\s*\{\s*if \(hanjaInfo\.Any\(h => h\.TonePref == HanjaData\.TonePreference\.Strong\)\)\s*\{\s*score \+= 10;/);
-  assert.match(meaning, /return Math\.Max\(0, Math\.Min\(100, score\)\);/);
+  assert.match(meaning, /return \(Math\.Max\(0, Math\.Min\(100, score\)\), wishHits, hasCategory, toneMatch\);/);
   assert.doesNotMatch(meaning, /neutral/, "중립 톤은 의미 가점이 없다('중립을 고르면 톤은 점수에 들어가지 않아요')");
   // '화면에 보이는 한자가 아니어도' — 톤 가점은 음절마다 쓸 수 있는 글자 전부를 본다(보이는·고른 한자 인자 없음)
   assert.match(meaning, /var hanjaInfo = GetHanjaInfo\(name\);/);

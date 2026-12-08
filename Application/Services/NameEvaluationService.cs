@@ -96,7 +96,17 @@ public class NameEvaluationService : INameEvaluationService
                 Total = score.Aesthetic.TotalScore,
                 Notes = score.Aesthetic.Notes,
                 RhythmMax = score.Aesthetic.RhythmMax,
-                MeaningMax = score.Aesthetic.MeaningMax
+                MeaningMax = score.Aesthetic.MeaningMax,
+                Explain = new AestheticExplainDto
+                {
+                    Pronunciation = score.Aesthetic.Explain.Pronunciation,
+                    Rhythm = score.Aesthetic.Explain.Rhythm,
+                    Syllable = score.Aesthetic.Explain.Syllable,
+                    Neutrality = score.Aesthetic.Explain.Neutrality,
+                    Meaning = score.Aesthetic.Explain.Meaning,
+                    Tone = score.Aesthetic.Explain.Tone,
+                    Penalty = score.Aesthetic.Explain.Penalty,
+                }
             },
 
             Harmony = new HarmonyBreakdownDto
@@ -110,7 +120,15 @@ public class NameEvaluationService : INameEvaluationService
                 GenderBonus          = score.Harmony.GenderBonus,
                 Total                = score.Harmony.TotalScore,
                 UsedFallback         = score.Harmony.UsedFallback,
-                Notes                = score.Harmony.Notes
+                Notes                = score.Harmony.Notes,
+                Explain              = new HarmonyExplainDto
+                {
+                    FiveElement          = score.Harmony.Explain.FiveElement,
+                    ResourceElement      = score.Harmony.Explain.ResourceElement,
+                    YinYang              = score.Harmony.Explain.YinYang,
+                    PronunciationElement = score.Harmony.Explain.PronunciationElement,
+                    SuriSagyeok          = score.Harmony.Explain.SuriSagyeok,
+                }
             },
 
             HanjaCandidates = hanjaCandidates,

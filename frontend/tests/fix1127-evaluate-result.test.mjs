@@ -303,7 +303,7 @@ test("기본값 문장은 백엔드 HarmonyEngine 의 동작과 같다 — 이�
   assert.match(early[1], /breakdown\.ResourceElementScore = 10;/);
   assert.match(early[1], /breakdown\.YinYangScore = 5;/);
   assert.match(early[1], /breakdown\.SuriSagyeokScore = 7;/);
-  assert.match(early[1], /breakdown\.PronunciationElementScore = CalculatePronunciationElementScore\(lastName, name, breakdown\.Notes\);/);
+  assert.match(early[1], /breakdown\.PronunciationElementScore = CalculatePronunciationElementScore\(lastName, name, breakdown\.Notes(, breakdown\.Explain)?\);/);
   assert.match(early[1], /"한자를 두지 않아 기본값을 사용했습니다"/);
 });
 

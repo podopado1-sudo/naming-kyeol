@@ -99,9 +99,13 @@ public class HarmonyEngine : IHarmonyEngine
             breakdown.FiveElementScore = 14;           // 45% of 30
             breakdown.ResourceElementScore = 10;        // 50% of 20
             breakdown.YinYangScore = 5;                 // 50% of 10
-            breakdown.PronunciationElementScore = CalculatePronunciationElementScore(lastName, name, breakdown.Notes);
+            breakdown.PronunciationElementScore = CalculatePronunciationElementScore(lastName, name, breakdown.Notes, breakdown.Explain);
             breakdown.SuriSagyeokScore = 7;             // fallback 중간값
             breakdown.GenderBonus = 0;
+            breakdown.Explain.FiveElement = ScoreExplain.NoHanjaDefault(userLeftBlank, breakdown.FiveElementScore);
+            breakdown.Explain.ResourceElement = ScoreExplain.NoHanjaDefault(userLeftBlank, breakdown.ResourceElementScore);
+            breakdown.Explain.YinYang = ScoreExplain.NoHanjaDefault(userLeftBlank, breakdown.YinYangScore);
+            breakdown.Explain.SuriSagyeok = ScoreExplain.NoHanjaDefault(userLeftBlank, breakdown.SuriSagyeokScore);
             // 사용자가 비운 칸이 있으면 '배정할 한자가 없어'는 맞지 않는 말이다(한자가 없는 것이 아니라 두지 않았다)
             breakdown.Notes.Add(userLeftBlank
                 ? "한자를 두지 않아 기본값을 사용했습니다"
@@ -114,19 +118,19 @@ public class HarmonyEngine : IHarmonyEngine
         }
 
         // 1. 자원오행 보완 (30점 만점) — 배정 한자의 부수 기준 자원오행 ↔ 사주 용신·부족/과다 오행
-        breakdown.FiveElementScore = CalculateFiveElementScore(selectedHanja, chart0, breakdown.Notes);
+        breakdown.FiveElementScore = CalculateFiveElementScore(selectedHanja, chart0, breakdown.Notes, breakdown.Explain);
 
         // 2. 획수 조화 (20점 만점) — 이름 두 글자 획수 합의 구간 (필드명 ResourceElementScore 는 호환으로 유지)
-        breakdown.ResourceElementScore = CalculateResourceElementScore(selectedHanja, name, breakdown.Notes, userLeftBlank);
+        breakdown.ResourceElementScore = CalculateResourceElementScore(selectedHanja, name, breakdown.Notes, userLeftBlank, breakdown.Explain);
 
         // 3. 음양 균형 평가 (10점 만점)
-        breakdown.YinYangScore = CalculateYinYangScore(selectedHanja, breakdown.Notes);
+        breakdown.YinYangScore = CalculateYinYangScore(selectedHanja, breakdown.Notes, breakdown.Explain);
 
         // 4. 발음오행 (음령오행) 평가 (25점 만점)
-        breakdown.PronunciationElementScore = CalculatePronunciationElementScore(lastName, name, breakdown.Notes);
+        breakdown.PronunciationElementScore = CalculatePronunciationElementScore(lastName, name, breakdown.Notes, breakdown.Explain);
 
         // 5. 수리사격 (원형이정) 평가 (15점 만점)
-        breakdown.SuriSagyeokScore = CalculateSuriSagyeokScore(lastName, selectedHanja, breakdown.Notes, picks);
+        breakdown.SuriSagyeokScore = CalculateSuriSagyeokScore(lastName, selectedHanja, breakdown.Notes, picks, breakdown.Explain);
 
         // 6. gender 보정
         breakdown.GenderBonus = CalculateGenderBonus(selectedHanja, gender);
@@ -183,8 +187,11 @@ public class HarmonyEngine : IHarmonyEngine
     private int CalculateFiveElementScore(
         List<HanjaInfo?> selectedHanja,
         NameForm.Domain.Models.Saju.SajuChart? chart,
-        List<string> notes)
+        List<string> notes,
+        HarmonyExplain explain)
     {
+        // 결과지 풀이(ScoreExplain.FiveElement) — 가감을 더하는 자리마다 같은 값을 parts 에 적는다(점수는 그대로)
+        var parts = new List<(string Label, int Delta)>();
         var elements = new Dictionary<string, int>
         {
             { "木", 0 }, { "火", 0 }, { "土", 0 }, { "金", 0 }, { "水", 0 }
@@ -203,6 +210,7 @@ public class HarmonyEngine : IHarmonyEngine
 
         if (resolvedCount == 0)
         {
+            explain.FiveElement = ScoreExplain.FiveElementDefault(chartMissing: false, 18);
             return 18; // 45% of 40 (unknown penalty)
         }
 
@@ -210,6 +218,7 @@ public class HarmonyEngine : IHarmonyEngine
         if (chart == null)
         {
             notes.Add(ChartUnavailableNote);
+            explain.FiveElement = ScoreExplain.FiveElementDefault(chartMissing: true, 15);
             return 15; // 50 × 0.3 — 가점·감점 없는 출발점
         }
         var sajuElements = chart.FiveElementCount;
@@ -239,6 +248,7 @@ public class HarmonyEngine : IHarmonyEngine
                     && elements[yongshin.PrimaryYongshin] > 0)
                 {
                     score += 30;
+                    parts.Add(($"용신 {yongshin.PrimaryYongshin}", 30));
                     notes.Add($"용신 '{yongshin.PrimaryYongshin}' 보완");
                 }
 
@@ -248,6 +258,7 @@ public class HarmonyEngine : IHarmonyEngine
                     && elements[yongshin.Heeshin] > 0)
                 {
                     score += 12;
+                    parts.Add(($"희신 {yongshin.Heeshin}", 12));
                     notes.Add($"희신 '{yongshin.Heeshin}' 포함");
                 }
 
@@ -257,6 +268,7 @@ public class HarmonyEngine : IHarmonyEngine
                     && elements[yongshin.Gishin] > 0)
                 {
                     score -= 25;
+                    parts.Add(($"기신 {yongshin.Gishin}", -25));
                     notes.Add($"기신 '{yongshin.Gishin}' 충돌 (감점)");
                 }
             }
@@ -277,6 +289,7 @@ public class HarmonyEngine : IHarmonyEngine
             if (elements.ContainsKey(el) && elements[el] > 0)
             {
                 score += 10; // 용신 가산보다 약하게 (기존 20 → 10)
+                parts.Add(($"사주에 부족한 {el}", 10));
                 notes.Add(el == yongGi
                     ? $"기신 '{el}' — 사주에 부족한 오행이라 감점 일부 상쇄"
                     : $"부족한 오행 '{el}' 보완");
@@ -289,6 +302,7 @@ public class HarmonyEngine : IHarmonyEngine
             if (elements.ContainsKey(el) && elements[el] > 0)
             {
                 score -= 10; // 기존 15 → 10
+                parts.Add(($"사주에 많은 {el}", -10));
                 notes.Add($"과다한 오행 '{el}' 증가 (감점)");
             }
         }
@@ -298,9 +312,11 @@ public class HarmonyEngine : IHarmonyEngine
         if (usedElements.Count >= 2)
         {
             score += 10; // 다양한 오행 사용
+            parts.Add(("서로 다른 오행 둘 이상", 10));
         }
 
         score = Math.Max(0, Math.Min(100, score));
+        explain.FiveElement = ScoreExplain.FiveElement(ScoreExplain.HanjaElements(selectedHanja), parts, score, (int)(score * 0.3));
         return (int)(score * 0.3); // 30점 만점으로 환산
     }
 
@@ -315,10 +331,13 @@ public class HarmonyEngine : IHarmonyEngine
         List<HanjaInfo?> selectedHanja,
         string name,
         List<string> notes,
-        bool userLeftBlank = false)
+        bool userLeftBlank,
+        HarmonyExplain explain)
     {
         var strokeCounts = new List<int>();
         var hasUnknownStroke = false;
+        // 결과지 풀이 — 음절마다 계산에 쓴 획수(모르면 5로 채운 것)
+        var terms = new List<(char Syllable, string? Hanja, int Strokes, bool Assumed)>();
 
         for (int i = 0; i < name.Length; i++)
         {
@@ -326,6 +345,7 @@ public class HarmonyEngine : IHarmonyEngine
             if (hanja != null && hanja.StrokeCount > 0)
             {
                 strokeCounts.Add(hanja.StrokeCount);
+                terms.Add((name[i], hanja.Character, hanja.StrokeCount, false));
                 // 옛 'Core 데이터가 아니면 획수 자료 미검수(×0.85)' 감산은 2026-10-26 폐기(B3 — 검증 API-4).
                 // S5c-2 부터 모든 글자의 StrokeCount 가 data/hanja_strokes.json(kTotalStrokes) 한 출처라 Core 여부가 획수 신뢰도와 무관하고
                 // (Core 로더는 KangxiStrokes 만 채운다), '미검수' 노트는 다른 글자의 획수는 검수됐다고 오해하게 했다.
@@ -334,16 +354,19 @@ public class HarmonyEngine : IHarmonyEngine
             {
                 strokeCounts.Add(5); // 기본값
                 hasUnknownStroke = true;
+                terms.Add((name[i], null, 5, true));
             }
         }
 
         if (strokeCounts.Count < 2)
         {
+            explain.ResourceElement = ScoreExplain.Strokes(terms, name.Length, 15, 15);
             return 15; // 50% of 30
         }
 
         int rawScore = FortuneUtils.EvaluateStrokeCount(strokeCounts[0], strokeCounts[1]);
         int score = (int)(rawScore * 0.2); // 20점 만점으로 환산
+        int bandScore = score;
 
         // 획수 자료 신뢰도 가중치 — 획수를 모르는 글자(기본값 5로 채운 음절)가 섞일 때만 감산한다.
         // 획수 있음: 1.0 (Core 여부 무관 — 옛 Core 아님 ×0.85 는 2026-10-26 폐기, 위 주석)
@@ -358,6 +381,7 @@ public class HarmonyEngine : IHarmonyEngine
                 : "일부 한자 획수 정보 부족 — 획수 조화 신뢰도 감산");
         }
 
+        explain.ResourceElement = ScoreExplain.Strokes(terms.Take(2).ToList(), name.Length, bandScore, score);
         return score;
     }
 
@@ -365,10 +389,12 @@ public class HarmonyEngine : IHarmonyEngine
 
     private int CalculateYinYangScore(
         List<HanjaInfo?> selectedHanja,
-        List<string> notes)
+        List<string> notes,
+        HarmonyExplain explain)
     {
         int yinCount = 0;
         int yangCount = 0;
+        var counted = new List<(string Hanja, int Strokes, string YinYang)>();
 
         foreach (var hanja in selectedHanja)
         {
@@ -383,10 +409,12 @@ public class HarmonyEngine : IHarmonyEngine
 
             if (yinYang == "陰") yinCount++;
             else if (yinYang == "陽") yangCount++;
+            if (yinYang is "陰" or "陽") counted.Add((hanja.Character, hanja.StrokeCount, yinYang));
         }
 
         if (yinCount == 0 && yangCount == 0)
         {
+            explain.YinYang = ScoreExplain.YinYang(counted, 0, 0, 10);
             return 10; // 50% of 20
         }
 
@@ -404,6 +432,7 @@ public class HarmonyEngine : IHarmonyEngine
         }
 
         int rawScore = FortuneUtils.EvaluateYinYangBalance(yinCount, yangCount);
+        explain.YinYang = ScoreExplain.YinYang(counted, yinCount, yangCount, (int)(rawScore * 0.1));
         return (int)(rawScore * 0.1); // 10점 만점으로 환산
     }
 
@@ -460,13 +489,16 @@ public class HarmonyEngine : IHarmonyEngine
         _ => 55,                                           // 기타 무관 (역방향 포함)
     };
 
-    private int CalculatePronunciationElementScore(string lastName, string name, List<string> notes)
+    private int CalculatePronunciationElementScore(string lastName, string name, List<string> notes, HarmonyExplain explain)
     {
         var fullName = lastName + name;
         var elements = fullName.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
 
         if (elements.Count < 2)
+        {
+            explain.PronunciationElement = ScoreExplain.PronunciationElement(fullName, elements, Array.Empty<int>(), false, 13);
             return 13; // 50% of 25
+        }
 
         var relations = new List<int>();
         for (int i = 0; i < elements.Count - 1; i++)
@@ -488,7 +520,9 @@ public class HarmonyEngine : IHarmonyEngine
         }
 
         int score = (int)(avg * 0.25); // 25점 만점
-        return Math.Max(0, Math.Min(25, score));
+        score = Math.Max(0, Math.Min(25, score));
+        explain.PronunciationElement = ScoreExplain.PronunciationElement(fullName, elements, relations, allSheng, score);
+        return score;
     }
 
     // ===== 수리사격 (원형이정) — 15점 만점 =====
@@ -588,7 +622,7 @@ public class HarmonyEngine : IHarmonyEngine
         return (nameSum, s + first, s + (nameSum - first), s + nameSum);
     }
 
-    private int CalculateSuriSagyeokScore(string lastName, List<HanjaInfo?> selectedHanja, List<string> notes, HanjaPicks? picks = null)
+    private int CalculateSuriSagyeokScore(string lastName, List<HanjaInfo?> selectedHanja, List<string> notes, HanjaPicks? picks, HarmonyExplain explain)
     {
         // 성씨 획수 — 성씨 대표 한자 표(이 → 李 7획, 복성은 두 글자 합). 2026-10-22 S5a 전에는 성씨 첫 글자 독음의
         // 관련도 1순위 한자를 썼다(이 → 11획, 박 → 16획, 남궁 → '남' 한 글자만 — 감사 BT-3). 표에 없는 성씨만 그 방식으로 추정한다.
@@ -605,6 +639,7 @@ public class HarmonyEngine : IHarmonyEngine
         if (unknown > nameStrokes.Count / 2 + 1)
         {
             notes.Add("수리사격: 획수 정보 부족으로 계산 생략");
+            explain.SuriSagyeok = ScoreExplain.SuriSkipped(7);
             return 7; // 중간값
         }
 
@@ -640,7 +675,9 @@ public class HarmonyEngine : IHarmonyEngine
         }
 
         // 16점 만점 → 15점 만점 환산 (Math.Round로 일관성)
-        return (int)Math.Round(totalPoints * (15.0 / 16.0));
+        int suriScore = (int)Math.Round(totalPoints * (15.0 / 16.0));
+        explain.SuriSagyeok = ScoreExplain.Suri(totalPoints, suriScore);
+        return suriScore;
     }
 
     /// <summary>

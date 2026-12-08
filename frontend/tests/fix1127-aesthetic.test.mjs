@@ -32,11 +32,11 @@ test("미학 표에 '성씨 리듬 보정' 행이 있다 — 값은 서버 surna
 
 test("리듬·의미 막대 만점은 서버가 준 실제 최대(옛 백엔드면 명목 25·10) — 화면은 만점을 계산하지 않는다", () => {
   const rows = aestheticRowsSource();
-  assert.match(rows, /\{ label: "리듬", value: data\.aesthetic\.rhythm, max: aesthetic\.rhythmMax \|\| 25 \}/);
-  assert.match(rows, /\{ label: "의미", value: data\.aesthetic\.meaning, max: aesthetic\.meaningMax \|\| 10 \}/);
+  assert.match(rows, /\{ label: "리듬", value: data\.aesthetic\.rhythm, max: aesthetic\.rhythmMax \|\| 25(, detail: ax\?\.rhythm)? \}/);
+  assert.match(rows, /\{ label: "의미", value: data\.aesthetic\.meaning, max: aesthetic\.meaningMax \|\| 10(, detail: ax\?\.meaning)? \}/);
   // 발음·음절·세대 중립은 명목 만점 그대로(이름 길이 감점이 그 행의 평가다)
-  assert.match(rows, /\{ label: "발음", value: data\.aesthetic\.pronunciation, max: 30 \}/);
-  assert.match(rows, /\{ label: "음절", value: data\.aesthetic\.syllable, max: 15 \}/);
+  assert.match(rows, /\{ label: "발음", value: data\.aesthetic\.pronunciation, max: 30(, detail: ax\?\.pronunciation)? \}/);
+  assert.match(rows, /\{ label: "음절", value: data\.aesthetic\.syllable, max: 15(, detail: ax\?\.syllable)? \}/);
   // 엔진 규칙 복사 금지 — 리듬 원점수 70·경계 +5·×0.25 같은 산식이 화면 파일에 없다
   assert.doesNotMatch(result, /70\s*\+\s*5|\*\s*0\.25|RhythmMaxRaw/);
 });
