@@ -101,6 +101,8 @@ public class RequiredCharGloss1208Tests
         return string.Join(" + ", pair.Select((o, i) => FrontGloss(ParseChip(o).gloss, name[i].ToString())));
     }
 
+    private static bool IsHangulSyllable(string? r) => r is { Length: 1 } && r[0] >= '가' && r[0] <= '힣';
+
     private static bool Usable(HanjaData.HanjaInfo h)
         => !HanjaData.IsForbiddenNameHanja(h.Character) && !string.IsNullOrEmpty(h.Meaning);
 
@@ -283,16 +285,46 @@ public class RequiredCharGloss1208Tests
         }
     }
 
+    [Theory]
+    [InlineData("first")]
+    [InlineData("last")]
+    [InlineData("any")]
+    public async Task Rap_AlternateReadingOnlySyllable_RequiredChip_IsOnlySeotdal(string position)
+    {
+        // '랍'은 다른 독음으로만 닿는 음절이다 — 拉·臘·蠟·鑞 모두 대표 독음이 '납'이고 '랍'은 AlternateReadings 에 있다(엔진은 FindByReading 으로 찾는다).
+        // 옛 칩 [臘, 拉(끌 랍 — weak)] — 비약자는 臘 하나라 필수 칩은 한 칸
+        var cands = new List<RequiredCharCandidate>();
+        foreach (var s in Surnames)
+        foreach (var g in Genders)
+            cands.AddRange(await Run(s, "랍", position, g));
+        Assert.NotEmpty(cands);
+        foreach (var c in cands)
+        {
+            var required = ChipRoles(c).Where(r => r.required).Select(r => r.chip).ToList();
+            Assert.Equal(new[] { "臘(섣달 랍(납))" }, required);
+            foreach (var gone in new[] { "拉", "蠟", "鑞" })
+                Assert.DoesNotContain(c.HanjaOptions, o => o.StartsWith(gone, StringComparison.Ordinal));
+        }
+    }
+
     [Fact]
     public async Task WholeDictionary_RequiredChips_YieldWeakThenExtension_InDisplayOrder()
     {
-        var syllables = HanjaData.HanjaDictionary.Values
+        // 음절 목록 = 사전 대표 독음 + 다른 독음(AlternateReadings). 엔진은 FindByReading 으로 다른 독음까지 찾으므로 대표 독음만 돌면
+        // 다른 독음으로만 닿는 음절(김·랄·람·랍·랭·론·뢰·루·릉·북·히 — 이 가운데 '랍'은 이번에 칩이 바뀐 음절)을 보지 않는다(2026-12-08 검토 지적).
+        var representative = HanjaData.HanjaDictionary.Values
             .Select(h => h.Reading)
-            .Where(r => r.Length == 1 && r[0] >= '가' && r[0] <= '힣')
+            .Where(IsHangulSyllable)
+            .ToHashSet(StringComparer.Ordinal);
+        var syllables = HanjaData.HanjaDictionary.Values
+            .SelectMany(h => (h.AlternateReadings ?? new List<string>()).Prepend(h.Reading))
+            .Where(IsHangulSyllable)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
+        Assert.True(syllables.Count > representative.Count, $"다른 독음으로만 닿는 음절이 없음: {syllables.Count} · 대표 {representative.Count}");
         int checkedSyllables = 0, weakAvoided = 0, extAvoided = 0;
+        var checkedAltOnly = new List<string>();
         var problems = new List<string>();
         foreach (var syl in syllables)
         {
@@ -302,6 +334,7 @@ public class RequiredCharGloss1208Tests
             if (cands.Count == 0) cands = await Run("김", syl, "last", "none");
             if (cands.Count == 0) continue;
             checkedSyllables++;
+            if (!representative.Contains(syl)) checkedAltOnly.Add(syl);
 
             var pool = ExpectedRequiredPool(syl);
             var poolSet = pool.Select(h => h.Character).ToHashSet(StringComparer.Ordinal);
@@ -330,7 +363,9 @@ public class RequiredCharGloss1208Tests
             if (anyBasicInYieldPool && pool.Count < (anyNonWeak ? usable.Count(h => !HanjaData.IsWeakGivenNameHanja(h.Character)) : usable.Count)) extAvoided++;
         }
         Assert.True(problems.Count == 0, string.Join("\n", problems.Take(20)));
-        Assert.True(checkedSyllables > 400, $"확인한 음절이 너무 적음: {checkedSyllables}");
+        // 2026-12-08: 음절 489 가운데 확인 463(다른 독음으로만 닿는 것 10 — '히'는 글자가 불용 屎 하나라 건너뜀). 대표 독음만 돌면 453 이라 이 하한에 걸린다
+        Assert.True(checkedSyllables > 460, $"확인한 음절이 너무 적음: {checkedSyllables}");
+        Assert.Contains("랍", checkedAltOnly); // 다른 독음으로만 닿고 칩이 바뀐 음절이 실제로 확인됐다
         Assert.True(weakAvoided > 50 && extAvoided > 10, $"양보가 실제로 걸린 음절 — 약자 {weakAvoided} · 확장 {extAvoided}");
     }
 
