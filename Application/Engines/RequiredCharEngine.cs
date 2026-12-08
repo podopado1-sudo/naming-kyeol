@@ -182,8 +182,10 @@ public class RequiredCharEngine : IRequiredCharEngine
         //    걸러 낸 뒤 50개가 안 되면 적게 낸다 — 하위 이름으로 채우지 않는다.
         //    순서의 첫 열쇠는 실명 여부(RealNameMinBirths — 2026-12-01 required.Q2), 그 안은 옛 점수순 그대로(안정 정렬). 자리마다 35개를 받을 때도 같은 열쇠라
         //    any 모드는 각 자리의 실명을 먼저 받고, 받는 개수(자리마다 min(35, n) → 50)는 옛 규칙과 같다 — 거르지 않으니 빈 결과·50개 미만 호출 수가 바뀌지 않는다.
+        //    성별을 고른 요청의 실명은 그 성별 출생 10명 이상이다(IsRealNameForGender — 2026-12-09 결정 1 안 A). 남녀 합으로 보면 여아 요청에 남자만 쓰는
+        //    이름(김 + '철' 끝 — 주철 남 17·여 0)이 1~3위에 왔다. 순서 열쇠만 바꾼다 — 성별 관문·화·병 면제의 실명 조건(IsRealName 계열)은 그대로.
         var result = scored
-            .Select(x => (x.cand, x.score, real: IsRealName(x.cand.Name)))
+            .Select(x => (x.cand, x.score, real: IsRealNameForGender(x.cand.Name, gender)))
             .GroupBy(x => x.cand.Position)
             .SelectMany(g => g.OrderByDescending(x => x.real).ThenByDescending(x => x.score)
                 .Take(position == "any" ? AnyModePerPositionCap : 50))
@@ -423,6 +425,20 @@ public class RequiredCharEngine : IRequiredCharEngine
 
     /// <summary>결과 순서의 '실명' — 이름 전체가 출생신고 <see cref="RealNameMinBirths"/>명 이상(required.Q2).</summary>
     public static bool IsRealName(string name) => NameGenderData.NameCounts(name, RealNameMinBirths) != null;
+
+    /// <summary>
+    /// 결과 순서의 '실명'(요청 성별) — 성별을 고른 요청은 그 성별 출생이 <see cref="RealNameMinBirths"/>명 이상인 이름, 무관(none)은 <see cref="IsRealName"/>(남녀 합).
+    /// 2026-12-09 결정 1 안 A: 남녀 합으로 보면 여아 요청 1~3위에 주철(남 17·여 0)·선철(남 16)·해철(남 19), 여아 '수' 끝 3위 선수(남 16·여 0)가 지수(여 7,857) 위, 남아 '자' 끝 1위 유자(여 15·남 0)였다.
+    /// 순서의 첫 열쇠에만 쓴다 — 거르지 않으니 후보 집합·개수·빈 결과는 그대로다. 문턱 10 은 결정 12 로 그대로.
+    /// </summary>
+    public static bool IsRealNameForGender(string name, string? gender)
+    {
+        var g = (gender ?? "none").Trim().ToLowerInvariant();
+        if (g != "male" && g != "female") return IsRealName(name);
+        // 문턱 0 으로 원자료를 받아 그 성별 수만 본다(NameCounts 의 기본 하한은 남녀 합 기준이다)
+        if (NameGenderData.NameCounts(name, 0) is not { } c) return false;
+        return (g == "male" ? c.m : c.f) >= RealNameMinBirths;
+    }
 
     // 두음법칙 판정은 NamingPrinciples 로 옮겼다(2026-11-27 — 생성 경로 공용 거르기). 이 둘은 HanjaInput·테스트가 부르는 옛 이름이다.
 

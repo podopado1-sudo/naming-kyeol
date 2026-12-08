@@ -46,6 +46,24 @@ public class RequiredCharQuality1201Tests
     /// <summary>원자료로 센 실명 — 출생신고 10명 이상</summary>
     private static bool RawReal(string name) => Raw.Value.Names.TryGetValue(name, out var t) && t >= 10;
 
+    private static readonly Lazy<Dictionary<string, (long m, long f)>> RawByGender = new(() =>
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "data", "name-gender-stats.json")));
+        var d = new Dictionary<string, (long m, long f)>(StringComparer.Ordinal);
+        foreach (var p in doc.RootElement.GetProperty("names").EnumerateObject())
+            d[p.Name] = (p.Value.GetProperty("m").GetInt64(), p.Value.GetProperty("f").GetInt64());
+        return d;
+    });
+
+    /// <summary>원자료로 센 결과 순서의 실명 — 성별을 고른 요청은 그 성별 출생 10명 이상(2026-12-09 결정 1 안 A), 무관은 남녀 합 10명 이상</summary>
+    private static bool RawRealForRequest(string name, string gender)
+        => gender switch
+        {
+            "male" => RawByGender.Value.TryGetValue(name, out var c) && c.m >= 10,
+            "female" => RawByGender.Value.TryGetValue(name, out var c) && c.f >= 10,
+            _ => RawReal(name),
+        };
+
     private static string RepoRoot([CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
@@ -227,10 +245,11 @@ public class RequiredCharQuality1201Tests
             var names = (await engine.GenerateCandidatesAsync(ln, ch, pos, Birth, g, "neutral")).Select(c => c.Name).ToList();
             if (names.Count == 0) continue;
             lists++;
-            int firstNonReal = names.FindIndex(n => !RawReal(n));
+            // 실명 = 요청 성별 출생 10명 이상(성별 무관은 남녀 합) — 2026-12-09 결정 1 안 A
+            int firstNonReal = names.FindIndex(n => !RawRealForRequest(n, g));
             if (firstNonReal < 0) continue;
             if (firstNonReal > 0) mixed++;
-            Assert.All(names.Skip(firstNonReal), n => Assert.False(RawReal(n), $"{ln}·{ch}·{pos}·{g}: 실명 {n} 이 실명 아닌 {names[firstNonReal]} 뒤"));
+            Assert.All(names.Skip(firstNonReal), n => Assert.False(RawRealForRequest(n, g), $"{ln}·{ch}·{pos}·{g}: 실명 {n} 이 실명 아닌 {names[firstNonReal]} 뒤"));
         }
         Assert.True(lists > 200 && mixed > 20, $"목록 {lists} · 실명과 실명 아닌 이름이 섞인 목록 {mixed}");
     }
