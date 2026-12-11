@@ -357,6 +357,7 @@ public class RequiredCharGloss1208Tests
         var problems = new List<string>();
         foreach (var syl in syllables)
         {
+            if (syl is "늘" or "별") continue; // 한글로 두는 음절 — 필수 칩이 없다(2026-12-09 결정 8-1, RequiredCharHangulOnly1209Tests)
             var usable = HanjaData.FindByReading(syl).Where(Usable).ToList();
             if (usable.Count == 0) continue;
             var cands = await Run("김", syl, "first", "none");
@@ -401,8 +402,9 @@ public class RequiredCharGloss1208Tests
             if (anyBasicInYieldPool && pool.Count < (anyNonWeak ? usable.Count(h => !HanjaData.IsWeakGivenNameHanja(h.Character)) : usable.Count)) extAvoided++;
         }
         Assert.True(problems.Count == 0, string.Join("\n", problems.Take(20)));
-        // 2026-12-08: 음절 489 가운데 확인 463(다른 독음으로만 닿는 것 10 — '히'는 글자가 불용 屎 하나라 건너뜀). 대표 독음만 돌면 453 이라 이 하한에 걸린다
-        Assert.True(checkedSyllables > 460, $"확인한 음절이 너무 적음: {checkedSyllables}");
+        // 2026-12-08: 음절 489 가운데 확인 463(다른 독음으로만 닿는 것 10 — '히'는 글자가 불용 屎 하나라 건너뜀). 대표 독음만 돌면 453 이라 이 하한에 걸린다.
+        // 2026-12-09: 한글로 두는 늘·별을 빼 461
+        Assert.True(checkedSyllables > 458, $"확인한 음절이 너무 적음: {checkedSyllables}");
         Assert.Contains("랍", checkedAltOnly); // 다른 독음으로만 닿고 칩이 바뀐 음절이 실제로 확인됐다
         // 첫 칩이 표시 정렬 1위와 다른 음절이 실제로 있다(용신 없는 이 조건에서 건·도·수·아·운·정·추·탱·항)
         Assert.True(firstNotDisplayTop >= 5, $"첫 칩 ≠ 표시 정렬 1위 {firstNotDisplayTop}");

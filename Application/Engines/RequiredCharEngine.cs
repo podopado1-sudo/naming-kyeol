@@ -37,6 +37,20 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// </summary>
     public const long RealNameMinBirths = 10;
 
+    /// <summary>
+    /// 한글로 두는 음절(2026-12-09 결정 8-1) — 사전에 그 소리로 읽는 한자는 있지만 순우리말 음절의 뜻을 담은 글자가 없어, 소리만 맞춘 칩
+    /// (하늘 '乻(음차 늘)'·별하 '潎(빨리 흐를 별)')이 붙던 음절이다. 봄·빛(사전에 독음이 없는 음절)과 같은 길로 칩을 비우고 뜻 줄은 '{음절}(한글)'이다.
+    /// 필수 음절이든 짝 음절이든 같고(짝 '별'은 金 이 부족한 출생일에 풀에 든다 — 2025년 37날짜 격자에서 19날, 서별·별하), 순위·점수는 그대로다(표시만 — 짝 음절 점수는 RankByReading 그대로).
+    /// 항렬자로 직접 고른 한자는 이 표와 무관하게 그 글자다. 솔(率·乺)·새(璽)·름(凜)은 실제 훈이 있는 한자라 넣지 않는다(결정 8-1).
+    /// 화면은 같은 표(frontend/src/lib/specialty-candidates.ts HANGUL_ONLY_SYLLABLES)로 안내 문장과 '상세 보기'의 '-'(한자 없이)를 만든다 —
+    /// 두 표는 RequiredCharHangulOnly1209Tests 가 대조한다. 여기를 바꾸면 그 표도 함께 바꾼다.
+    /// </summary>
+    private static readonly HashSet<string> HangulOnlySyllables = new(StringComparer.Ordinal)
+    {
+        "늘", // 사전에 乻 한 글자뿐이고 훈이 '음차 늘'(원자료 훈 — 소리만 빌린 글자)
+        "별", // 潎 '빨리 흐를'·炦 '불기운'·莂 '모종 낼' … 별(星) 뜻의 한자가 없다(/name 이 한별·하별·서별을 한글 이름으로 두는 까닭과 같다 — data/pure-korean-name-overrides.json include)
+    };
+
     /// <param name="sajuService">사주 원국 — 짝 음절 풀의 부족·과다 오행(시각 없는 원국)과 카드 한자 배정의 용신(요청 시각 포함) 둘 다에 쓴다.</param>
     /// <param name="yongshinService">
     /// 용신 계산(선택 — 2026-12-09 결정 3 안 S). 없으면(옛 1인자 생성) 카드 한자는 용신 없이 배정한다 — 용신 서비스 없이 만든 HarmonyEngine 과 같은 배정.
@@ -124,6 +138,11 @@ public class RequiredCharEngine : IRequiredCharEngine
             }
             return h;
         }
+        // 짝 음절의 한자 — 한글로 두는 음절(늘·별)은 없음(null), 배정이 비면 풀의 대표 글자(짝 풀은 쓸 수 있는 글자가 있는 음절뿐이라 실제로는 늘 배정이 있다)
+        HanjaData.HanjaInfo? PartnerHanja(HanjaData.HanjaInfo pooled)
+            => HangulOnlySyllables.Contains(pooled.Reading) ? null : Assigned(pooled.Reading) ?? pooled;
+        // 필수 음절을 한글로 두는가 — 글자 모드만(항렬자는 사용자가 고른 한자 그대로)
+        bool requiredIsHangulOnly = fixedHanja == null && HangulOnlySyllables.Contains(requiredChar);
 
         // 2. 필수 글자에 매칭되는 한자 설명
         //    항렬자가 지정되면 그 한자만, 아니면 발음에 매칭되는 모든 한자
@@ -131,6 +150,10 @@ public class RequiredCharEngine : IRequiredCharEngine
         if (fixedHanja != null)
         {
             requiredHanjaList = new List<HanjaData.HanjaInfo> { fixedHanja };
+        }
+        else if (requiredIsHangulOnly)
+        {
+            requiredHanjaList = new List<HanjaData.HanjaInfo>(); // 봄·빛처럼 칩 없이 '(한글)'
         }
         else
         {
@@ -162,7 +185,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         // 배정 후보(Select — 불용·뜻 없음 제외 → 약자 양보 → 확장 영역 회피 → 빈출 게이트)는 위 칩 후보와 같은 단계라 보통 이 목록 안의 글자다.
         // 둘째 칸은 12/08 규칙 그대로(표시 순서·이체자 접기)에서 첫 칸과 같은 자형 이체자 묶음을 뺀 다음 글자. 배정이 비거나 쓸 수 없는 글자면 옛 규칙 그대로.
         // 항렬자 경로(fixedHanja)는 사용자가 고른 글자 그대로다. 글자 모드의 필수 음절은 자리와 무관하게 requiredChar 하나라(두음 꼴은 항렬자 경로뿐) 여기서 한 번 고른다.
-        var requiredAssigned = fixedHanja == null ? Assigned(requiredChar) : null;
+        var requiredAssigned = fixedHanja == null && !requiredIsHangulOnly ? Assigned(requiredChar) : null;
         if (requiredAssigned != null && HanjaSelector.IsUsableNameHanja(requiredAssigned))
         {
             var firstKey = HanjaData.GlyphVariantKey(requiredAssigned.Character) ?? requiredAssigned.Character;
@@ -206,7 +229,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         {
             foreach (var (h, hScore) in trailingPool)
                 TryAddCandidate(scored, lastName, leadSyllable + h.Reading, "first", leadSyllable,
-                    requiredShown, Assigned(h.Reading) ?? h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, PartnerHanja(h), hScore, fixedHanja, gender, allowSurnameStart);
         }
 
         if (position == "last" || position == "any")
@@ -216,7 +239,7 @@ public class RequiredCharEngine : IRequiredCharEngine
                 // 끝 자리 필수 음절 — 항렬자는 본음(烈 렬·來 래), 렬·률은 모음·ㄴ 받침 뒤 열·율(한글 맞춤법 제11항 붙임 1 — 준열·서율)
                 var tail = forms?.TailAfter(h.Reading[^1]) ?? requiredChar;
                 TryAddCandidate(scored, lastName, h.Reading + tail, "last", tail,
-                    requiredShown, Assigned(h.Reading) ?? h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, PartnerHanja(h), hScore, fixedHanja, gender, allowSurnameStart);
             }
         }
 
@@ -404,12 +427,12 @@ public class RequiredCharEngine : IRequiredCharEngine
             .ToList();
     }
 
-    /// <param name="otherHanja">카드에 보이는 짝 음절 한자(/evaluate 배정 — 없으면 풀의 대표 글자). 점수는 <paramref name="hScore"/>(풀 순서)만 쓴다.</param>
+    /// <param name="otherHanja">카드에 보이는 짝 음절 한자(/evaluate 배정) — 한글로 두는 음절(늘·별)은 null. 점수는 <paramref name="hScore"/>(풀 순서)만 쓴다.</param>
     private static void TryAddCandidate(
         List<(RequiredCharCandidate, double)> scored,
         string lastName, string name, string pos, string requiredChar,
         List<HanjaData.HanjaInfo> requiredShown,
-        HanjaData.HanjaInfo otherHanja, double hScore,
+        HanjaData.HanjaInfo? otherHanja, double hScore,
         HanjaData.HanjaInfo? fixedHanja,
         string gender, bool allowSurnameStart)
     {
@@ -501,11 +524,12 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// 뜻(<see cref="RequiredCharCandidate.Meaning"/>)은 이름 순서로 음절마다 그 훈 한 조각을 ' + '로 잇는다 — 프런트 requiredCharMeaning 이 칩에서 짓는 뜻 줄과
     /// 같은 문자열이다(필수 음절에 한자가 없으면 '{음절}(한글)'). 화면 뜻 줄은 프런트가 짓기 때문에 화면 변화는 없고 API·덤프 일관성 몫이다
     /// (옛 뜻은 '필수 훈 통째, 짝 훈 통째'라 끝 자리 후보는 이름 순서와도 반대였다).
+    /// 짝 음절을 한글로 두면(늘·별 — <paramref name="otherHanja"/> null) 짝 칩이 없고 그 자리 뜻은 '{음절}(한글)'이다.
     /// </summary>
     private static RequiredCharCandidate BuildCandidate(
         string name, string pos, string requiredChar,
         List<HanjaData.HanjaInfo> requiredShown,
-        HanjaData.HanjaInfo otherHanja,
+        HanjaData.HanjaInfo? otherHanja,
         HanjaData.HanjaInfo? fixedHanja)
     {
         bool first = pos == "first";
@@ -519,24 +543,26 @@ public class RequiredCharEngine : IRequiredCharEngine
         }
 
         var requiredChips = requiredShown.Select(h => Chip(h, reqSyl)).ToList();
-        var otherChip = Chip(otherHanja, partnerSyl);
+        var otherChips = otherHanja == null ? new List<string>() : new List<string> { Chip(otherHanja, partnerSyl) };
 
         var hanjaOptions = new List<string>();
         if (first)
         {
             hanjaOptions.AddRange(requiredChips);
-            hanjaOptions.Add(otherChip);
+            hanjaOptions.AddRange(otherChips);
         }
         else
         {
-            hanjaOptions.Add(otherChip);
+            hanjaOptions.AddRange(otherChips);
             hanjaOptions.AddRange(requiredChips);
         }
 
         var reqPart = requiredShown.Count > 0
             ? HanjaData.GlossForReading(requiredShown[0].Meaning, reqSyl)
             : $"{reqSyl}(한글)";
-        var partnerPart = HanjaData.GlossForReading(otherHanja.Meaning, partnerSyl);
+        var partnerPart = otherHanja != null
+            ? HanjaData.GlossForReading(otherHanja.Meaning, partnerSyl)
+            : $"{partnerSyl}(한글)";
         var meaning = first ? $"{reqPart} + {partnerPart}" : $"{partnerPart} + {reqPart}";
 
         return new RequiredCharCandidate

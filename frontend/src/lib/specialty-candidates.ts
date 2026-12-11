@@ -17,7 +17,7 @@
 //     순우리말 음절은 '-'(한자 없이 한글로), 엔진이 한자를 준 음절은 그 한자, 나머지는 '*'(자동)로 주소 꼴을 만든다.
 //   - 점수 이름표(scoreLabel): 두 엔진의 점수는 발음 점수다. 결과 화면이 'FINAL' 로 적어 '상세 보기'의 종합 점수와 어긋났다.
 //     2026-12-09 부터 필수 글자도 싣는다 — 항렬자로 고른 한자를 그 자리에(requiredCharEvaluateHanja). 글자 모드의 카드 한자는 서버가 /evaluate 배정과
-//     같게 고르므로(RequiredCharEngine — 같은 이름·출생일·시각·성별) 싣지 않아도 같은 한자로 열린다.
+//     같게 고르므로(RequiredCharEngine — 같은 이름·출생일·시각·성별) 싣지 않아도 같은 한자로 열린다. 한글로 두는 음절(늘·별)만 '-'로 싣는다.
 //   - 순우리말 성별 칩은 뺐다: 엔진 사전의 genderFit 이 출생 통계와 어긋나는 이름이 있다(이삭 female — /name/이삭 은 남자 823·여자 27).
 //     '여자 이름'이라는 단정 칩으로 내지 않는다(사전 값 정리는 이름 품질 작업에서).
 //
@@ -179,10 +179,23 @@ function pureKoreanEvaluateHanja(name: string): string | undefined {
 }
 
 /**
+ * 필수 글자 카드가 한글로 두는 음절 — 서버 RequiredCharEngine.HangulOnlySyllables 와 같은 표(2026-12-09 결정 8-1, 백엔드 테스트
+ * RequiredCharHangulOnly1209Tests 가 대조한다). 사전에 그 소리로 읽는 한자는 있지만 소리만 맞춘 글자라(늘 — 乻 '음차 늘', 별 — 별(星) 뜻의 한자가 없다)
+ * 서버가 필수 음절이든 짝 음절이든 한자 칩을 싣지 않는다. 항렬자로 직접 고른 한자는 이 표와 무관하게 그 글자다.
+ */
+export const HANGUL_ONLY_SYLLABLES: readonly string[] = ["늘", "별"];
+
+/** 필수 글자 카드가 한글로 두는 음절인가(늘·별) */
+export function isHangulOnlySyllable(syllable: string): boolean {
+  return HANGUL_ONLY_SYLLABLES.includes(syllable);
+}
+
+/**
  * 필수 글자 후보의 평가 링크 한자(주소 꼴) — 항렬자로 고른 한자를 그 자리에 싣고 짝 칸은 자동(`*`)으로 둔다
  * (民 + 첫 글자 → '民'(끝의 `*` 생략), 끝 글자 → '*民', '어디든'은 후보마다의 자리). 싣지 않으면 /evaluate 가 그 음절 한자를 자동으로 골라
  * 카드와 다른 이름을 채점한다(2026-12-09 — 필수 글자 카드의 짝 한자는 서버가 /evaluate 자동 배정과 같게 고른다).
- * 항렬자가 없으면(글자 모드) undefined — 자동 배정이 카드와 같다. 자리는 서버 값 first · last 만 읽는다.
+ * 한글로 두는 음절(늘·별)은 `-`(한자 없이) — 싣지 않으면 /evaluate 가 乻·潎 를 자동으로 붙인다(하별 → '*-', 별하 → '-').
+ * 둘 다 없으면(글자 모드의 보통 이름) undefined — 자동 배정이 카드와 같다. 자리는 서버 값 first · last 만 읽는다.
  */
 export function requiredCharEvaluateHanja(
   name: string,
@@ -192,7 +205,10 @@ export function requiredCharEvaluateHanja(
   if (name.length !== 2 || !isHangulSyllables(name)) return undefined;
   const at = position === "first" ? 0 : position === "last" ? 1 : -1;
   if (at < 0) return undefined;
-  const marks = [...name].map((_, i) => (i === at && fixedHanja ? fixedHanja : "*"));
+  const marks = [...name].map((syllable, i) => {
+    if (i === at && fixedHanja) return fixedHanja;
+    return isHangulOnlySyllable(syllable) ? hangulMark(syllable) : "*";
+  });
   return canonicalHanja(marks.join(""), name.length) || undefined;
 }
 
@@ -464,6 +480,7 @@ export function requiredHanjaVerdict(
  * 한글 필수 글자 중 쓸 한자가 없는 음절의 안내 — 색인(index.json, 서버 덤프)으로 판정한다. 그런 음절이 아니면 null.
  * - 색인에 없는 음절(봄·빛·바): 사전에 그 소리로 읽는 한자가 없다 — 엔진의 필수 글자 쪽 한자 목록이 비어 카드에는 짝 글자 한자만 붙는다.
  * - 쓸 글자가 0인 음절(몰·괵 — usable 0): 그 소리의 글자가 모두 이름에 피하는 글자·뜻 없는 글자라 엔진(OrderForDisplay)이 뺀다.
+ * - 한글로 두는 음절(늘·별 — HANGUL_ONLY_SYLLABLES): 사전에 한자는 있지만 엔진이 칩을 싣지 않는다.
  * 입력 칸 아래(제출 전)와 결과 위에 같은 문장을 쓴다.
  */
 export function requiredSyllableNote(syllable: string | null | undefined): string | null {
@@ -471,6 +488,7 @@ export function requiredSyllableNote(syllable: string | null | undefined): strin
   if (s.length !== 1 || !isHangulSyllables(s)) return null;
   const info = has(INDEX_SYLLABLES, s) ? INDEX_SYLLABLES[s] : undefined;
   const tail = " 한자 후보는 짝 글자에만 붙어요.";
+  if (isHangulOnlySyllable(s)) return `‘${s}’${josa(s, "은/는")} 순우리말로 쓰는 음절로 보고 한자를 붙이지 않아요.${tail}`;
   if (!info) return `‘${s}’ 음절은 이 사이트 사전에 그 소리로 읽는 한자가 없어 한글로 써요.${tail}`;
   if ((info.usable ?? 0) === 0 || info.autoEmpty === true) return `${noHanjaSyllableNote(s)}${tail}`;
   return null;

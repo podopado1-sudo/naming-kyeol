@@ -77,7 +77,7 @@ function wrapAsSmartResponse(
       ...c.hanjaOptions,
     ],
     phonologyNotes: [],
-    // 항렬자로 고른 한자를 '상세 보기'·저장에 싣는다 — /evaluate 가 카드의 그 글자로 평가하게(글자 모드는 자동 배정이 카드와 같다)
+    // 항렬자로 고른 한자·한글로 두는 음절(늘·별)을 '상세 보기'·저장에 싣는다 — /evaluate 가 카드와 같은 이름을 평가하게(그 밖의 글자 모드는 자동 배정이 카드와 같다)
     evaluateHanja: requiredCharEvaluateHanja(c.name, c.position, c.fixedHanja),
   }));
   return {
@@ -167,7 +167,7 @@ function RequiredCharForm({
   const [reqCharError, setReqCharError] = useState<string | null>(null);
   /** 한자 판정(/hanja/resolve) 결과 — 같은 글자로 다시 제출할 때 또 묻지 않는다 */
   const judged = useRef(new Map<string, HanjaResolveResponse>());
-  // 한글 한 음절인데 쓸 한자가 없는 음절(봄·몰) — 제출 전에도 칸 아래에 알린다(색인 기준, 서버 요청 없음)
+  // 한글 한 음절인데 쓸 한자가 없는 음절(봄·몰)·한글로 두는 음절(늘·별) — 제출 전에도 칸 아래에 알린다(색인 기준, 서버 요청 없음)
   const syllableHint = requiredSyllableNote(reqChar);
 
   // 결과 상태와 바깥 화면 전환을 한 번에 바꾼다 (같은 렌더에 묶여 깜빡임 없음)
@@ -263,7 +263,7 @@ function RequiredCharForm({
         tone: query.tone,
       });
       const list = Array.isArray(data) ? data : [];
-      // 한자가 없는 음절(봄·몰)은 카드에 짝 글자 한자만 붙는다 — 정말 그런 결과일 때만(모든 후보의 한자 옵션이 짝 글자 하나) 결과 위에 알린다
+      // 한자가 없는 음절(봄·몰)과 한글로 두는 음절(늘·별)은 카드에 짝 글자 한자만 붙는다 — 정말 그런 결과일 때만(모든 후보의 한자 옵션이 짝 글자 하나) 결과 위에 알린다
       if (!isHanja && list.length > 0 && list.every((c) => (c.hanjaOptions?.length ?? 0) <= 1)) {
         query.notice = requiredSyllableNote(req.char);
       }

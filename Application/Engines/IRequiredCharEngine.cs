@@ -50,6 +50,7 @@ public class RequiredCharCandidate
     /// 짝 글자 칩과 필수 글자 첫 칩은 같은 이름·출생일·시각·성별의 /evaluate 배정 한자다(<c>HanjaSelector.Select</c> — 2026-12-09 결정 3 안 S).
     /// 필수 글자 둘째 칩은 그 음절의 표시 순서(OrderForDisplay)에서 비약자가 있으면 약자를, 그다음 기본 영역 글자가 있으면 확장 영역 글자를 뺀 목록에서
     /// 첫 칩과 다른 자형 이체자 묶음의 첫 글자다(항렬자를 지정하면 그 한자 하나). 필수 음절에 한자가 없으면(봄·빛) 짝 글자 칩 하나뿐이다.
+    /// 한글로 두는 음절(늘·별 — 2026-12-09 결정 8-1)은 필수 음절이든 짝 음절이든 칩이 없다 — 짝이 별이면 필수 칩만(서별), 둘 다면(늘별) 빈 목록이다.
     /// </summary>
     public List<string> HanjaOptions { get; set; } = new();
 
@@ -57,7 +58,7 @@ public class RequiredCharCandidate
     public string? FixedHanja { get; set; }
 
     /// <summary>
-    /// 이름 뜻 — 이름 순서로 음절마다 그 독음의 훈 한 조각을 ' + '로 잇는다(필수 음절에 한자가 없으면 '{음절}(한글)').
+    /// 이름 뜻 — 이름 순서로 음절마다 그 독음의 훈 한 조각을 ' + '로 잇는다(한자가 없는 음절(봄·빛)·한글로 두는 음절(늘·별)은 '{음절}(한글)').
     /// 프런트 requiredCharMeaning 이 칩에서 짓는 뜻 줄과 같은 문자열이다(2026-12-08 — 옛 값은 '필수 훈 통째, 짝 훈 통째'라 끝 자리에서 이름 순서와 반대였다).
     /// </summary>
     public string Meaning { get; set; } = string.Empty;

@@ -63,6 +63,8 @@ const modulePath = path.join(dir, "smart-result-pure.ts");
 writeFileSync(
   modulePath,
   [
+    // requiredCharMeaning 이 쓰는 표 판정(2026-12-09 — 한글로 두는 음절 늘·별) — 소스에서 자른 함수가 같은 모듈을 읽게
+    `import { isHangulOnlySyllable } from ${JSON.stringify(pathToFileURL(path.join(SRC, "lib", "specialty-candidates.ts")).href)};`,
     constLine("TAB_SCROLL_GAP"),
     extractFunction(SR, "parseHanjaOption"),
     extractFunction(SR, "glossForSyllable"),

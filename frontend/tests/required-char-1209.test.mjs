@@ -3,13 +3,17 @@
 // - 결정 3 안 S: 카드의 짝 한자·필수 글자 첫 칩은 서버가 같은 이름·출생일·시각·성별의 /evaluate 배정과 같게 고른다
 //   (백엔드 Tests/RequiredCharEvaluateParity1209Tests.cs). 글자 모드는 '상세 보기'에 한자를 싣지 않아도 같은 한자로 열리고,
 //   항렬자로 고른 한자는 '상세 보기'·저장이 그 자리에 싣는다(民 첫 글자 → '民', 끝 글자 → '*民').
+// - 결정 8-1: '늘'·'별' 음절은 한자 칩 없이 한글로 둔다(필수 음절이든 짝 음절이든). 화면은 안내 문장·뜻 줄 '별(한글)'·평가 링크 '-'.
+//   서버 표와의 대조는 백엔드 Tests/RequiredCharHangulOnly1209Tests.cs 가 한다.
 import "./resolve-ts.mjs";
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const { normalizeSpecialtyTags, requiredCharEvaluateHanja } = await import("../src/lib/specialty-candidates.ts");
+const { HANGUL_ONLY_SYLLABLES, normalizeSpecialtyTags, requiredCharEvaluateHanja, requiredSyllableNote } = await import("../src/lib/specialty-candidates.ts");
 const { apiHanjaFields } = await import("../src/lib/hanja-pick.ts");
 const read = (rel) => readFileSync(fileURLToPath(new URL(`../src/${rel}`, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
 
@@ -47,6 +51,66 @@ test("/search 필수 글자 탭 — 서버 태그 [항렬:X, 자리, …칩]에�
   assert.equal(normalizeSpecialtyTags("required-char", letter), letter);
   const page = { ...tab("민서", ["항렬:民", "첫글자", "民(백성 민)", "書(글 서)"]), evaluateHanja: "民" };
   assert.equal(normalizeSpecialtyTags("required-char", page), page);
+});
+
+test("한글로 두는 음절(늘·별)의 평가 링크 — 그 자리만 '-'(한자 없이)", () => {
+  assert.deepEqual([...HANGUL_ONLY_SYLLABLES].sort(), ["늘", "별"]);
+  assert.equal(requiredCharEvaluateHanja("별하", "first", null), "-");
+  assert.equal(requiredCharEvaluateHanja("하별", "last", null), "*-");
+  // 짝 음절이 별·늘인 이름도 같다(필수 '하' 첫 글자 → 하별, 필수 '하' 끝 글자 → 별하)
+  assert.equal(requiredCharEvaluateHanja("하별", "first", null), "*-");
+  assert.equal(requiredCharEvaluateHanja("별하", "last", null), "-");
+  assert.equal(requiredCharEvaluateHanja("하늘", "last", null), "*-");
+  assert.equal(requiredCharEvaluateHanja("늘별", "first", null), "--");
+  // 항렬자와 함께 — 고른 한자는 그 글자(별 자리에 고른 潎 도), 짝 별은 한글
+  assert.equal(requiredCharEvaluateHanja("민별", "first", "民"), "民-");
+  assert.equal(requiredCharEvaluateHanja("별하", "first", "潎"), "潎");
+  // 솔·새·름은 그대로 자동
+  for (const name of ["솔하", "새솔", "아름"]) assert.equal(requiredCharEvaluateHanja(name, "first", null), undefined, name);
+  // /evaluate 요청 꼴(전체 길이)
+  assert.equal(apiHanjaFields({ name: "하별", lastName: "김", hanja: "*-" }).nameHanja, "*-");
+  assert.equal(apiHanjaFields({ name: "별하", lastName: "김", hanja: "-" }).nameHanja, "-*");
+  // /search 탭 — 서버 태그 [필수:별, 자리, 짝 칩]
+  const c = { name: "별하", fullName: "김별하", meaning: "별(한글) + 여름 하", tags: ["필수:별", "first", "夏(여름 하)"], phonologyNotes: [] };
+  assert.equal(normalizeSpecialtyTags("required-char", c).evaluateHanja, "-");
+});
+
+test("한글로 두는 음절 안내 문장 — 입력 칸 아래·결과 위", () => {
+  assert.equal(requiredSyllableNote("별"), "‘별’은 순우리말로 쓰는 음절로 보고 한자를 붙이지 않아요. 한자 후보는 짝 글자에만 붙어요.");
+  assert.equal(requiredSyllableNote("늘"), "‘늘’은 순우리말로 쓰는 음절로 보고 한자를 붙이지 않아요. 한자 후보는 짝 글자에만 붙어요.");
+  for (const s of ["솔", "새", "름", "하"]) assert.equal(requiredSyllableNote(s), null, s);
+});
+
+// SmartResult.tsx 는 JSX 라 node 가 바로 읽지 못한다 — 뜻 줄 함수 셋만 잘라 임시 모듈로 읽는다(fix1127-smart.test.mjs 와 같은 방식)
+const SR = read("components/design/SmartResult.tsx");
+function topLevelFunction(name) {
+  const m = new RegExp(`^(?:export )?function ${name}\\([\\s\\S]*?^\\}$`, "m").exec(SR);
+  assert.ok(m, `SmartResult.tsx 에서 function ${name} 을 찾지 못했다`);
+  return m[0];
+}
+const dir = mkdtempSync(path.join(tmpdir(), "required-char-1209-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+const modulePath = path.join(dir, "required-char-meaning.ts");
+writeFileSync(
+  modulePath,
+  [
+    `import { isHangulOnlySyllable } from ${JSON.stringify(new URL("../src/lib/specialty-candidates.ts", import.meta.url).href)};`,
+    ...["parseHanjaOption", "glossForSyllable", "requiredCharMeaning"].map(topLevelFunction),
+  ].join("\n\n")
+);
+const { requiredCharMeaning } = await import(pathToFileURL(modulePath).href);
+
+test("뜻 줄 — 한글로 두는 음절은 '별(한글)', 짝이 별이면 남은 칩을 짝 칩으로 읽지 않는다", () => {
+  // 필수 음절이 별·늘 — 서버는 짝 칩 하나만(봄·빛과 같은 길)
+  assert.equal(requiredCharMeaning("별하", "first", ["夏(여름 하)"], "엔진 뜻"), "별(한글) + 여름 하");
+  assert.equal(requiredCharMeaning("하늘", "last", ["夏(여름 하)"], "엔진 뜻"), "여름 하 + 늘(한글)");
+  // 짝 음절이 별 — 서버 칩은 모두 필수 글자 것이다. 서버 뜻('{음절}(한글)'이 든 이름 순서 문자열)을 그대로
+  assert.equal(requiredCharMeaning("새별", "first", ["璽(옥새 새)"], "옥새 새 + 별(한글)"), "옥새 새 + 별(한글)");
+  assert.equal(requiredCharMeaning("서별", "first", ["瑞(상서 서)", "書(글 서)"], "상서 서 + 별(한글)"), "상서 서 + 별(한글)");
+  assert.equal(requiredCharMeaning("별하", "last", ["夏(여름 하)", "河(물 하)"], "별(한글) + 여름 하"), "별(한글) + 여름 하");
+  assert.equal(requiredCharMeaning("늘별", "first", [], "늘(한글) + 별(한글)"), "늘(한글) + 별(한글)");
+  // 보통 이름은 그대로 칩에서
+  assert.equal(requiredCharMeaning("서하", "first", ["瑞(상서 서)", "書(글 서)", "夏(여름 하)"], "엔진 뜻"), "상서 서 + 여름 하");
 });
 
 test("두 화면이 평가 링크 한자를 '상세 보기'·저장에 싣는다", () => {

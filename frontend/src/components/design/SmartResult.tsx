@@ -30,7 +30,7 @@ import {
   useIsFavorite,
 } from "@/lib/favorites";
 import { josa } from "@/lib/josa";
-import { normalizeSpecialtyTags } from "@/lib/specialty-candidates";
+import { isHangulOnlySyllable, normalizeSpecialtyTags } from "@/lib/specialty-candidates";
 import type { CandidateDetailContext } from "@/lib/useCandidateDetail";
 import type {
   PhonologyNote,
@@ -189,6 +189,9 @@ export function requiredCharMeaning(
 ): string {
   const syllables = [...name];
   if (syllables.length !== 2) return fallback;
+  // 짝 음절이 한글로 두는 음절(늘·별)이면 서버가 짝 칩을 싣지 않는다 — 남은 칩은 모두 필수 글자 것이라 아래 자리 규칙(마지막·첫 칩 = 짝)이 맞지 않는다.
+  // 서버 meaning 이 같은 꼴('상서 서 + 별(한글)')이라 그대로 쓴다(2026-12-09 결정 8-1)
+  if (isHangulOnlySyllable(syllables[position === "first" ? 1 : 0])) return fallback;
   // 필수 글자에 한자가 없으면(봄·빛처럼 사전에 독음이 없는 글자) 엔진은 짝 글자 옵션 하나만 준다 —
   // 엔진 meaning 은 짝 글자의 사전 뜻 전체라 '봄학 → 배울 학, 가르칠 교, 고지새 할'·'수봄 → 목숨 수'로 나왔다(2026-11-27).
   // 필수 글자 자리는 한글 그대로, 짝 글자 자리는 그 소리의 훈 하나만 적는다.
@@ -229,7 +232,7 @@ const REQUIRED_CHAR_POSITION_TAG: Record<string, string> = {
  * /search의 required-char 카테고리 — 태그가 [필수:X|항렬:X, "first"|"last", ...한자 옵션]
  * (SmartRecommendationService). 뜻 줄을 이름 순서로 다시 짓고 자리 태그를 한글로 바꾼다.
  * /required-char 페이지는 어댑터에서 이미 한글 자리 태그·뜻 줄을 만들어 오므로 건드리지 않는다.
- * 항렬자 후보의 평가 링크 한자(evaluateHanja)는 normalizeSpecialtyTags 가 서버 태그를 바꾸기 전에 채운다.
+ * 항렬자·한글로 두는 음절(늘·별) 후보의 평가 링크 한자(evaluateHanja)는 normalizeSpecialtyTags 가 서버 태그를 바꾸기 전에 채운다.
  */
 function normalizeRequiredCharCandidate(raw: SmartNameCandidate): SmartNameCandidate {
   const c = normalizeSpecialtyTags("required-char", raw);
@@ -2105,7 +2108,7 @@ export function SmartResultPage({
   const rawTop = data.topPick?.candidate ?? null;
   const favBirthDate = favoriteContext?.birthDate ?? requestSummary.date;
   // 저장도 카드의 한자(순우리말 '--' 등)를 남긴다 — '다시 보기'가 /evaluate 에서 같은 이름을 채점하게(즐겨찾기 키에 한자가 든다)
-  // (항렬자로 고른 필수 글자 이름은 그 한자 '民'·'*民'. 나머지 카테고리는 normalizeSpecialtyTags 가 그대로 돌려줘 evaluateHanja 가 없다 — 예전 저장 키 그대로)
+  // (필수 글자 이름은 항렬자로 고른 한자 '民'·'*民', 한글로 두는 음절 '-'·'*-'. 나머지 카테고리는 normalizeSpecialtyTags 가 그대로 돌려줘 evaluateHanja 가 없다 — 예전 저장 키 그대로)
   const topHanja = rawTop
     ? normalizeSpecialtyTags(data.topPick?.categoryType ?? "", rawTop).evaluateHanja
     : undefined;

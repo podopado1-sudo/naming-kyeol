@@ -284,9 +284,9 @@ test("한자가 없는 음절(봄·몰) 안내 — 색인(index.json)으로 판�
   assert.equal(requiredSyllableNote("봄"), "‘봄’ 음절은 이 사이트 사전에 그 소리로 읽는 한자가 없어 한글로 써요. 한자 후보는 짝 글자에만 붙어요.");
   assert.equal(requiredSyllableNote("몰"), "‘몰’ 음절은 이름에 쓸 만한 인명용 한자가 없어 한글로 두기를 권해요. 한자 후보는 짝 글자에만 붙어요.");
   for (const v of ["서", "사", "", "ㅂ", "瑞", "봄봄", null, undefined]) assert.equal(requiredSyllableNote(v), null, String(v));
-  // 색인의 음절 전체 — usable 0 이거나 autoEmpty 인 음절만 안내한다
+  // 색인의 음절 전체 — usable 0 이거나 autoEmpty 인 음절과 한글로 두는 음절(늘·별 — 2026-12-09 결정 8-1)만 안내한다
   for (const [s, info] of Object.entries(idx.syllables)) {
-    assert.equal(requiredSyllableNote(s) !== null, info.usable === 0 || info.autoEmpty === true, s);
+    assert.equal(requiredSyllableNote(s) !== null, info.usable === 0 || info.autoEmpty === true || s === "늘" || s === "별", s);
   }
 });
 

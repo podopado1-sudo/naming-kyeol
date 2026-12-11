@@ -46,14 +46,26 @@ public class RequiredCharEvaluateParity1209Tests
         return m.Success ? m.Groups[1].Value : chip;
     }
 
-    /// <summary>짝 칩(first: 마지막 칩, last: 첫 칩)과 필수 칩들 — 이름 순서 칩 목록의 약속(RequiredCharCandidate.HanjaOptions)</summary>
-    private static (string partner, List<string> required) Split(RequiredCharCandidate c)
+    /// <summary>
+    /// 짝 칩(first: 마지막 칩, last: 첫 칩)과 필수 칩들 — 이름 순서 칩 목록의 약속(RequiredCharCandidate.HanjaOptions).
+    /// 짝 음절이 한글로 두는 음절(늘·별 — 결정 8-1)이면 짝 칩이 없다(null)
+    /// </summary>
+    private static (string? partner, List<string> required) Split(RequiredCharCandidate c)
     {
         var o = c.HanjaOptions;
+        if (c.Name[c.Position == "first" ? 1 : 0] is '늘' or '별') return (null, o.Select(ChipChar).ToList());
         Assert.NotEmpty(o);
         return c.Position == "first"
             ? (ChipChar(o[^1]), o.Take(o.Count - 1).Select(ChipChar).ToList())
             : (ChipChar(o[0]), o.Skip(1).Select(ChipChar).ToList());
+    }
+
+    /// <summary>'상세 보기'가 /evaluate 에 싣는 글자 모드의 한자(전체 길이 꼴) — 한글로 두는 음절만 '-', 나머지는 자동(모두 자동이면 지정 없음과 같다)</summary>
+    private static HanjaPicks? DetailPicks(string name)
+    {
+        var (picks, problem) = HanjaInput.Resolve(name, "김", string.Concat(name.Select(s => s is '늘' or '별' ? '-' : '*')), null);
+        Assert.Null(problem);
+        return picks;
     }
 
     private static async Task<List<RequiredCharCandidate>> Gen(RequiredCharEngine engine, string syl, string pos, DateTime birth,
@@ -78,13 +90,13 @@ public class RequiredCharEvaluateParity1209Tests
             foreach (var c in cands.Take(10))
             {
                 rows++;
-                var score = await scoring.EvaluateAsync(c.Name, "김", birth, g, "neutral", time);
+                var score = await scoring.EvaluateAsync(c.Name, "김", birth, g, "neutral", time, DetailPicks(c.Name));
                 int reqIdx = pos == "first" ? 0 : 1, partnerIdx = 1 - reqIdx;
                 var (partner, required) = Split(c);
                 var expectedPartner = score.AssignedHanja[partnerIdx];
-                Assert.NotNull(expectedPartner);
-                if (partner != expectedPartner!.Character)
-                    problems.Add($"{syl}·{pos}·{g}·{birth:yyyy-MM-dd}·{time}: {c.Name} 짝 {partner} · /evaluate {expectedPartner.Character}");
+                Assert.Equal(c.Name[partnerIdx] is '늘' or '별', expectedPartner == null);
+                if (partner != expectedPartner?.Character)
+                    problems.Add($"{syl}·{pos}·{g}·{birth:yyyy-MM-dd}·{time}: {c.Name} 짝 {partner} · /evaluate {expectedPartner?.Character}");
                 var expectedRequired = score.AssignedHanja[reqIdx];
                 if (expectedRequired != null)
                 {
@@ -282,7 +294,7 @@ public class RequiredCharEvaluateParity1209Tests
             {
                 rows++;
                 var (partner, _) = Split(c);
-                Assert.False(flagged.Contains(partner), $"{syl}·{pos}·{g}: {c.Name} 짝 {partner}");
+                Assert.False(partner != null && flagged.Contains(partner), $"{syl}·{pos}·{g}: {c.Name} 짝 {partner}");
             }
         Assert.True(rows > 600, $"줄 {rows}");
     }
