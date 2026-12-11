@@ -556,7 +556,7 @@ public class SmartRecommendationService : ISmartRecommendationService
     }
 
     /// <summary>
-    /// 3글자 탭에 유형마다 청하는 수(2026-12-11 — 89성 × 성별 3 × 톤 3 = 801호출). 5개씩이면 고를 여유가 없어 15장에 같은 첫·끝 음절 셋이 남는 호출이 595, 6개씩이면 26, 7개씩이면 0.
+    /// 3글자 탭에 유형마다 청하는 수(2026-12-11 — 89성 × 성별 3 × 톤 3 = 801호출). 5개씩이면 고를 여유가 없어 15장에 같은 첫·끝 음절 셋이 남는 호출이 595, 6개씩이면 17, 7개씩이면 0.
     /// 더 받으면 점수가 높은 한자 유형이 자리를 더 차지한다.
     /// </summary>
     public const int ThreeSyllablePerType = 7;
@@ -574,7 +574,8 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// 2026-12-11 사용자 결정: 같은 첫 음절·같은 끝 음절은 각각 2개까지(<see cref="SyllableSpread"/>)로 <see cref="ThreeSyllableTabSize"/>장을 고른다 — 순서만 바꿔서는 이미 든 15장의
     /// 쏠림이 풀리지 않아 유형마다 <see cref="ThreeSyllablePerType"/>개를 받는다. 고를 때 유형마다 엔진 1~3위를 먼저 싣고 나머지를 점수순으로 채운다: 점수로만 고르면 무관 요청에서
     /// 순우리말 남자 태그(엔진이 1~3위로 올린 이름 — <see cref="NoneGenderTopMix"/>, 결정 6-3)가 든 탭이 178 → 95 로 준다(89성 × 톤 3, 기본 톤만 89 → 6). 1~3위를 먼저 실으면 178 그대로다.
-    /// 2개 안의 이름이 모자라면 미룬 이름을 점수순으로 뒤에 채운다(그때만 점수 순서가 끊긴다 — 89성 × 성별 3 × 톤 3 에는 없다).
+    /// 2개 안의 이름이 모자라면(유형 하나가 실패해 14장뿐일 때) 미룬 이름으로 채운다 — 그때도 보이는 차례는 점수순이다(미룬 이름을 뒤에 이으면 순우리말·한자가 빠진 탭의
+    /// 70~77%에서 #N 이 점수 순위와 어긋났다 — 같은 날 반박 검토).
     /// </para>
     /// </summary>
     public static List<SmartNameCandidateDto> MergeThreeSyllable(IEnumerable<List<SmartNameCandidateDto>?> parts)
@@ -592,8 +593,9 @@ public class SmartRecommendationService : ISmartRecommendationService
         merged = merged.OrderByDescending(n => n.Score ?? double.MinValue).ToList();
 
         var (kept, _) = SyllableSpread.Split(merged.OrderByDescending(typeTops.Contains), ThreeSyllableSpreadKeys);
-        var chosen = kept.Take(ThreeSyllableTabSize).ToHashSet();
-        return merged.OrderByDescending(chosen.Contains).Take(ThreeSyllableTabSize).ToList();
+        var spread = kept.Take(ThreeSyllableTabSize).ToHashSet();
+        var chosen = merged.OrderByDescending(spread.Contains).Take(ThreeSyllableTabSize).ToHashSet();
+        return merged.Where(chosen.Contains).ToList();
     }
 
     /// <summary>
