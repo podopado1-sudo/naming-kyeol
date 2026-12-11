@@ -479,6 +479,17 @@ public class NameQualityGate1201Tests
     public void DualDefaultList_RejectReason(string koreanName, string gender, string? expected)
         => Assert.Equal(expected, DualNameEngine.DefaultListRejectReason("김", koreanName, gender));
 
+    [Theory]
+    // 2026-12-11 — 성과 같은 첫 글자. 출생 수 순서(결정 11-1)가 이이안·유유나를 1위로 올려 다른 생성 경로와 같은 규칙을 건다
+    [InlineData("이", "이안", "male", "child-surname")]
+    [InlineData("유", "유나", "female", "child-surname")]
+    [InlineData("하", "하나", "none", "child-surname")]
+    [InlineData("김", "이안", "male", null)]
+    [InlineData("이", "리안", "male", null)]      // 두음 꼴은 보지 않는다(음역은 적힌 대로 읽는다)
+    [InlineData("피", "피터", "male", "child-surname")]
+    public void DualDefaultList_RejectReason_ChildSurname(string lastName, string koreanName, string gender, string? expected)
+        => Assert.Equal(expected, DualNameEngine.DefaultListRejectReason(lastName, koreanName, gender));
+
     [Fact]
     public void EnglishMap_DanielAndEthan_WordTransliterationsRemoved()
     {
@@ -522,11 +533,11 @@ public class NameQualityGate1201Tests
     {
         var engine = new DualNameEngine(_saju, _yongshin);
         var bad = new List<string>();
-        foreach (var ln in new[] { "김", "이", "노", "피", "허", "함", "제갈", "황보", "조", "박" })
+        foreach (var ln in new[] { "김", "이", "노", "피", "허", "함", "제갈", "황보", "조", "박", "유", "하", "한", "나", "마", "안" })
         foreach (var g in Genders)
         {
             var list = await engine.GenerateDualNamesAsync(ln, null, Birth, g, "neutral");
-            Assert.NotEmpty(list);
+            Assert.True(list.Count >= 15, $"{ln}/{g}: {list.Count}개"); // 성과 같은 첫 글자를 걸러도 목록이 짧아지지 않는다(가장 짧은 성 함·남 16)
             foreach (var c in list)
             {
                 var n = c.KoreanName;
@@ -535,6 +546,7 @@ public class NameQualityGate1201Tests
                 if (BoundaryHit(ln, n) is { } r) bad.Add($"{ln}/{g} 성 경계 {ln}{n}({r})");
                 if (FullNameHit(ln, n, g)) bad.Add($"{ln}/{g} 성명 {ln}{n}");
                 if (n.EndsWith('자')) bad.Add($"{ln}/{g} -자 {n}");
+                if (ln.Contains(n[0])) bad.Add($"{ln}/{g} 성과 같은 첫 글자 {ln}{n}");
                 // 출생 통계(20명 이상)가 있는 이름은 요청 성별 반대로 70% 이상 기울면 안 된다 — 통계 원자료로 센다
                 if (g != "none" && NameGenderData.NameCounts(n) is { } cnt)
                 {
@@ -546,7 +558,7 @@ public class NameQualityGate1201Tests
             Assert.DoesNotContain("단열", names);
             Assert.DoesNotContain("이단", names);
             if (g == "female") Assert.Contains("소피아", names);
-            if (g == "male") Assert.Contains("피터", names);
+            if (g == "male" && ln != "피") Assert.Contains("피터", names);
         }
         AssertNone(bad, "이중 이름 기본 목록이 표에 걸림");
     }

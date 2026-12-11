@@ -145,11 +145,12 @@ function forbiddenAcrossSurname(surname, ko) {
 
 /**
  * 영어 이름을 비운 기본 목록에서 서버가 이 한글 표기를 빼는가 — DualNameEngine.DefaultListRejectReason 을 서버 자료로 다시 센다:
- * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(checkChildSurname: false — 두 글자 이상 금칙어 이름 안·성 경계(표기와 소리),
+ * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(성과 같은 첫 글자(2026-12-11 — 이 + 이안)·두 글자 이상 금칙어 이름 안·성 경계(표기와 소리),
  * 악명 성명·성명 전체 낱말(성별 한정)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
  */
 function defaultListRejected(surname, ko, gender) {
   if (!TRANSLIT_EXCEPTIONS.has(ko) && WORD_TABLE.has(ko)) return true;
+  if ([...surname].includes(ko[0])) return true;
   if (SHARED_FORBIDDEN.some((w) => w.length >= 2 && ko.includes(w))) return true;
   if (forbiddenAcrossSurname(surname, ko)) return true;
   const full = surname + ko;
@@ -295,6 +296,9 @@ test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 —
   assert.equal(defaultListRejected("김", "유진", "none"), false, "유진 — 성별 무관은 성별을 보지 않는다");
   assert.equal(defaultListRejected("김", "조지", "male"), false, "조지 — George 의 표준 음역 예외");
   assert.equal(defaultListRejected("김", "소피아", "female"), false, "소피아 — 한 글자 금칙어 '피'는 음역에 대지 않는다");
+  assert.equal(defaultListRejected("이", "이안", "male"), true, "이이안 — 성과 같은 첫 글자");
+  assert.equal(defaultListRejected("유", "유나", "female"), true, "유유나 — 성과 같은 첫 글자");
+  assert.equal(defaultListRejected("김", "이안", "male"), false, "김이안");
   // 서버 파일에서 읽은 표가 비지 않았는지 — 성 경계·성명 표는 성 김 목록에 걸리는 것이 없어 손 사례로 본다
   assert.ok(WORD_TABLE.size > 1000 && SHARED_FORBIDDEN.length > 100, "낱말 표·공용 금칙어");
   assert.ok(TRANSLIT_EXCEPTIONS.has("조지"), "음역 예외");

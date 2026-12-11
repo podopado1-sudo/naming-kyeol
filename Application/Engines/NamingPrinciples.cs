@@ -617,13 +617,12 @@ public static class NamingPrinciples
 
     /// <summary>
     /// ① 에서 이름 안 한 글자 금칙어(피·화·독)만 뺀 성 관련 검사 — 영어 이름의 소리를 옮긴 이름에 쓴다(2026-12-01 이중 이름 기본 목록:
-    /// 소피아·피터 — 한 글자 금칙어 '피'). 두 글자 이상 금칙어(이름 안)·성 경계 금칙어·성 경계 손 표·성명 전체 표는 그대로 본다.
+    /// 소피아·피터 — 한 글자 금칙어 '피'). 성과 같은 첫 글자·두 글자 이상 금칙어(이름 안)·성 경계 금칙어·성 경계 손 표·성명 전체 표는 그대로 본다.
     /// </summary>
-    /// <param name="checkChildSurname">성과 같은 첫 글자(이 + 이준)도 볼지 — 이중 이름 기본 목록은 옛 동작대로 보지 않는다(false)</param>
-    public static string? ChosenNameSurnameRejectReason(string? lastName, string name, string? gender = null, bool checkChildSurname = true)
+    public static string? ChosenNameSurnameRejectReason(string? lastName, string name, string? gender = null)
     {
         if (string.IsNullOrEmpty(name)) return "empty";
-        if (checkChildSurname && StartsWithChildSurname(lastName, name)) return "child-surname";
+        if (StartsWithChildSurname(lastName, name)) return "child-surname";
         if (ForbiddenWordData.ContainsMultiSyllableForbiddenWord(name) || ForbiddenWordData.ForbiddenAcrossSurname(lastName, name)) return "forbidden";
         return SurnameWordRejectReason(lastName, name, -1, gender);
     }

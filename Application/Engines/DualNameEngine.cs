@@ -129,7 +129,8 @@ public class DualNameEngine : IDualNameEngine
     ///  · word-name·negative-homophone — 생성 전용 낱말 표·부정 동음, 원형만: 미아(Mia — 迷兒). 조지는 예외. 두음 꼴은 보지 않는다 — 음역은 적힌 대로 읽어
     ///    두음이 일어나지 않는다(로사(Rosa)의 두음 꼴 '노사'가 낱말 표에 있다)
     ///  · forbidden·surname-boundary·full-name-* — 성 경계 금칙어·성 경계 손 표·성명 전체 표·두 글자 이상 금칙어(<see cref="NamingPrinciples.ChosenNameSurnameRejectReason"/>).
-    ///    이름 안 한 글자 금칙어(피·화)는 음역에 대지 않는다(소피아·피터), 성과 같은 첫 글자도 옛 동작대로 보지 않는다
+    ///    이름 안 한 글자 금칙어(피·화)는 음역에 대지 않는다(소피아·피터)
+    ///  · child-surname — 성과 같은 첫 글자(이 + 이안·유 + 유나). 2026-12-11 까지 보지 않았는데, 출생 수 순서(결정 11-1)가 이이안·유유나를 1위로 올려 다른 생성 경로처럼 거른다
     ///  · old-generation — 끝 '자'(로자 — Rosa 는 로사가 남는다)
     ///  · opposite-gender — 출생 통계(20명 이상)가 있는 이름이 요청 성별과 반대로 뚜렷이 기울면(해리 845명 여 89% — 남아 목록에서 뺀다). 통계 없는 음역(필립)은 보지 않는다
     /// 사용자가 직접 넣은 영어 이름(미아를 원해서 Mia 를 넣은 경우)은 이 관문을 거치지 않는다.
@@ -141,7 +142,7 @@ public class DualNameEngine : IDualNameEngine
             if (ForbiddenWordData.IsNegativeHomophoneName(koreanName)) return "negative-homophone";
             if (ForbiddenWordData.IsGeneratedWordName(koreanName)) return "word-name";
         }
-        var surname = NamingPrinciples.ChosenNameSurnameRejectReason(lastName, koreanName, gender, checkChildSurname: false);
+        var surname = NamingPrinciples.ChosenNameSurnameRejectReason(lastName, koreanName, gender);
         if (surname != null) return surname;
         if (koreanName.EndsWith('자')) return "old-generation";
         if (gender is "male" or "female" && NameGenderData.NameCounts(koreanName) != null
