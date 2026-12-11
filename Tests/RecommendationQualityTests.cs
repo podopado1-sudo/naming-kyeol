@@ -381,20 +381,25 @@ public class RecommendationQualityTests
     // ============================================================
 
     /// <summary>
-    /// 표준 카테고리의 Names는 score 내림차순으로 정렬돼야 한다 — 단 반대 성별로 기우는 이름(GenderNote)은
-    /// SmartRecommendationService 가 점수와 무관하게 목록 하단으로 보내므로(안정 정렬) 두 묶음 안에서 각각 내림차순이다.
-    /// (2026-10-22 S4: 자원오행 전환으로 조화 점수가 바뀌며 노트 묶음 1위 92가 노트 없는 묶음 끝 85보다 높아져 드러났다 —
-    ///  묶음을 가르지 않던 예전 단언은 이 경계를 우연히 통과하고 있었다)
+    /// 표준 카테고리의 순서 계약 — 세 토막이고 토막 안은 저마다 실명(출생 10명 이상) 먼저·score 내림차순이다(2026-12-01 K4):
+    ///  ① 1~3위 = 반대 성별 노트(GenderNote)가 없고 요청 성별 출생이 100명 이상인 이름 가운데 score 가 높은 셋(2026-12-08 결정 2-1 — 셋보다 적으면 있는 만큼)
+    ///  ② 그 밖의 노트 없는 이름 ③ 노트 있는 이름(점수와 무관하게 목록 하단 — 2026-10-22 S4: 노트 묶음 1위 92가 노트 없는 묶음 끝 85보다 높았다)
+    /// 4위 아래 점수가 1~3위보다 높을 수 있다 — 옛 단언 '노트 없는 묶음 전체가 score 내림차순'은 결정 2-1 뒤 덤프 654호출 중 110호출에서 어긋난다
+    /// (첫 입력은 우연히 통과했고, 뒤 두 입력은 어긋나는 쪽이다 — 기빈 여 44명·준유 남녀 합 85명이 앞 이름보다 점수가 높은데 4위 아래다).
+    /// 출생 수는 원자료(NameGenderData.NameCounts)로 따로 센다. 이 클래스의 사주는 가짜(고정 명식)다 — 실제 사주 격자는 RankRules1209Tests.
     /// </summary>
-    [Fact]
-    public async Task Quality_StandardCategory_ScoresDescending()
+    [Theory]
+    [InlineData("김", "2024-06-15", "female", "soft")]
+    [InlineData("박", "2025-03-02", "female", "strong")]
+    [InlineData("안", "2025-03-02", "none", "strong")]
+    public async Task Quality_StandardCategory_TopTierFirst_ThenScoresDescending(string lastName, string birthDate, string gender, string tone)
     {
         var request = new SmartRecommendationRequestDto
         {
-            LastName = "김",
-            BirthDate = "2024-06-15",
-            Gender = "female",
-            Tone = "soft",
+            LastName = lastName,
+            BirthDate = birthDate,
+            Gender = gender,
+            Tone = tone,
         };
 
         var result = await _service.GenerateSmartRecommendationsAsync(request);
@@ -408,13 +413,33 @@ public class RecommendationQualityTests
         if (firstNoted >= 0)
             Assert.All(names.Skip(firstNoted), n => Assert.False(string.IsNullOrEmpty(n.GenderNote), $"노트 없는 {n.Name}이 노트 묶음 뒤에 있음"));
 
-        foreach (var group in new[] { names.Where(n => string.IsNullOrEmpty(n.GenderNote)), names.Where(n => !string.IsNullOrEmpty(n.GenderNote)) })
+        // 요청 성별 쪽 출생 수(male → 남, female → 여, none → 남녀 합) — 원자료, 통계에 없으면 0
+        long Births(string name) => NameGenderData.NameCounts(name, 1) is { } c ? gender switch { "male" => c.m, "female" => c.f, _ => c.m + c.f } : 0;
+        bool RealName(string name) => NameGenderData.NameCounts(name, 1) is { } c && c.m + c.f >= 10;
+
+        // ① 1~3위 = 노트 없고 요청 성별 100명 이상인 이름 가운데 score 가 높은 셋
+        var qualifying = names.Where(n => string.IsNullOrEmpty(n.GenderNote) && Births(n.Name) >= 100).ToList();
+        int topCount = Math.Min(3, qualifying.Count);
+        Assert.True(topCount > 0, "요청 성별 100명 이상 이름이 없어 순서 규칙을 보지 못함 — 입력을 다시 고를 것");
+        var top = names.Take(topCount).ToList();
+        Assert.All(top, n => Assert.Contains(n, qualifying));
+        Assert.All(qualifying.Except(top), n => Assert.True(n.Score <= top.Min(t => t.Score),
+            $"요청 성별 100명 이상인 {n.Name}({n.Score})이 1~3위({string.Join(",", top.Select(t => t.Name + t.Score))})보다 점수가 높은데 4위 아래에 있음"));
+
+        // ①·②·③ 토막 안의 차례 — 실명 먼저, 그 안은 score 내림차순
+        foreach (var group in new[]
         {
-            var scores = group.Select(n => n.Score!.Value).ToList();
-            for (int i = 1; i < scores.Count; i++)
+            top,
+            names.Skip(topCount).Where(n => string.IsNullOrEmpty(n.GenderNote)).ToList(),
+            names.Where(n => !string.IsNullOrEmpty(n.GenderNote)).ToList(),
+        })
+        {
+            for (int i = 1; i < group.Count; i++)
             {
-                Assert.True(scores[i] <= scores[i - 1],
-                    $"점수 정렬 오류: [{i - 1}]={scores[i - 1]} > [{i}]={scores[i]}");
+                var (prev, cur) = (group[i - 1], group[i]);
+                if (RealName(prev.Name) && !RealName(cur.Name)) continue;
+                Assert.False(!RealName(prev.Name) && RealName(cur.Name), $"실명 {cur.Name}이 실명 아닌 {prev.Name} 뒤에 있음");
+                Assert.True(cur.Score <= prev.Score, $"점수 정렬 오류: {prev.Name}={prev.Score} 뒤에 {cur.Name}={cur.Score}");
             }
         }
     }
