@@ -199,7 +199,7 @@ public class RareSurnameEngine : IRareSurnameEngine
 
     /// <summary>
     /// 성씨 맞닿음 점수 0~100 — 발음 조화(<see cref="ScoreCandidateCore"/>)의 성씨 끝 글자 ↔ 이름 첫 글자 세 항목(연결 0~20 · 음령오행 0~8 · 모음 소리 0~6, 34점)을
-    /// 같은 표(<see cref="BoundaryTerms"/> — <see cref="JointRule"/>·EvalOhaengSynergy·<see cref="SameVowelSound"/>)로 매겨 100점 꼴로. 카드 근거의 첫 줄들(첫소리 연결·
+    /// 같은 표(<see cref="BoundaryTerms"/> — <see cref="JointRule"/>·<see cref="SurnameOhaengRatio"/>(정방향만 — 2026-12-08 결정 10-3)·<see cref="SameVowelSound"/>)로 매겨 100점 꼴로. 카드 근거의 첫 줄들(첫소리 연결·
     /// '성씨와 이름 첫 글자 음령오행'·'모음 소리가 같아')이 이 세 항목이다. 한글 음절이 아닌 성·이름은 모음 항목이 없다(발음 조화와 같다 — 입력 검사가 막는다)
     /// </summary>
     public static double SurnameFitScore(string lastName, string name)
@@ -211,26 +211,47 @@ public class RareSurnameEngine : IRareSurnameEngine
         return points / (JointPoints + SurnameOhaengPoints + VowelPoints) * 100;
     }
 
-    /// <summary>성씨 끝 글자 ↔ 이름 첫 글자 세 항목의 값 — 발음 조화(<see cref="ScoreCandidateCore"/>)와 순서 열쇠(<see cref="SurnameFitScore"/>)가 같은 값을 쓴다</summary>
-    private readonly record struct SurnameBoundary(double JointRatio, string? JointNote, double? SurnameOhaeng, bool? SameVowel);
+    /// <summary>성씨 끝 글자 ↔ 이름 첫 글자 세 항목의 값 — 발음 조화(<see cref="ScoreCandidateCore"/>)와 순서 열쇠(<see cref="SurnameFitScore"/>)가 같은 값을 쓴다.
+    /// <see cref="SurnameRelation"/> 은 음령오행 항목의 관계(성씨 → 이름 첫 글자, 정방향만) — 카드 근거 줄이 이 값으로 '상생'·'상극'을 쓴다</summary>
+    private readonly record struct SurnameBoundary(
+        double JointRatio, string? JointNote, double? SurnameOhaeng, KoreanUtils.EumryeongRelation SurnameRelation, bool? SameVowel);
 
     private static SurnameBoundary BoundaryTerms(string lastName, string name)
     {
         // 1. 성씨 끝소리 ↔ 이름 첫소리 (0~1, 소리가 바뀌면 그 까닭 문장)
         var (flowRatio, jointNote) = EvalSurnameJoint(lastName, name);
         double? surnameOhaeng = null;
+        var relation = KoreanUtils.EumryeongRelation.Unknown;
         bool? sameVowel = null;
         if (name.Length >= 1)
         {
             var first = name[0].ToString();
-            // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 — 같은 산식(EvalOhaengSynergy)을 성과 이름 경계에
-            surnameOhaeng = NamingPrinciples.EvalOhaengSynergy(lastName[^1].ToString(), first);
+            // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 — 다른 화면(조화 발음오행 점수·/evaluate 강점·참고 줄)과 같은 판정(정방향만, 2026-12-08 결정 10-3)
+            relation = KoreanUtils.GetEumryeongRelation(
+                KoreanUtils.GetEumryeongFiveElement(lastName[^1]), KoreanUtils.GetEumryeongFiveElement(first[0]));
+            surnameOhaeng = SurnameOhaengRatio(relation);
             // 2-3. 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 — <see cref="SameVowelSound"/>
             if (IsHangulSyllable(lastName[^1]) && IsHangulSyllable(first[0]))
                 sameVowel = SameVowelSound(lastName[^1], first[0]);
         }
-        return new SurnameBoundary(flowRatio, jointNote, surnameOhaeng, sameVowel);
+        return new SurnameBoundary(flowRatio, jointNote, surnameOhaeng, relation, sameVowel);
     }
+
+    /// <summary>
+    /// 성씨 끝 글자 → 이름 첫 글자 음령오행 값(0~1) — 관계는 <see cref="KoreanUtils.GetEumryeongRelation"/>(조화 발음오행 점수 <c>HarmonyEngine</c>·
+    /// 설명 <c>ExplanationEngine.AnalyzeOhaeng</c> 과 같은 판정 — 앞 → 뒤 정방향만 상생·상극). 값은 옛 산식(<see cref="NamingPrinciples.EvalOhaengSynergy"/>)의
+    /// 정방향 상생 1.0 · 같은 오행 0.7 · 정방향 상극 0.15 · 그 밖 0.5 를 그대로 쓰고, 역방향(뒤가 앞을 낳거나 이기는 것 — 봉 + 서X 水 ← 金, 마 + 영X 水 ← 土)은
+    /// '그 밖' 0.5 로 본다(옛 값 역방향 상생 0.85 · 역방향 상극 0.2). 순서는 조화 점수와 같다(상생 &gt; 같음 &gt; 그 밖 &gt; 상극 — 100 · 65 · 55 · 20).
+    /// 2026-12-08 사용자 결정 10-3('추천대로'): 옛 산식은 역방향 극도 '상극'이라 써서(카드 근거 0.2 이하) 같은 성명이 standard 탭 '상생'·희귀 탭 '상극'이었다
+    /// (마영주·표영주 — 12/08 덤프 /search 두 탭에 함께 나온 163성명 중 28). 이름 두 글자 항목(2)의 값은 공용 산식 그대로다(다른 엔진과 같은 이름 안 산식)
+    /// </summary>
+    private static double SurnameOhaengRatio(KoreanUtils.EumryeongRelation relation) => relation switch
+    {
+        KoreanUtils.EumryeongRelation.Generating => 1.0,
+        KoreanUtils.EumryeongRelation.Same => 0.70,
+        KoreanUtils.EumryeongRelation.Overcoming => 0.15,
+        _ => 0.5, // 그 밖(역방향 포함)·모름 — 옛 산식의 '그 밖'·한글 아님 값
+    };
 
     /// <summary>
     /// 다양성 보정 추출 — 같은 첫 글자가 결과를 도배하지 않도록 라운드-로빈.
@@ -751,22 +772,26 @@ public class RareSurnameEngine : IRareSurnameEngine
         string? first = name.Length >= 1 ? name[0].ToString() : null;
         string? second = name.Length >= 2 ? name[1].ToString() : null;
 
-        // 2. 이름 두 글자 음령오행 (0~8)
+        // 2. 이름 두 글자 음령오행 (0~8) — 값은 공용 산식(EvalOhaengSynergy — 역방향 상생 0.85·역방향 상극 0.2 를 따로 매긴다) 그대로.
+        // 근거 줄의 '상생'·'상극'은 다른 화면(ExplanationEngine 강점·참고 — 성 + 이름 사슬의 정방향만)과 같은 판정으로 앞 → 뒤 정방향일 때만 쓴다
+        // (2026-12-08 결정 10-3 — 옛 줄은 0.85 이상·0.2 이하로 갈라 역방향도 '상생'·'상극'이라 했다. 값은 그대로라 순서는 이 항목 때문에 바뀌지 않는다)
         if (first != null && second != null)
         {
             double ohaengRatio = NamingPrinciples.EvalOhaengSynergy(first, second);
             score += ohaengRatio * 8;
-            if (ohaengRatio >= 0.85) reasons.Add("이름 두 글자 음령오행 상생");
-            else if (ohaengRatio <= 0.2) reasons.Add("이름 두 글자 음령오행 상극");
+            var nameRelation = KoreanUtils.GetEumryeongRelation(
+                KoreanUtils.GetEumryeongFiveElement(first[0]), KoreanUtils.GetEumryeongFiveElement(second[0]));
+            if (nameRelation == KoreanUtils.EumryeongRelation.Generating) reasons.Add("이름 두 글자 음령오행 상생");
+            else if (nameRelation == KoreanUtils.EumryeongRelation.Overcoming) reasons.Add("이름 두 글자 음령오행 상극");
         }
 
-        // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 (0~8) — 같은 산식(EvalOhaengSynergy)을 성과 이름 경계에. 종합 점수의 발음오행(HarmonyEngine —
-        // 성+이름 전체 사슬)과 같은 방향이다. 옛 산식은 이름 두 글자만 봐서 성씨의 초성(봉 ㅂ 水·탁 ㅌ 火·김 ㄱ 木)이 순위를 가르지 못했다
+        // 2-2. 성씨 끝 글자 → 이름 첫 글자 음령오행 (0~8) — 성과 이름 경계를 조화 발음오행 점수(HarmonyEngine — 성+이름 전체 사슬)·/evaluate 강점·참고 줄과
+        // 같은 판정(정방향만 — <see cref="SurnameOhaengRatio"/>, 2026-12-08 결정 10-3)으로. 옛 산식은 이름 두 글자만 봐서 성씨의 초성(봉 ㅂ 水·탁 ㅌ 火·김 ㄱ 木)이 순위를 가르지 못했다
         if (boundary.SurnameOhaeng is double surnameOhaeng)
         {
             score += surnameOhaeng * SurnameOhaengPoints;
-            if (surnameOhaeng >= 0.85) reasons.Add("성씨와 이름 첫 글자 음령오행 상생");
-            else if (surnameOhaeng <= 0.2) reasons.Add("성씨와 이름 첫 글자 음령오행 상극");
+            if (boundary.SurnameRelation == KoreanUtils.EumryeongRelation.Generating) reasons.Add("성씨와 이름 첫 글자 음령오행 상생");
+            else if (boundary.SurnameRelation == KoreanUtils.EumryeongRelation.Overcoming) reasons.Add("성씨와 이름 첫 글자 음령오행 상극");
         }
 
         // 2-3. 성씨 끝 글자 ↔ 이름 첫 글자 모음 소리 (0~6) — <see cref="SameVowelSound"/>

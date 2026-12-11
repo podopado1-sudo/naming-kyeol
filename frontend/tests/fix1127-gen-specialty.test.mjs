@@ -188,7 +188,12 @@ test("/rare-surname 고려사항·추천 전략 — 엔진 발음 조화 항목(
   assert.match(page, /이름 첫소리가 된소리·거센소리 등으로 바뀌지 않고 부드럽게 이어지며/);
   assert.match(page, /성씨와 이름 첫 글자의 모음 소리가 겹치지 않는 이름/);
   const engine = fromRepo("Application/Engines/RareSurnameEngine.cs");
-  assert.match(engine, /EvalOhaengSynergy\(lastName\[\^1\]\.ToString\(\), first\)/, "성씨 끝 글자 → 이름 첫 글자 음령오행");
+  // 2026-12-08 결정 10-3 — 옛 EvalOhaengSynergy(역방향도 상생·상극) 대신 조화·/evaluate 와 같은 정방향 판정
+  assert.match(
+    engine,
+    /GetEumryeongRelation\(\s*KoreanUtils\.GetEumryeongFiveElement\(lastName\[\^1\]\), KoreanUtils\.GetEumryeongFiveElement\(first\[0\]\)\)/,
+    "성씨 끝 글자 → 이름 첫 글자 음령오행",
+  );
   assert.match(engine, /SameVowelSound\(lastName\[\^1\], first\[0\]\)/, "성씨와 이름 첫 글자 모음 소리");
   assert.match(engine, /JointChange\.NameTense/, "이름 첫소리가 된소리로 바뀌는 칸");
 });

@@ -172,7 +172,7 @@ public class RareSurnameEngineTests
         Assert.Contains("경음화", hardResult.HarmonyReason);
 
         // 옛 표본은 '봉'(ㅇ 받침)이었다 — 2026-11-27 받침 종류 세분(rare-surname-score-saturated 검토) 뒤로는 맞지 않는 전제라 바꿨다:
-        // 울림소리 받침 뒤 'ㄱ'은 소리가 바뀌지 않고([봉강민]), 성씨 → 이름 첫 글자 음령오행(봉 ㅂ 水 → 강 ㄱ 木 상생)이 더해져 봉강민이 봉아름(水 → 土 상극)보다 높을 수 있다
+        // 울림소리 받침 뒤 'ㄱ'은 소리가 바뀌지 않고([봉강민]), 성씨 → 이름 첫 글자 음령오행(봉 ㅂ 水 → 강 ㄱ 木 상생)이 더해져 봉강민이 봉아름(水 → 土 — 이기는 쪽이 뒤라 정방향이 아님, 2026-12-08 결정 10-3 부터 상극으로 매기지 않는다)보다 높을 수 있다
         Assert.DoesNotContain("경음화", _engine.ScoreCandidate("봉", "강민").HarmonyReason);
     }
 

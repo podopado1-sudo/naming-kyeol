@@ -131,8 +131,18 @@ public class SpecialtyEngineFix1127Tests
         // 금-감(ㄱ 木 + ㅁ 받침)은 모음이 달라도 모음 항목(0~6)이 종합 점수 상위 후보(우지·동나·나우 …)를 앞쪽 120 밖으로 밀 만큼 크지 않다.
         // 2026-12-02 사용자 결정 1(순서에 성씨 맞닿음 점수를 섞는다 — RareSurnameEngine.RankKey): 종합 점수만으로 줄 세우던 bb1787c 에서 이 표의 8개 이상 겹치는 쌍은
         // 2025-03-02 none/neutral 2 · female/soft 3 · male/strong 3 · female/strong 9(빈-필 같은 10개) · 2023-11-20 male/strong 11 · female/strong 9,
-        // 섞은 뒤 2 · 2 · 3 · 6 · 0 · 4. 뒤의 세 줄이 섞기 전에는 이 테스트를 통과하지 못한다(아래 기준 — 같은 10개 금지·8개 이상 쌍 6 이하·네 쌍 8 이하)
+        // 섞은 뒤 2 · 2 · 3 · 6 · 0 · 4. 뒤의 세 줄이 섞기 전에는 이 테스트를 통과하지 못한다(그때 기준 — 같은 10개 금지·8개 이상 쌍 6 이하·네 쌍 8 이하)
+        //
+        // 2026-12-08 사용자 결정 10-3(성씨 ↔ 이름 첫 글자 음령오행을 정방향만 세기) 뒤 다시 잰 값 — 8개 이상 쌍 수(괄호 = 편-범·용-옹 두 쌍을 뺀 수):
+        //   바꾸기 전(64a0cf4)  2(1) · 2(0) · 1(0) · 2(1) · 2(2) · 5(4)
+        //   10-3                0(0) · 5(3) · 1(0) · 3(1, 용-옹 같은 10개) · 4(3) · 7(5)
+        // 옛 규칙은 역방향을 상극 0.2·상생 0.85 로 따로 매겨 ㅂ·ㅍ 성의 'ㅇ·ㅎ'(土克水 역방향)을 낮추고 'ㅅ·ㅈ'(金生水 역방향)을 올렸는데, 이제 둘 다 '그 밖' 0.5 라
+        // 종합이 높은 ㅇ 첫소리 이름이 水 성 여섯의 상위 10 에 함께 들어온다(첫소리 ㅇ 29.5 → 42.5%). 여성·강함 두 조합이 옛 기준을 넘어 기준을 둘로 나눴다:
+        // ① 편-범·용-옹은 성씨 맞닿음 점수가 엔진이 내는 모든 첫 글자에서 같아(Rare_SameFitSurnamePairs_AreOnlyTwo) 이 채점으로는 갈리지 않는다 — 세지 않는다(같은 10개는 바꾸기 전에도 54조합
+        //    (출생일 6 × 성별·톤 9) 중 8번 났고 지금도 8번이다 — 이 표에 없던 조합이었다). ② 나머지 64쌍은 같은 10개 금지 그대로, 8개 이상 쌍 5 이하(옛 기준 = 66쌍에서 6 이하).
+        // 54조합 전체의 8개 이상 쌍은 153 → 175, 66쌍 평균 겹침은 4.01 → 3.94
         string[] surnames = { "봉", "편", "빈", "반", "범", "필", "용", "왕", "옹", "김", "금", "감" };
+        var sameSound = new HashSet<(string, string)> { ("편", "범"), ("용", "옹") };
         var birthDate = DateTime.ParseExact(birth, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var engine = new RareSurnameEngine();
         var sets = new Dictionary<string, HashSet<string>>();
@@ -148,6 +158,7 @@ public class SpecialtyEngineFix1127Tests
         for (int i = 0; i < surnames.Length; i++)
         for (int j = i + 1; j < surnames.Length; j++)
         {
+            if (sameSound.Contains((surnames[i], surnames[j]))) continue;
             var o = Overlap(surnames[i], surnames[j]);
             Assert.True(o <= 9, $"{birth} {gender}/{tone} {surnames[i]}-{surnames[j]}: 같은 10개");
             if (o >= 8) high.Add($"{surnames[i]}-{surnames[j]}:{o}");
@@ -158,7 +169,28 @@ public class SpecialtyEngineFix1127Tests
         // 네 쌍은 소리 부류가 같고 모음 소리만 다른 성이다(반 ㅏ·필 ㅣ, 김 ㅣ·금 ㅡ, 봉 ㅗ·반 ㅏ, 용 ㅗ·왕 ㅏ 소리) — 순서에 섞은 모음 항목이 이 쌍을 가른다
         foreach (var (a, b, max) in new[] { ("반", "필", 8), ("김", "금", 8), ("봉", "반", 8), ("용", "왕", 8) })
             Assert.True(Overlap(a, b) <= max, $"{birth} {gender}/{tone} {a}-{b}: 겹침 {Overlap(a, b)}/10");
-        Assert.True(high.Count <= 6, $"{birth} {gender}/{tone} 8개 이상 겹치는 쌍 {high.Count}: {string.Join(" ", high)}");
+        Assert.True(high.Count <= 5, $"{birth} {gender}/{tone} 8개 이상 겹치는 쌍(편-범·용-옹 밖) {high.Count}: {string.Join(" ", high)}");
+    }
+
+    [Fact]
+    public void Rare_SameFitSurnamePairs_AreOnlyTwo()
+    {
+        // 위 테스트가 세지 않는 두 쌍의 근거 — 성씨 맞닿음 점수는 이름 첫 글자만 보므로 초성 13(평음·거센소리) × 중성 21 로 첫 글자를 대신한다.
+        // ㄹ 은 뺀다 — 생성 관문(두음 규칙)이 ㄹ 첫 글자 이름을 만들지 않는다(편라 [펼라]·범라 [범나] 로 거기서만 갈린다).
+        // 편-범·용-옹은 모두 같고, 나머지 64쌍은 어딘가에서 다르다(빈-필은 받침 ㄹ 뒤 ㄴ 이 [ㄹ] 로 바뀌는 첫소리 ㄴ 에서만 갈린다 — 필나 [필라])
+        string[] surnames = { "봉", "편", "빈", "반", "범", "필", "용", "왕", "옹", "김", "금", "감" };
+        int[] initials = { 0, 2, 3, 6, 7, 9, 11, 12, 14, 15, 16, 17, 18 };
+        var names = initials.SelectMany(i => Enumerable.Range(0, 21).Select(v => $"{(char)(0xAC00 + (i * 21 + v) * 28)}윤")).ToList();
+        var same = new List<string>();
+        for (int i = 0; i < surnames.Length; i++)
+        for (int j = i + 1; j < surnames.Length; j++)
+        {
+            var differ = names.Where(n => RareSurnameEngine.SurnameFitScore(surnames[i], n) != RareSurnameEngine.SurnameFitScore(surnames[j], n)).ToList();
+            if (differ.Count == 0) same.Add($"{surnames[i]}-{surnames[j]}");
+            if ((surnames[i], surnames[j]) == ("빈", "필"))
+                Assert.All(differ, n => Assert.InRange(n[0], '나', '닣'));
+        }
+        Assert.Equal(new[] { "편-범", "용-옹" }, same);
     }
 
     [Theory]
