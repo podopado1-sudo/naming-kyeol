@@ -340,43 +340,30 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         // 큐레이션 먼저(발음 점수 내림차순), 조합 폴백은 그 뒤에서만(발음 점수 내림차순) 상위 count개.
         // 옛 정렬은 발음 점수 하나라 한자 조합(감점 없음 + 성별·톤 일치 +12)이 큐레이션을 이겨, '한자' 유형을 10개 → 20개로 늘리면
         // 앞에 보이던 큐레이션 이름(윤서하·민지혜)이 빠지고 '김요태빈·김요태국·김요하빈 …'(20개 중 15개가 '요')이 자리를 채웠다
-        // (2026-11-27 three-syllable-hanja-combos-outrank). 감점만으로는 그 가산이 상쇄해 순서를 지킬 수 없어 갈래로 나눈다 —
-        // 그래서 개수를 늘려도 앞의 이름은 그대로다(10개 요청 = 20개 요청의 앞 10개). 폴백은 같은 첫 음절을 MaxFallbackPerFirstSyllable 개까지 먼저 싣고
-        // (순우리말 '여울X'·혼합·한자 '요X' 같은 조각 조립 군집), 그래도 모자라면 캡에 걸려 미룬 폴백을 발음 점수 순으로 뒤에 채운다 — 캡은 순서의 선호이지
-        // 거르기가 아니다(1차 수정은 거르기라 혼합 30개 요청이 흔한 성 대부분에서 25~26개·박 남아 부드러움 20개 요청이 17개로 줄었다 — 같은 날 검토).
-        // 어느 칸이 캡 안인지는 그보다 높은 폴백만으로 정해지므로 앞의 이름이 개수에 따라 바뀌지 않는다.
+        // (2026-11-27 three-syllable-hanja-combos-outrank). 감점만으로는 그 가산이 상쇄해 순서를 지킬 수 없어 갈래로 나눈다.
         // 화면 점수는 발음 점수 그대로라 큐레이션 끝 이름보다 높은 폴백 점수가 뒤에 올 수 있다
-        var firstSyllableCounts = new Dictionary<char, int>();
-        var preferred = new List<ThreeSyllableCandidate>();
-        var deferred = new List<ThreeSyllableCandidate>();
-        foreach (var c in candidates
-            .OrderByDescending(c => curatedNames.Contains(c.Name))
-            .ThenByDescending(c => c.PronunciationScore))
-        {
-            if (!curatedNames.Contains(c.Name))
-            {
-                var first = c.Name[0];
-                if (firstSyllableCounts.GetValueOrDefault(first) >= MaxFallbackPerFirstSyllable)
-                {
-                    deferred.Add(c);
-                    continue;
-                }
-                firstSyllableCounts[first] = firstSyllableCounts.GetValueOrDefault(first) + 1;
-            }
-            preferred.Add(c);
-        }
-        var ordered = preferred.Concat(deferred).ToList();
+        var curated = candidates.Where(c => curatedNames.Contains(c.Name)).OrderByDescending(c => c.PronunciationScore).ToList();
+        var fallback = candidates.Where(c => !curatedNames.Contains(c.Name)).OrderByDescending(c => c.PronunciationScore).ToList();
 
         // 성별 무관 요청의 순우리말 유형은 상위 3에 genderTag 마다 첫 후보를 하나씩(2026-12-08 결정 6-3 — 순서만, 점수·태그·개수 그대로).
-        // 개수로 자르기 전에 건다(/smart 3글자 탭은 유형마다 5개라 자른 뒤에는 남자 태그가 없다). 태그 첫 후보는 큐레이션 묶음 안에서만 찾는다 —
-        // 폴백이 큐레이션보다 앞서지 않게(위 '큐레이션 먼저' 계약 — 2026-12-11 격자 89성 × 톤 3 에는 폴백에만 있는 태그가 없어 지금 결과는 같다). 큐레이션에 그 태그가 없으면 원래 순서의 다음 후보로 채운다. 한자·혼합 유형과 male·female 요청은 그대로
+        // 개수로 자르기 전에 건다(/smart 3글자 탭은 유형마다 몇 개라 자른 뒤에는 남자 태그가 없다). 태그 첫 후보는 큐레이션 묶음 안에서만 찾는다 —
+        // 폴백이 큐레이션보다 앞서지 않게(위 '큐레이션 먼저' 계약). 큐레이션에 그 태그가 없으면 원래 순서의 다음 후보로 채운다. 한자·혼합 유형과 male·female 요청은 그대로
         if (normalizedGender == "none" && nameType.ToLower() is not ("hanja" or "mixed")) // 그 밖의 값은 위 switch 처럼 순우리말
-        {
-            int curatedCount = ordered.TakeWhile(c => curatedNames.Contains(c.Name)).Count();
-            ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderTag, curatedCount);
-        }
+            curated = NoneGenderTopMix.Arrange(curated, c => c.GenderTag, SpreadKeys);
 
-        var top = ordered.Take(count).ToList();
+        // 같은 첫 음절·같은 끝 음절을 각각 2개까지 먼저(2026-12-11 사용자 결정 — 순서만). 차례는 2개 안 큐레이션 → 미룬 큐레이션 → 2개 안 폴백 → 미룬 폴백이고
+        // 셈은 하나다(큐레이션 '-빛' 둘이 앞에 있으면 폴백 '-빛'도 미룬다). 12/11 격자(89성 × 성별 3 × 톤 3 × 유형 3)에서 상위 10 에 같은 음절이 셋 이상인 호출이
+        // 2,403 중 1,837 → 345 — 남는 것은 큐레이션이 모자란 곳(남아 '-빛', 혼합 '-윤'·'-준')이다. 폴백을 섞으면 풀리지만 '큐레이션 먼저'가 깨진다.
+        // 어느 이름이 앞인지는 그보다 앞선 이름만으로 정해지므로 개수를 늘려도 앞의 이름은 그대로다(10개 요청 = 20개 요청의 앞 10개)
+        var counter = new SyllableSpread.Counter();
+        var (curatedKept, curatedDeferred) = SyllableSpread.Split(curated, SpreadKeys, counter);
+        var (fallbackKept, fallbackDeferred) = SyllableSpread.Split(fallback, SpreadKeys, counter);
+        // 폴백끼리는 같은 첫 음절의 셋째가 첫째·둘째보다 앞서지 않는다(2026-11-27 캡 — '여울X'·'요X' 같은 조각 조립 군집). 위에서 끝 음절 때문에 미룬 이름을
+        // 점수순으로만 이으면 혼합 20개 요청에서 폴백의 같은 첫 음절이 셋 이상인 호출이 14 → 104 로 는다. 미루기는 순서의 선호이지 거르기가 아니다
+        // (1차 수정은 거르기라 혼합 30개 요청이 흔한 성 대부분에서 25~26개·박 남아 부드러움 20개 요청이 17개로 줄었다 — 2026-11-27 검토)
+        var (fallbackFront, fallbackBack) = SyllableSpread.Split(fallbackKept.Concat(fallbackDeferred), FirstSyllableKey);
+
+        var top = curatedKept.Concat(curatedDeferred).Concat(fallbackFront).Concat(fallbackBack).Take(count).ToList();
 
         // 음운 특성 노트 부착 (감점 없음, Explanation 용도):
         // 상위 후보에만 생성해서 불필요한 연산 절감.
@@ -526,11 +513,10 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     /// </summary>
     private const double HanjaFallbackPenalty = 12.0;
 
-    /// <summary>
-    /// 조합 폴백에서 같은 첫 음절을 먼저 싣는 개수 — 창의 엔진의 첫음절 캡(2)과 같다. 큐레이션 이름은 세지 않고 빼지도 않는다.
-    /// 거르기가 아니라 순서의 선호다 — 셋째부터는 캡 안의 폴백이 모두 실린 뒤 요청 개수가 모자랄 때만 뒤에 채운다
-    /// </summary>
-    private const int MaxFallbackPerFirstSyllable = 2;
+    /// <summary>순서 손질이 세는 음절 — 첫 음절·끝 음절(<see cref="SyllableSpread"/>). 옛 폴백 첫 음절 캡(2)도 같은 개수라 여기로 합쳤다(2026-12-11)</summary>
+    private static readonly Func<ThreeSyllableCandidate, string>[] SpreadKeys = { c => SyllableSpread.First(c.Name), c => SyllableSpread.Last(c.Name) };
+
+    private static readonly Func<ThreeSyllableCandidate, string>[] FirstSyllableKey = { c => SyllableSpread.First(c.Name) };
 
     /// <summary>
     /// 순우리말 3글자 생성: prefix(2음절) + suffix(1음절)

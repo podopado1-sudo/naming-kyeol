@@ -199,8 +199,9 @@ public class RankRules1209Tests
     // 6-3 — 성별 무관 순우리말·3글자 순우리말 상위 3 남녀 섞기
     // ═══════════════════════════════════════════════════════════════
 
-    private static string[] Mix(string[] tagged, int? window = null)
-        => NoneGenderTopMix.Arrange(tagged, s => s.Split(':')[1] switch { "F" => "female", "M" => "male", _ => "neutral" }, window)
+    private static string[] Mix(params string[] tagged)
+        => NoneGenderTopMix.Arrange(tagged, s => s.Split(':')[1] switch { "F" => "female", "M" => "male", _ => "neutral" },
+                new Func<string, string>[] { s => s[..1], s => s.Split(':')[0][^1..] }) // 첫·끝 음절(2026-12-11 — 2개 안의 이름에서 고른다)
             .Select(s => s.Split(':')[0]).ToArray();
 
     [Fact]
@@ -212,20 +213,37 @@ public class RankRules1209Tests
         Assert.Equal(new[] { "a", "b", "c", "d" }, Mix(new[] { "a:F", "b:F", "c:N", "d:F" }));
         // 1위는 늘 그대로(1위의 태그 첫 후보는 1위 자신)
         Assert.Equal(new[] { "a", "c", "d", "b" }, Mix(new[] { "a:M", "b:M", "c:F", "d:N" }));
-        // 찾는 범위(3글자 큐레이션 묶음) 밖의 태그는 올리지 않는다 — 범위 3이면 d(남) 는 그대로 4위
-        Assert.Equal(new[] { "a", "b", "c", "d" }, Mix(new[] { "a:F", "b:F", "c:N", "d:M" }, 3));
-        Assert.Equal(new[] { "a", "c", "d", "b" }, Mix(new[] { "a:F", "b:F", "c:N", "d:M" }));
+        // 태그 첫 후보는 같은 첫·끝 음절 2개 안의 이름에서(2026-12-11) — 하늘빛·마루빛은 '-빛' 셋째라 나래솔·솔바람이 올라온다
+        Assert.Equal(new[] { "노을빛", "나래솔", "솔바람", "이슬빛", "하늘빛", "마루빛" }, Mix("노을빛:F", "이슬빛:F", "하늘빛:N", "마루빛:M", "나래솔:N", "솔바람:M"));
+        // 2개 안에 그 태그가 없으면 미뤄질 이름에서라도 — 남자 태그가 마루빛뿐이면 마루빛(사·3글자·무관)
+        Assert.Equal(new[] { "노을빛", "마루빛", "나래솔", "이슬빛", "하늘빛" }, Mix("노을빛:F", "이슬빛:F", "하늘빛:N", "마루빛:M", "나래솔:N"));
+        // 채우는 이름도 2개 안에서 먼저 — 중성이 없어 둘만 골랐으면 '-빛' 셋째 하늘빛이 아니라 아라별
+        Assert.Equal(new[] { "노을빛", "마루빛", "아라별", "하늘빛" }, Mix("노을빛:F", "마루빛:M", "하늘빛:F", "아라별:F"));
         // 셋보다 짧은 목록·빈 목록
         Assert.Equal(new[] { "a", "b" }, Mix(new[] { "a:F", "b:M" }));
         Assert.Equal(new[] { "a" }, Mix(new[] { "a:M" }));
         Assert.Empty(Mix(Array.Empty<string>()));
     }
 
+    /// <summary>
+    /// <paramref name="group"/>(목록 순서)의 첫 이름보다 점수가 높은데 뒤에 선 이름 가운데 '셋째'가 아닌 것 — 같은 첫 음절이나 같은 끝 음절로
+    /// 점수가 같거나 높은 다른 이름이 둘 이상이면 셋째라 뒤로 간 것이다(2026-12-11 순서 규칙 2).
+    /// </summary>
+    private static List<string> HigherButNotThird(List<(string Name, double Score)> list, List<string> group)
+    {
+        double first = list.Single(c => c.Name == group[0]).Score;
+        return group.Skip(1).Select(n => list.Single(c => c.Name == n)).Where(c => c.Score > first)
+            .Where(c => list.Count(o => o.Name != c.Name && o.Score >= c.Score && o.Name[0] == c.Name[0]) < 2
+                     && list.Count(o => o.Name != c.Name && o.Score >= c.Score && o.Name[^1] == c.Name[^1]) < 2)
+            .Select(c => c.Name).ToList();
+    }
+
     [Fact]
     public async Task PureKorean_None_Top3HasEachPresentTag_Grid()
     {
         // dump-gen 순우리말 격자(성 89 × 무관 × 톤 neutral·30개) + 흔한 성 10 × 톤 soft·strong.
-        // 결과에 보이는 태그는 모두 1~3위에 있다(태그 첫 후보가 1~3위로 오므로), 1위는 발음 점수 최고점, 4위부터는 점수 내림차순, 개수 30
+        // 결과에 보이는 태그는 모두 1~3위에 있다(태그 첫 후보가 1~3위로 오므로), 1위는 발음 점수 최고점, 4위부터는 점수 내림차순, 개수 30.
+        // 2026-12-11 같은 첫·끝 음절 2개까지(SyllableSpread)와 함께 — 태그 첫 후보는 그 태그의 최고점이되, 점수가 더 높은 이름이 '셋째'라 뒤로 간 경우만 다음 이름이다
         var engine = new PureKoreanNameEngine();
         int calls = 0, maleTop3 = 0;
         var firsts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -240,7 +258,7 @@ public class RankRules1209Tests
             foreach (var tag in list.GroupBy(c => c.GenderFit))
             {
                 Assert.True(top3Tags.Contains(tag.Key), $"{lastName}/{tone}: 태그 {tag.Key} 가 결과에 있는데 1~3위에 없음");
-                Assert.Equal(tag.Max(c => c.PronunciationScore), list.First(c => c.GenderFit == tag.Key).PronunciationScore); // 그 태그의 최고점
+                Assert.Empty(HigherButNotThird(list.Select(c => (c.Name, (double)c.PronunciationScore)).ToList(), tag.Select(c => c.Name).ToList())); // 그 태그의 최고점(2개 안에서)
             }
             Assert.Equal(list.Max(c => c.PronunciationScore), list[0].PronunciationScore);
             for (int i = 4; i < list.Count; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: {i}위 뒤 점수 순서");
@@ -271,11 +289,20 @@ public class RankRules1209Tests
         Assert.True(mixWouldBreak > 0, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
     }
 
+    /// <summary>같은 첫 음절이나 같은 끝 음절이 셋째가 되는 첫 자리 — 순서 규칙 2(2026-12-11)로 미룬 묶음이 시작되는 곳. 없으면 목록 길이.</summary>
+    private static int DeferredFrom(List<string> names)
+    {
+        for (int i = 2; i < names.Count; i++)
+            if (names.Take(i).Count(n => n[0] == names[i][0]) >= 2 || names.Take(i).Count(n => n[^1] == names[i][^1]) >= 2) return i;
+        return names.Count;
+    }
+
     [Fact]
     public async Task ThreeSyllable_PureKoreanNone_Top3Mixed_CuratedFirstKept()
     {
         // 3글자 순우리말 무관(성 89 × 톤 3 × 30개 — neutral 이 dump-gen 격자): 큐레이션 이름이 조합 폴백보다 늘 앞(계약), 결과의 큐레이션 안에 보이는 태그는
         // 1~3위에 있다, 1위는 큐레이션 최고점. 부드러움 톤은 큐레이션 순우리말에 남자 태그가 없어 1~3위에 남자 태그가 없다.
+        // 2026-12-11 같은 첫·끝 음절 2개까지 — 태그 첫 후보는 '셋째'로 뒤로 간 이름을 뺀 최고점이고, 큐레이션 안은 먼저 실은 묶음·미룬 묶음이 각각 점수순이다.
         // 큐레이션 여부는 데이터 파일(three-syllable-curated.json)에서 따로 읽는다 — 반대 톤 항목은 그 요청의 큐레이션이 아니다(같은 이름이 조합 폴백으로 나올 수는 있다)
         var engine = new ThreeSyllableEngine();
         int calls = 0, maleTop3 = 0, curatedMaleCalls = 0;
@@ -297,10 +324,12 @@ public class RankRules1209Tests
             foreach (var tag in cur.GroupBy(c => c.GenderTag))
             {
                 Assert.True(top3Tags.Contains(tag.Key), $"{lastName}/{tone}: 큐레이션 태그 {tag.Key} 가 1~3위에 없음");
-                Assert.Equal(tag.Max(c => c.PronunciationScore), cur.First(c => c.GenderTag == tag.Key).PronunciationScore); // 그 태그의 최고점
+                Assert.Empty(HigherButNotThird(cur.Select(c => (c.Name, c.PronunciationScore)).ToList(), tag.Select(c => c.Name).ToList())); // 그 태그의 최고점(2개 안에서)
             }
             Assert.Equal(cur.Max(c => c.PronunciationScore), list[0].PronunciationScore);
-            for (int i = 4; i < cur.Count; i++) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{tone}: 큐레이션 {i}위 뒤 점수 순서");
+            int back = DeferredFrom(cur.Select(c => c.Name).ToList());
+            for (int i = 4; i < cur.Count; i++)
+                if (i != back) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{tone}: 큐레이션 {i}위 뒤 점수 순서");
             if (cur.Any(c => c.GenderTag == "male")) curatedMaleCalls++;
             if (list.Take(3).Any(c => c.GenderTag == "male")) maleTop3++;
         }
@@ -313,6 +342,7 @@ public class RankRules1209Tests
     public async Task ThreeSyllable_HanjaMixedAndGenderRequests_NotMixed()
     {
         // 한자·혼합 유형의 무관 요청, 순우리말 유형의 male·female 요청은 섞지 않는다 — 큐레이션 묶음 안이 점수 내림차순 그대로
+        // (2026-12-11 부터 같은 첫·끝 음절 2개까지 먼저라 먼저 실은 묶음·미룬 묶음이 각각 점수순)
         var curated = ThreeSyllableCuratedLoader.Entries.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var engine = new ThreeSyllableEngine();
         foreach (var lastName in new[] { "김", "이", "박", "남궁" })
@@ -320,15 +350,17 @@ public class RankRules1209Tests
         {
             var list = await engine.GenerateCandidatesAsync(lastName, g, "neutral", type, 30);
             var cur = list.TakeWhile(c => curated.Contains(c.Name)).ToList();
-            for (int i = 1; i < cur.Count; i++) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{type}/{g} {i}위");
+            int back = DeferredFrom(cur.Select(c => c.Name).ToList());
+            for (int i = 1; i < cur.Count; i++)
+                if (i != back) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{type}/{g} {i}위");
         }
     }
 
     [Fact]
     public async Task Smart_NoneTabs_FollowEngines()
     {
-        // /smart 무관 — 순우리말 탭(10개)은 엔진 순서 그대로, 3글자 탭은 유형마다 5개를 받아 점수순으로 다시 세운다(MergeThreeSyllable).
-        // 그래서 3글자 탭에는 남자 태그 순우리말이 들어오지만 자리는 점수대로다
+        // /smart 무관 — 순우리말 탭(10개)은 엔진 순서 그대로, 3글자 탭은 유형마다 7개(2026-12-11 — 옛 5개)를 받아 15장을 고르고 점수순으로 다시 세운다(MergeThreeSyllable).
+        // 유형마다 엔진 1~3위를 먼저 실으므로 3글자 탭에는 남자 태그 순우리말이 들어오지만 자리는 점수대로다
         var (_, smart) = Services();
         foreach (var lastName in new[] { "김", "이", "박" })
         {
@@ -338,11 +370,12 @@ public class RankRules1209Tests
             });
             var pkTab = r.Categories.Single(c => c.Type == "pure-korean").Names;
             Assert.Equal(new[] { "female", "male", "neutral" }, pkTab.Take(3).Select(n => n.Tags[0]).OrderBy(t => t, StringComparer.Ordinal)); // 첫 칩 = genderFit
-            var pk3 = await new ThreeSyllableEngine().GenerateCandidatesAsync(lastName, "none", "neutral", "pure-korean", 5);
-            Assert.Contains(pk3, c => c.GenderTag == "male");
+            var pk3 = await new ThreeSyllableEngine().GenerateCandidatesAsync(lastName, "none", "neutral", "pure-korean", 7);
+            Assert.Contains(pk3.Take(3), c => c.GenderTag == "male");
             var tab3 = r.Categories.Single(c => c.Type == "three-syllable").Names;
-            Assert.Equal(pk3.Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal),
-                tab3.Where(n => n.Tags[0] == "pure-korean").Select(n => n.Name).OrderBy(n => n, StringComparer.Ordinal));
+            var shown = tab3.Where(n => n.Tags[0] == "pure-korean").Select(n => n.Name).ToList();
+            Assert.Subset(pk3.Select(c => c.Name).ToHashSet(), shown.ToHashSet());
+            Assert.Subset(shown.ToHashSet(), pk3.Take(3).Select(c => c.Name).ToHashSet()); // 엔진 1~3위는 모두 든다
             for (int i = 1; i < tab3.Count; i++) Assert.True(tab3[i - 1].Score >= tab3[i].Score, $"{lastName} 3글자 탭 {i}위 뒤 점수 순서");
         }
     }

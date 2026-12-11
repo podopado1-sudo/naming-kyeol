@@ -165,9 +165,9 @@ public class SmartRecommendationService : ISmartRecommendationService
             }));
         }
 
-        // [조건부] ThreeSyllable — 3종 (pure-korean, hanja, mixed 각 5개). 세 결과는 유형 자리(threeSyllableParts)에 따로 두고, 다 끝난 뒤
-        // 유형 순서로 이어 Score 내림차순(안정)으로 한 번 정렬해 넣는다(MergeThreeSyllable — three-syllable-tab-order). 옛 코드는 완료 순서대로 5개씩
-        // 이어 붙여 탭의 #6·#11 이 #1 보다 점수가 높았다(rt-core/CF-13 — 김 2025-03-02: #1 76 … #6 80)
+        // [조건부] ThreeSyllable — 3종 (pure-korean, hanja, mixed 각 ThreeSyllablePerType 개). 세 결과는 유형 자리(threeSyllableParts)에 따로 두고, 다 끝난 뒤
+        // 유형 순서로 이어 ThreeSyllableTabSize 장을 골라 Score 내림차순(안정)으로 한 번 정렬해 넣는다(MergeThreeSyllable — three-syllable-tab-order).
+        // 옛 코드는 완료 순서대로 5개씩 이어 붙여 탭의 #6·#11 이 #1 보다 점수가 높았다(rt-core/CF-13 — 김 2025-03-02: #1 76 … #6 80)
         var threeTypes = new[] { "pure-korean", "hanja", "mixed" };
         var threeSyllableParts = new List<SmartNameCandidateDto>?[threeTypes.Length];
         if (request.IncludeThreeSyllable)
@@ -179,7 +179,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                 tasks.Add(RunSafeAsync($"three-syllable:{capturedType}", async () =>
                 {
                     var candidates = await _threeSyllableEngine.GenerateCandidatesAsync(
-                        lastName, gender, tone, capturedType, 5);
+                        lastName, gender, tone, capturedType, ThreeSyllablePerType);
                     var names = candidates.Select(c => new SmartNameCandidateDto
                     {
                         Name = c.Name,
@@ -364,7 +364,7 @@ public class SmartRecommendationService : ISmartRecommendationService
         // 4. 병렬 실행
         await Task.WhenAll(tasks);
 
-        // 4-1. 3글자 탭 — 유형 순서로 잇고(같은 FullName 은 앞의 것) 점수 내림차순 안정 정렬
+        // 4-1. 3글자 탭 — 유형 순서로 잇고(같은 FullName 은 앞의 것) 같은 첫·끝 음절 2개까지로 15장을 골라 점수 내림차순 안정 정렬
         var threeSyllableNames = MergeThreeSyllable(threeSyllableParts);
         AddCategory(categoryResults, lockObj, "three-syllable", "3글자 이름", "ThreeSyllableEngine", threeSyllableNames);
 
@@ -556,20 +556,44 @@ public class SmartRecommendationService : ISmartRecommendationService
     }
 
     /// <summary>
+    /// 3글자 탭에 유형마다 청하는 수(2026-12-11 — 89성 × 성별 3 × 톤 3 = 801호출). 5개씩이면 고를 여유가 없어 15장에 같은 첫·끝 음절 셋이 남는 호출이 595, 6개씩이면 26, 7개씩이면 0.
+    /// 더 받으면 점수가 높은 한자 유형이 자리를 더 차지한다.
+    /// </summary>
+    public const int ThreeSyllablePerType = 7;
+
+    /// <summary>3글자 탭 장수 — 화면이 모두 보인다.</summary>
+    public const int ThreeSyllableTabSize = 15;
+
+    private static readonly Func<SmartNameCandidateDto, string>[] ThreeSyllableSpreadKeys =
+        { n => SyllableSpread.First(n.Name), n => SyllableSpread.Last(n.Name) };
+
+    /// <summary>
     /// 3글자 탭 — 유형 순서(순우리말 → 한자 → 혼합, 비거나 실패한 유형은 건너뜀)로 잇고 같은 FullName 은 앞의 것만 두고,
     /// Score 내림차순으로 안정 정렬한다(점수가 같으면 유형 순서·엔진 순서 그대로). 탭의 #N 이 점수 순위와 같아진다.
+    /// <para>
+    /// 2026-12-11 사용자 결정: 같은 첫 음절·같은 끝 음절은 각각 2개까지(<see cref="SyllableSpread"/>)로 <see cref="ThreeSyllableTabSize"/>장을 고른다 — 순서만 바꿔서는 이미 든 15장의
+    /// 쏠림이 풀리지 않아 유형마다 <see cref="ThreeSyllablePerType"/>개를 받는다. 고를 때 유형마다 엔진 1~3위를 먼저 싣고 나머지를 점수순으로 채운다: 점수로만 고르면 무관 요청에서
+    /// 순우리말 남자 태그(엔진이 1~3위로 올린 이름 — <see cref="NoneGenderTopMix"/>, 결정 6-3)가 든 탭이 178 → 95 로 준다(89성 × 톤 3, 기본 톤만 89 → 6). 1~3위를 먼저 실으면 178 그대로다.
+    /// 2개 안의 이름이 모자라면 미룬 이름을 점수순으로 뒤에 채운다(그때만 점수 순서가 끊긴다 — 89성 × 성별 3 × 톤 3 에는 없다).
+    /// </para>
     /// </summary>
     public static List<SmartNameCandidateDto> MergeThreeSyllable(IEnumerable<List<SmartNameCandidateDto>?> parts)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var merged = new List<SmartNameCandidateDto>();
+        var typeTops = new HashSet<SmartNameCandidateDto>(); // 유형마다 엔진 1~3위
         foreach (var part in parts)
         {
             if (part == null) continue;
+            typeTops.UnionWith(part.Take(NoneGenderTopMix.Slots));
             foreach (var n in part)
                 if (seen.Add(n.FullName)) merged.Add(n);
         }
-        return merged.OrderByDescending(n => n.Score ?? double.MinValue).ToList();
+        merged = merged.OrderByDescending(n => n.Score ?? double.MinValue).ToList();
+
+        var (kept, _) = SyllableSpread.Split(merged.OrderByDescending(typeTops.Contains), ThreeSyllableSpreadKeys);
+        var chosen = kept.Take(ThreeSyllableTabSize).ToHashSet();
+        return merged.OrderByDescending(chosen.Contains).Take(ThreeSyllableTabSize).ToList();
     }
 
     /// <summary>
