@@ -35,7 +35,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
 
     /// <summary>
     /// 순우리말 이름(pk)의 뜻 — /name 대표 뜻(name-seo mean 과 같은 <see cref="CreativeMeaningData"/>), /name 에 실리지 않은 드문 이름(온결·도란 …)은 사전 풀이.
-    /// 순우리말 이름이 아니면 null. 사전 풀이를 먼저 쓰지 않는 까닭: 여름이 사전은 '여름처럼 활기찬', /name 은 '푸르고 생명력 넘치는'으로 갈린다.
+    /// 순우리말 이름이 아니면 null. 사전 풀이를 먼저 쓰지 않는 까닭: 하늘이 사전은 '하늘처럼 높고 넓은', /name 은 '하늘처럼 드넓고 포용력 있는'으로 갈린다.
     /// </summary>
     public static string? SeoMeaning(string name)
         => IsPureKoreanSeoName(name) ? CreativeMeaningData.Get(name) ?? NameDictionary.FirstOrDefault(e => e.Name == name)?.Meaning : null;
@@ -295,7 +295,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("다움", "자기다움을 지키며 자라는", "-답다의 명사형 다움 — 그 사람다운 됨됨이", "neutral", "neutral"),
             new("마루", "산꼭대기, 가장 높은 곳", "마루 — 꼭대기를 뜻하는 순우리말", "male", "strong"),
             new("시나", "기쁨을 주는", "시나 — 기쁨을 뜻하는 옛말", "neutral", "soft"),
-            new("노을", "저녁 하늘의 고운 빛", "노을 — 석양의 붉은 빛", "neutral", "soft"),
+            new("노을", "저녁 하늘을 곱게 물들이는", "노을 — 석양의 붉은 빛", "neutral", "soft"),
             new("한", "크고 넓은", "한 — 크다를 뜻하는 순우리말 접두어", "neutral", "strong"),
             new("길", "곧은 길을 걷는", "길 — 도로, 방향의 순우리말", "neutral", "neutral"),
             new("터", "삶의 터전을 일구는", "터 — 기반, 터전의 순우리말", "neutral", "strong"),
@@ -394,7 +394,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("예나", "예쁘고 빛나는", "예쁘다+나다 — 아름다움이 태어나다", "female", "soft"),
             new("소담", "소담하고 탐스러운", "소담하다 — 생김새가 탐스럽다", "female", "soft"),
             new("보미", "보기 좋은 아름다움", "보다+미(아름다움) — 아름다운 존재", "female", "soft"),
-            new("나린", "하늘이 내린 선물", "나리다(내리다) — 하늘이 내려준", "female", "soft"),
+            new("나린", "하늘이 내려 준 선물 같은", "나리다(내리다) — 하늘이 내려준", "female", "soft"),
             new("고운", "곱고 아름다운", "곱다 — 아름답다의 순우리말", "female", "soft"),
             new("맑음", "맑고 투명한 마음", "맑다의 명사형 — 깨끗함", "female", "soft"),
             new("여울", "여울물처럼 맑게 흐르는", "여울 — 얕은 물이 빠르게 흐르는 곳", "female", "neutral"),
@@ -428,7 +428,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("이삭", "이삭처럼 풍요로운", "이삭 — 곡식의 알맹이 부분", "male", "neutral"),
             new("마리", "고운 마리처럼 아름다운", "마리 — 머리카락의 옛 순우리말", "female", "soft"),
             new("노리", "노래하듯 즐거운", "노리 — 놀이, 노래의 옛말", "female", "soft"),
-            new("아리", "아름답고 고운", "아리 — 아름답다의 옛 순우리말 어근", "female", "soft"),
+            new("아리", "아리땁고 고운", "아리 — 아름답다의 옛 순우리말 어근", "female", "soft"),
             new("고요", "고요하고 평화로운", "고요하다 — 조용하고 평화롭다", "female", "soft"),
             new("예린", "예쁘고 고운", "예쁘다+고운 — 아름답고 섬세한", "female", "soft"),
             new("꽃잎", "꽃잎처럼 부드럽고 고운", "꽃+잎 — 꽃의 잎사귀", "female", "soft"),
@@ -455,7 +455,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("별나래", "별처럼 빛나며 날아오르는", "별+나래(날개) 합성어", "female", "soft"),
             new("풀잎", "풀잎처럼 싱그럽고 부드러운", "풀+잎 — 풀의 잎사귀", "female", "soft"),
             new("초롬", "초롱초롱 빛나는", "초롱초롱 — 눈이 맑게 빛나는 모양", "female", "soft"),
-            new("여름", "여름처럼 활기찬", "여름 — 뜨거운 계절의 순우리말", "female", "strong"),
+            new("여름", "푸르고 생명력 넘치는", "여름 — 뜨거운 계절의 순우리말", "female", "strong"),
             new("한나", "크고 아름다운 사람", "한(크다)+나(나다) 합성어", "female", "neutral"),
             new("달", "달처럼 밝고 은은한", "달 — 달(月)의 순우리말", "female", "soft"),
             new("윤슬", "물결에 비치는 햇빛", "윤슬 — 햇빛이 물결에 반사된 빛", "female", "soft"),

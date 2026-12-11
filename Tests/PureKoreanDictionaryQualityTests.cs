@@ -152,7 +152,7 @@ public class PureKoreanDictionaryQualityTests
     }
 
     [Theory]
-    // 2026-12-08 — 사전 뜻을 /name 대표 뜻으로 맞춘 13명(먼저 9명 — 옛 뜻: 동사 끝·겹말·말장난·장소 풀이). 한쪽만 바뀌면 같은 이름이 /pure-korean 카드와 /name 에서 다른 뜻이 된다.
+    // 2026-12-08 — 사전 뜻을 /name 대표 뜻으로 맞춘 17명(먼저 9명 — 옛 뜻: 동사 끝·겹말·말장난·장소 풀이). 한쪽만 바뀌면 같은 이름이 /pure-korean 카드와 /name 에서 다른 뜻이 된다.
     // 기대값은 name-seo.json 원문(엔진을 거치지 않는다)
     [InlineData("이든")]   // 옛 '이로운 사람이 되다'
     [InlineData("으뜸")]   // 옛 '가장 뛰어난 최고'(겹말)
@@ -163,11 +163,16 @@ public class PureKoreanDictionaryQualityTests
     [InlineData("누리")]   // 옛 '온 세상을 품다'
     [InlineData("나래")]   // 옛 '날개처럼 자유롭게 펼치다'
     [InlineData("보람")]   // 옛 '삶의 보람을 느끼다'
-    // 2026-12-08 사용자 결정 11-2 — 한 /smart 응답 안에서 순우리말 탭과 다른 탭(대표 뜻)의 문장이 갈리던 4명을 더해 13명. 나머지 다른 이름들은 다음에 정할 목록이다
+    // 2026-12-08 사용자 결정 11-2 — 한 /smart 응답 안에서 순우리말 탭과 다른 탭(대표 뜻)의 문장이 갈리던 4명. 나머지 다른 이름들은 다음에 정할 목록이다
     [InlineData("우람")]   // 옛 '우람하고 당당한'(이름 되풀이)
     [InlineData("오름")]   // 옛 '높이 오르는'
     [InlineData("이랑")]   // 옛 '밭이랑처럼 성실하게 일구는'
     [InlineData("하솔")]   // 옛 '하늘과 소나무의 조화'
+    // 2026-12-11 — 쌍둥이 카드가 순우리말 이름의 이유 줄에 /name 뜻을 쓰면서(결정 8-2) 한 /smart 응답 안에서 순우리말 탭과 갈리던 넷
+    [InlineData("여름")]   // 옛 '여름처럼 활기찬'(이름 되풀이)
+    [InlineData("노을")]   // 옛 '저녁 하늘의 고운 빛'
+    [InlineData("나린")]   // 옛 '하늘이 내린 선물'
+    [InlineData("아리")]   // 옛 '아름답고 고운'
     public void Dictionary_Meaning_SameAsNameSeoMean_2026_12_08(string name)
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
