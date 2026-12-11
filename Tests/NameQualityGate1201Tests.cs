@@ -60,12 +60,15 @@ public class NameQualityGate1201Tests
     private static bool InWordTable(string name, bool withDueum = true)
         => WordTable.Contains(name) || (withDueum && !IsRealNameTenPlus(name) && WordTable.Contains(DueumForm(name)));
 
-    /// <summary>막는 성 경계 쌍에 걸리는가 — 고른 음절 자리가 그 쌍의 앞부분 안이면 사용자 선택이라 세지 않는다.</summary>
+    /// <summary>
+    /// 막는 성 경계 쌍에 걸리는가 — 사용자가 이름 첫 음절(성과 맞닿는 글자)을 고른 호출만 사용자 선택이라 세지 않는다. 끝 음절을 고른 호출에서 첫 음절은 엔진이 고른 글자라
+    /// 앞부분이 두 음절인 쌍(황보 + 진우·변 + 솔이)도 센다(2026-12-11 반박 검토 — 옛 식은 '고른 자리 &lt; 앞부분 길이'를 제품 코드에서 베껴 황보 + '우' 끝 자리의 진우 3위를 놓쳤다).
+    /// </summary>
     private static string? BoundaryHit(string lastName, string name, int fixedIndex = -1)
     {
         foreach (var w in SurnameBoundaryData.SurnameBoundaryWords)
             if (w.Surname == lastName && name.StartsWith(w.Prefix, StringComparison.Ordinal)
-                && !(fixedIndex >= 0 && fixedIndex < w.Prefix.Length))
+                && fixedIndex != 0)
                 return w.Reading;
         return null;
     }
@@ -647,9 +650,13 @@ public class NameQualityGate1201Tests
         var bad = new List<string>();
         int userChosenBoundary = 0;
         // 함 + '아'(소리 경계 [하마] — 고른 음절이면 사용자 선택), 김 + '식'(김우식 [기무식] — 고른 음절이어도 금칙어 소리는 막는다, 2026-12-08 결정 9-3),
-        // 이 + '재'·박 + '정'(이재명·박정희 — 고른 음절이어도 성명 전체 표는 막는다, 결정 9-4)·박 + '지'(박아지 [바가지])
-        foreach (var ln in new[] { "김", "이", "노", "추", "박", "오", "함" })
-        foreach (var ch in new[] { "예", "별", "호", "하", "숙", "정", "수", "지", "주", "선", "아", "식", "재" })
+        // 이 + '재'·박 + '정'(이재명·박정희 — 고른 음절이어도 성명 전체 표는 막는다, 결정 9-4)·박 + '지'(박아지 [바가지]).
+        // 뒤에 더한 짝: 앞부분이 두 음절인 쌍의 끝 음절을 고른 호출 — 황보 + 우·아·영(진우·진아·진영 [보지]), 변·빈 + 이(솔이)
+        var pairs = (from s in new[] { "김", "이", "노", "추", "박", "오", "함" }
+                     from c in new[] { "예", "별", "호", "하", "숙", "정", "수", "지", "주", "선", "아", "식", "재" }
+                     select (s, c))
+            .Concat(new[] { ("황보", "우"), ("황보", "아"), ("황보", "영"), ("변", "이"), ("빈", "이") });
+        foreach (var (ln, ch) in pairs)
         foreach (var pos in new[] { "first", "last", "any" })
         foreach (var g in Genders)
         {

@@ -145,6 +145,46 @@ public class NameQualityGate1208Tests
         }
     }
 
+    [Fact]
+    public async Task AcceptedCost_JegalAe_FirstSyllableHasNoCandidates()
+    {
+        // 결정 9-3 이 받아들인 대가(2026-12-11 반박 검토에서 확인): 성 제갈 + 첫 글자 '애'는 짝이 무엇이든 [제가래X] '가래'라 필수 글자 '첫 글자' 결과가 0개다
+        // (기점 무관 43·여 23·남 32개 — 격자 89성 × 독음 489 전수에서 새로 0개가 된 것은 이 세 호출뿐). 금칙어는 고른 음절이어도 막는다 — 표기 금칙어의 천 + '민'(첫) '천민'이 전부터 0개인 것과 같은 규칙이다
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var (surname, ch) in new[] { ("제갈", "애"), ("천", "민") })
+            foreach (var g in new[] { "none", "male", "female" })
+                Assert.Empty(await engine.GenerateCandidatesAsync(surname, ch, "first", Birth, g, "neutral"));
+        // 끝 자리 '애'는 그대로 나온다(제갈선애 — [제갈서내])
+        Assert.NotEmpty(await engine.GenerateCandidatesAsync("제갈", "애", "last", Birth, "female", "neutral"));
+    }
+
+    [Theory]
+    // 앞부분이 두 음절인 소리 항목 — 끝 음절을 고른 요청에서 [보지]를 만드는 '진'은 엔진이 고른 글자다(2026-12-11 반박 검토: 진우 3위·진아 2위·진영 6위가 그대로 나왔다)
+    [InlineData("우", "진우")]
+    [InlineData("아", "진아")]
+    [InlineData("영", "진영")]
+    public async Task RequiredChar_HwangboLastSyllableChosen_NoJinX(string ch, string blocked)
+    {
+        var engine = new RequiredCharEngine(_saju);
+        foreach (var pos in new[] { "last", "any" })
+            foreach (var g in new[] { "none", "male", "female" })
+            {
+                var hwangbo = await engine.GenerateCandidatesAsync("황보", ch, pos, Birth, g, "neutral");
+                Assert.NotEmpty(hwangbo);
+                Assert.DoesNotContain(hwangbo, c => c.Name == blocked);
+            }
+        // 성이 다르면 그대로 나온다(이름 자체를 막은 것이 아니다)
+        Assert.Contains(await engine.GenerateCandidatesAsync("김", ch, "last", Birth, "none", "neutral"), c => c.Name == blocked);
+    }
+
+    [Fact]
+    public async Task RequiredChar_HwangboJinChosenFirst_KeepsJinU()
+    {
+        // 사용자가 첫 글자 '진'을 고르면(황보 집안의 돌림자) 성 경계를 보지 않는다 — 이 + '별'과 같은 원칙
+        var engine = new RequiredCharEngine(_saju);
+        Assert.Contains(await engine.GenerateCandidatesAsync("황보", "진", "first", Birth, "none", "neutral"), c => c.Name == "진우");
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // 손 사례 — SurnameRejectReason
     // ═══════════════════════════════════════════════════════════════
@@ -172,9 +212,16 @@ public class NameQualityGate1208Tests
     [InlineData("황보", "진우", -1, null, "surname-boundary")]
     [InlineData("황보", "진영", -1, null, "surname-boundary")]
     [InlineData("황보", "진민", -1, null, null)]               // 연음형만 — '진' 전체는 막지 않는다
-    [InlineData("황보", "진아", 0, null, null)]                // 사용자가 고른 '진'
+    [InlineData("황보", "진아", 0, null, null)]                // 사용자가 고른 '진'(성과 맞닿는 첫 음절)
+    [InlineData("황보", "진우", 1, null, "surname-boundary")]  // 끝 '우'를 골랐다 — '진'은 엔진이 고른 글자라 그대로 막는다
+    [InlineData("황보", "진아", 1, null, "surname-boundary")]
+    [InlineData("황보", "진영", 1, null, "surname-boundary")]
+    [InlineData("황보", "선우", 1, null, null)]
     [InlineData("변", "솔이슬", -1, null, "surname-boundary")] // [변소리슬]
     [InlineData("빈", "솔이슬", -1, null, "surname-boundary")]
+    [InlineData("변", "솔이", 1, null, "surname-boundary")]   // 끝 '이'를 골랐다
+    [InlineData("빈", "솔이", 1, null, "surname-boundary")]
+    [InlineData("변", "솔이", 0, null, null)]                // 사용자가 고른 '솔'
     [InlineData("변", "솔하늘", -1, null, null)]
     [InlineData("엄", "이룸", -1, null, null)]                 // [어미룸] — 주의만
     // 9-3 금칙어 소리 대조

@@ -603,7 +603,7 @@ public static class NamingPrinciples
     /// 성 글자 안에만 있는 금칙어(피·화·독)는 성 탓이라 세지 않는다(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>).
     /// </summary>
     /// <param name="allowSurnameStart">성과 같은 첫 글자를 허용 — 사용자가 그 글자를 첫 자리에 두라고 직접 고른 경우(필수 글자 '첫 글자' 모드)뿐</param>
-    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절이 만든 성 경계(이 + 별을 고른 '이별수')는 보지 않는다(그 글자를 넣으라는 것이 요청이다).
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 첫 자리에 고른 음절이 만든 성 경계(이 + 별을 고른 '이별수')는 보지 않는다(그 글자를 넣으라는 것이 요청이다 — 끝 자리를 고르면 성 경계는 그대로 본다).
     /// 그 음절 하나가 한 글자 금칙어인 것은 화·병이 든 실명일 때만 보지 않는다(<see cref="ForbiddenExemptIndex"/> — 화영·병준 통과, 화재·병원·年 끝 자리 '년'은 그대로 막음).
     /// 성명 전체 표는 그래도 막는다(이 + '호'를 골라도 이호선 하나만 빠진다). 없으면 -1</param>
     /// <param name="gender">요청 성별(male·female) — 성별 한정 성명(여아의 남성미)에만 쓴다. 모르면 null(성별 한정 항목은 막지 않는다)</param>
@@ -630,7 +630,7 @@ public static class NamingPrinciples
 
     /// <summary>
     /// 성 + 이름을 이어 읽은 말의 손 표(<see cref="SurnameBoundaryData"/>, 2026-12-01 이름 품질 묶음) — 통과면 null.
-    /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 고른 음절이 앞부분이면 건너뜀),
+    /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 사용자가 고른 음절이 이름 첫 음절이면 건너뜀, 끝 음절이면 그대로 막음(황보 + '우' → 진우)),
     /// full-name-word = 성명 전체가 낱말이거나 성명 전체 소리가 낱말(이호선·이하선·이유식·최대한, 여아 남성미, 박아지 [바가지]), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명).
     /// 성 경계 쌍에는 소리 기준 항목도 있다(함 + 아X [하마] — <see cref="SurnameBoundaryData.BoundaryWord.BySound"/>, 같은 앞부분 맞추기로 막는다 — 2026-12-08 결정 9-3).
     /// 이름 단위 낱말 표는 경계에 걸지 않는다(검증 실측: 걸면 성명 474개·흔한 실명 49개가 빠졌다). 부모 기반(QualityRejectReason)·이중 이름 기본 목록이 직접 부른다.
@@ -687,7 +687,7 @@ public static class NamingPrinciples
     /// <see cref="HasLooseOneSyllableCommonWord"/>) + 부정 동음 이름·생성 전용 낱말 이름(<see cref="WordNameRejectReason"/> — 우천·남아·유아·용서·내용, 원형과 두음 적용형 둘 다)
     /// + 끝 음절 '자'·'숙'(옛 세대 꼴 — 윤자·영자·호숙, <see cref="HasOldGenerationLastSyllable"/>).
     /// </summary>
-    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자'·'숙'·한 글자 금칙어·성 경계 검사는 건너뛴다. 없으면 -1</param>
+    /// <param name="fixedIndex">사용자가 고른 음절의 자리(필수 글자) — 그 음절의 두음·'자'·'숙'·한 글자 금칙어·(첫 자리면) 성 경계 검사는 건너뛴다. 없으면 -1</param>
     /// <param name="gender">요청 성별 — ① 의 성별 한정 성명(여아의 남성미)에만. 모르면 null</param>
     public static string? CommonRejectReason(string? lastName, string name, int fixedIndex = -1, bool allowSurnameStart = false, string? gender = null)
     {

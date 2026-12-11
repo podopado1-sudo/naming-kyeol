@@ -25,7 +25,8 @@ public static class SurnameBoundaryData
     public readonly record struct BoundaryWord(string Surname, string Prefix, string Reading, bool BySound = false);
 
     /// <summary>
-    /// 막는 성 경계 64쌍(2026-12-01 47 + 2026-12-08 재심사 6 + 2026-12-08 사용자 결정 9-1 추하 1·9-3 소리 기준 10). 필수 글자에서 사용자가 그 앞부분 음절을 직접 고른 경우는 막지 않는다(이 + 별을 넣으라는 요청의 '이별수' — 결정표 R5).
+    /// 막는 성 경계 64쌍(2026-12-01 47 + 2026-12-08 재심사 6 + 2026-12-08 사용자 결정 9-1 추하 1·9-3 소리 기준 10). 필수 글자에서 사용자가 이름 첫 음절을 직접 고른 경우는 막지 않는다(이 + 별을 넣으라는 요청의 '이별수' — 결정표 R5).
+    /// 끝 음절을 고른 경우는 그대로 막는다 — 앞부분이 두 음절인 쌍(황보 + 진우·변 + 솔이)에서 그 소리를 만드는 첫 음절(진·솔)은 엔진이 고른 글자다(황보 + '우' 끝 자리 → 황보진우 [황보지누]).
     /// </summary>
     public static readonly IReadOnlyList<BoundaryWord> SurnameBoundaryWords = new BoundaryWord[]
     {
@@ -198,12 +199,13 @@ public static class SurnameBoundaryData
 
     /// <summary>
     /// 막는 성 경계 — 성이 같고 이름이 앞부분으로 시작하면 그 쌍(없으면 null). <paramref name="fixedIndex"/>(필수 글자에서 사용자가 고른 음절 자리)가
-    /// 앞부분 안이면 건너뛴다 — 그 글자를 넣으라는 것이 요청이다(두음·'-자'·어색함과 같은 원칙).
+    /// 이름 첫 음절(0)이면 건너뛴다 — 성과 맞닿는 그 글자를 넣으라는 것이 요청이다(두음·'-자'·어색함과 같은 원칙). 끝 음절(1)을 고른 경우는 앞부분이 두 음절인 쌍이라도
+    /// 막는다: 첫 음절은 엔진이 고른 글자라 사용자의 요청이 아니다(황보 + '아' 끝 자리의 진아 — 2026-12-11 반박 검토. 한 음절 앞부분은 끝 음절과 겹치지 않아 전과 같다).
     /// </summary>
     public static BoundaryWord? BoundaryWordFor(string? lastName, string name, int fixedIndex = -1)
         => Find(SurnameBoundaryWords, lastName, name, fixedIndex);
 
-    /// <summary>주의만 둘 성 경계(<see cref="SurnameBoundaryCautions"/>) — 없으면 null. 고른 음절이 앞부분이면 사용자 선택이라 null.</summary>
+    /// <summary>주의만 둘 성 경계(<see cref="SurnameBoundaryCautions"/>) — 없으면 null. 고른 음절이 이름 첫 음절이면 사용자 선택이라 null.</summary>
     public static BoundaryWord? BoundaryCautionFor(string? lastName, string name, int fixedIndex = -1)
         => Find(SurnameBoundaryCautions, lastName, name, fixedIndex);
 
@@ -222,7 +224,7 @@ public static class SurnameBoundaryData
         foreach (var w in table)
         {
             if (w.Surname != lastName || !name.StartsWith(w.Prefix, StringComparison.Ordinal)) continue;
-            if (fixedIndex >= 0 && fixedIndex < w.Prefix.Length) continue;
+            if (fixedIndex == 0) continue; // 사용자가 첫 음절을 골랐다 — 끝 음절(1)만 고른 것은 면제가 아니다(황보 + 진우의 '우')
             return w;
         }
         return null;
