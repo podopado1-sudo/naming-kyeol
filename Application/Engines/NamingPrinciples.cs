@@ -631,7 +631,7 @@ public static class NamingPrinciples
     /// <summary>
     /// 성 + 이름을 이어 읽은 말의 손 표(<see cref="SurnameBoundaryData"/>, 2026-12-01 이름 품질 묶음) — 통과면 null.
     /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 고른 음절이 앞부분이면 건너뜀),
-    /// full-name-word = 성명 전체가 낱말(이호선·이하선·이유식·최대한, 여아 남성미), full-name-block = 악명 인물과 같은 성명(김정은·이완용).
+    /// full-name-word = 성명 전체가 낱말(이호선·이하선·이유식·최대한, 여아 남성미), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명).
     /// 이름 단위 낱말 표는 경계에 걸지 않는다(검증 실측: 걸면 성명 474개·흔한 실명 49개가 빠졌다). 부모 기반(QualityRejectReason)·이중 이름 기본 목록이 직접 부른다.
     /// </summary>
     public static string? SurnameWordRejectReason(string? lastName, string name, int fixedIndex = -1, string? gender = null)

@@ -98,11 +98,11 @@ public class NameQualityGate1201Tests
                         && w.Reading.EndsWith(w.Prefix, StringComparison.Ordinal), $"{w.Surname}|{w.Prefix} → {w.Reading}");
         }
         // 2026-12-01 47쌍 + 2026-12-08 재심사 6쌍(성기·변기·사기·진상·임신·배신), 성명 전체 16 + 2(강아지·송아지), 악명 인물 6 + 5(정유정·조주빈·이은해·최원종·최윤종)
-        // + 2026-12-08 사용자 결정 9-1 추하 1(막음)·9-2 염라 1(주의)
+        // + 2026-12-08 사용자 결정 9-1 추하 1(막음)·9-2 염라 1(주의)·9-4 대통령 14
         Assert.Equal(53 + 1, SurnameBoundaryData.SurnameBoundaryWords.Count);
         Assert.Equal(20 + 1, SurnameBoundaryData.SurnameBoundaryCautions.Count);
         Assert.Equal(18, SurnameBoundaryData.FullNameWords.Count);
-        Assert.Equal(11, SurnameBoundaryData.FullNameBlock.Count);
+        Assert.Equal(11 + 14, SurnameBoundaryData.FullNameBlock.Count);
         // 같은 (성, 앞부분) 쌍이 두 번 적히지 않는다
         Assert.Equal(SurnameBoundaryData.SurnameBoundaryWords.Count,
             SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix)).Distinct().Count());
