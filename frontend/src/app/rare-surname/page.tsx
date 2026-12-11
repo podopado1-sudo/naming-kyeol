@@ -190,8 +190,9 @@ function buildRareResultData(
 
   // 후보 변환 — backend의 RareSurnameCandidate에서 RareUICandidate로. 숫자는 응답 값만 쓴다(2026-10-28 — 옛 어댑터가 순위로 미학 70~92·
   // 희귀도 90/75를 지어내 별 75~90개가 찍혔다). 2026-11-27 서버는 /evaluate 와 같은 종합 점수(finalScore — 미학·출생 정보 조화)를 싣고,
-  // 2026-12-02 부터는 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1 순서로 준다(응답 순서 그대로 — 화면에서 다시 줄 세우지 않는다. 종합이 몇 점 — 12/02 덤프 상위 10 에서 최대 4점 — 낮은 카드가 위에 올 수 있다).
-  // 2026-12-08(사용자 결정 11-6) 부터 1~3위에는 출생신고 통계(2008~2019) 30명 이상인 후보를 그 순서로 먼저 놓는다(거르지 않는다 — RareSurnameEngine.TopSlotMinBirths)
+  // 2026-12-02 부터는 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1 순서로 준다(응답 순서 그대로 — 화면에서 다시 줄 세우지 않는다. 종합이 몇 점 낮은 카드가 위에 올 수 있다 — 12/02 덤프 상위 10 에서 최대 4점).
+  // 2026-12-08(사용자 결정 11-6) 부터 1~3위에는 출생신고 통계(2008~2019) 30명 이상인 후보를 그 순서로 먼저 놓는다(거르지 않는다 — RareSurnameEngine.TopSlotMinBirths).
+  // 그 뒤 같은 덤프 격자에서 그 폭은 최대 7점이다(/search 희귀 성씨 탭 6점. 1위가 종합 최고점이 아닌 호출 47/174, 1위와의 차 최대 5점)
   // 옛 응답에는 성씨 발음 조화(harmonyScore)만 있어 종합 칸이 비고, 화면은 발음 조화를 점수 자리에 그린다
   const uiCandidates: RareUICandidate[] = (response.candidates as RareSurnameCandidateV2[]).map((c) => {
     const name = c.name || c.fullName.slice(response.lastName.length);
