@@ -15,6 +15,10 @@ public interface IRequiredCharEngine
     /// <param name="birthDate">출생일</param>
     /// <param name="gender">성별: "male", "female", "none"</param>
     /// <param name="tone">톤: "neutral", "soft", "strong"</param>
+    /// <param name="requiredHanja">항렬자 한자(선택) — 있으면 그 글자가 필수 음절 칩이다</param>
+    /// <param name="birthTime">
+    /// 출생 시각(선택 — 2026-12-09 결정 3 안 S). 카드 한자 배정의 용신에만 쓴다(/evaluate 와 같은 원국). 짝 음절 풀의 순서는 시각과 무관하다.
+    /// </param>
     Task<List<RequiredCharCandidate>> GenerateCandidatesAsync(
         string lastName,
         string requiredChar,
@@ -22,7 +26,8 @@ public interface IRequiredCharEngine
         DateTime birthDate,
         string gender,
         string tone,
-        string? requiredHanja = null);
+        string? requiredHanja = null,
+        TimeSpan? birthTime = null);
 }
 
 /// <summary>
@@ -42,8 +47,9 @@ public class RequiredCharCandidate
     /// <summary>
     /// 이름 순서의 한자 칩 '字(훈)' — first: 필수 글자 칩(최대 2)…, 짝 글자 칩 / last: 짝 글자 칩, 필수 글자 칩…
     /// 괄호 안은 그 글자가 맡은 음절의 훈 한 조각(<c>HanjaData.GlossForReading</c> — 2026-12-08, 옛 칩은 사전 훈 통째라 다른 독음의 훈까지 보였다).
-    /// 필수 글자 칩은 그 음절의 표시 순서(OrderForDisplay)에서 비약자가 있으면 약자를, 그다음 기본 영역 글자가 있으면 확장 영역 글자를 뺀 앞 둘이다
-    /// (항렬자를 지정하면 그 한자 하나). 필수 음절에 한자가 없으면(봄·빛) 짝 글자 칩 하나뿐이다.
+    /// 짝 글자 칩과 필수 글자 첫 칩은 같은 이름·출생일·시각·성별의 /evaluate 배정 한자다(<c>HanjaSelector.Select</c> — 2026-12-09 결정 3 안 S).
+    /// 필수 글자 둘째 칩은 그 음절의 표시 순서(OrderForDisplay)에서 비약자가 있으면 약자를, 그다음 기본 영역 글자가 있으면 확장 영역 글자를 뺀 목록에서
+    /// 첫 칩과 다른 자형 이체자 묶음의 첫 글자다(항렬자를 지정하면 그 한자 하나). 필수 음절에 한자가 없으면(봄·빛) 짝 글자 칩 하나뿐이다.
     /// </summary>
     public List<string> HanjaOptions { get; set; } = new();
 

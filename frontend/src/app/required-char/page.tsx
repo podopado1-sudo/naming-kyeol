@@ -33,6 +33,7 @@ import {
   checkRequiredCharInput,
   checkSpecialtySurname,
   requestChipLabels,
+  requiredCharEvaluateHanja,
   requiredHanjaVerdict,
   requiredSyllableNote,
 } from "@/lib/specialty-candidates";
@@ -76,6 +77,8 @@ function wrapAsSmartResponse(
       ...c.hanjaOptions,
     ],
     phonologyNotes: [],
+    // 항렬자로 고른 한자를 '상세 보기'·저장에 싣는다 — /evaluate 가 카드의 그 글자로 평가하게(글자 모드는 자동 배정이 카드와 같다)
+    evaluateHanja: requiredCharEvaluateHanja(c.name, c.position, c.fixedHanja),
   }));
   return {
     lastName,
@@ -89,7 +92,7 @@ function wrapAsSmartResponse(
       },
     ],
     totalCount: names.length,
-    // 엔진이 실명(출생 10명 이상) 먼저·그 안은 점수순으로 보낸다 — 첫 후보가 1위
+    // 엔진이 실명(요청 성별 출생 10명 이상, 무관은 남녀 합) 먼저·그 안은 점수순으로 보낸다 — 첫 후보가 1위
     topPick: names.length
       ? {
           categoryType: "required-char",
@@ -315,7 +318,7 @@ function RequiredCharForm({
           data={result.data}
           requestSummary={requestSummary}
           onRegenerate={handleReset}
-          onCandidateDetail={(fn) => navDetail(q.lastName, fn, ctx)}
+          onCandidateDetail={(fn, hanja) => navDetail(q.lastName, fn, { ...ctx, hanja })}
           favoriteContext={ctx}
         />
       </>

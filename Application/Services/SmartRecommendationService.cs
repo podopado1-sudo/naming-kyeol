@@ -285,9 +285,11 @@ public class SmartRecommendationService : ISmartRecommendationService
             tasks.Add(RunSafeAsync("required-char", async () =>
             {
                 var position = request.RequiredCharPosition ?? "any";
+                // 출생 시각도 넘긴다 — 카드 한자가 같은 조건의 /evaluate 배정과 같다(2026-12-09 결정 3 안 S, 이중 이름 탭과 같은 꼴)
                 var candidates = await _requiredCharEngine.GenerateCandidatesAsync(
                     lastName, request.RequiredChar ?? "", position, birthDate, gender, tone,
-                    requiredHanja: request.RequiredHanja);
+                    requiredHanja: request.RequiredHanja,
+                    birthTime: BirthInput.ParseOptionalTime(request.BirthTime));
                 var label = !string.IsNullOrWhiteSpace(request.RequiredHanja) ? "항렬자 이름" : "필수 글자 이름";
                 var names = candidates.Select(c => new SmartNameCandidateDto
                 {

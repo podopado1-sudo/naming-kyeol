@@ -16,6 +16,8 @@
 //     순우리말 남궁이슬을 理璱(다스릴 리 + 옥 무늬 슬)로 채점하고, 3글자 요호주(耀·虎·主)를 耀豪周 로 채점했다 — 카드와 다른 이름이다.
 //     순우리말 음절은 '-'(한자 없이 한글로), 엔진이 한자를 준 음절은 그 한자, 나머지는 '*'(자동)로 주소 꼴을 만든다.
 //   - 점수 이름표(scoreLabel): 두 엔진의 점수는 발음 점수다. 결과 화면이 'FINAL' 로 적어 '상세 보기'의 종합 점수와 어긋났다.
+//     2026-12-09 부터 필수 글자도 싣는다 — 항렬자로 고른 한자를 그 자리에(requiredCharEvaluateHanja). 글자 모드의 카드 한자는 서버가 /evaluate 배정과
+//     같게 고르므로(RequiredCharEngine — 같은 이름·출생일·시각·성별) 싣지 않아도 같은 한자로 열린다.
 //   - 순우리말 성별 칩은 뺐다: 엔진 사전의 genderFit 이 출생 통계와 어긋나는 이름이 있다(이삭 female — /name/이삭 은 남자 823·여자 27).
 //     '여자 이름'이라는 단정 칩으로 내지 않는다(사전 값 정리는 이름 품질 작업에서).
 //
@@ -176,6 +178,24 @@ function pureKoreanEvaluateHanja(name: string): string | undefined {
   return isHangulSyllables(name) ? canonicalHanja([...name].map(hangulMark).join(""), name.length) || undefined : undefined;
 }
 
+/**
+ * 필수 글자 후보의 평가 링크 한자(주소 꼴) — 항렬자로 고른 한자를 그 자리에 싣고 짝 칸은 자동(`*`)으로 둔다
+ * (民 + 첫 글자 → '民'(끝의 `*` 생략), 끝 글자 → '*民', '어디든'은 후보마다의 자리). 싣지 않으면 /evaluate 가 그 음절 한자를 자동으로 골라
+ * 카드와 다른 이름을 채점한다(2026-12-09 — 필수 글자 카드의 짝 한자는 서버가 /evaluate 자동 배정과 같게 고른다).
+ * 항렬자가 없으면(글자 모드) undefined — 자동 배정이 카드와 같다. 자리는 서버 값 first · last 만 읽는다.
+ */
+export function requiredCharEvaluateHanja(
+  name: string,
+  position: string | undefined,
+  fixedHanja: string | null | undefined
+): string | undefined {
+  if (name.length !== 2 || !isHangulSyllables(name)) return undefined;
+  const at = position === "first" ? 0 : position === "last" ? 1 : -1;
+  if (at < 0) return undefined;
+  const marks = [...name].map((_, i) => (i === at && fixedHanja ? fixedHanja : "*"));
+  return canonicalHanja(marks.join(""), name.length) || undefined;
+}
+
 /** 3글자 후보 하나 → 결과 화면 후보 */
 export function mapThreeSyllableCandidate(c: ThreeSyllableCandidate): SmartNameCandidate {
   const { hanja, evaluateHanja } = threeSyllableHanja(c.name, c.nameType, c.components);
@@ -273,11 +293,17 @@ function withScoreLabel(c: SmartNameCandidate, scoreLabel: string): SmartNameCan
  * 모양이 예상과 다르면(이미 한글 이름표 — 단독 화면이 만든 후보) 그대로 둔다.
  * 창의·특이 성씨 탭은 점수 이름표만 붙인다(칩은 서버 값 그대로) — 결과 화면(SmartResult)은 이름표가 없으면 'FINAL'(종합)로 적는다.
  * 특이 성씨 탭은 서버가 종합 점수를 싣는 새 응답(aestheticScore 가 있다)이면 그대로 둔다 — 종합이 맞는 이름표다.
+ * 필수 글자 탭(칩 [필수:X | 항렬:X, "first" | "last", ...한자 칩])은 평가 링크 한자만 채운다 — 칩·뜻 줄은 결과 화면(SmartResult)이 다듬는다.
  */
 export function normalizeSpecialtyTags(categoryType: string, c: SmartNameCandidate): SmartNameCandidate {
   if (categoryType === "creative") return withScoreLabel(c, CREATIVE_SCORE_LABEL);
   if (categoryType === "rare-surname") return c.aestheticScore != null ? c : withScoreLabel(c, SURNAME_HARMONY_SCORE_LABEL);
   const tags = c.tags ?? [];
+  if (categoryType === "required-char") {
+    const fixedHanja = /^항렬:(.)$/u.exec(tags[0] ?? "")?.[1];
+    const evaluateHanja = c.evaluateHanja ?? requiredCharEvaluateHanja(c.name, tags[1], fixedHanja);
+    return evaluateHanja === c.evaluateHanja ? c : { ...c, evaluateHanja };
+  }
   if (categoryType === "pure-korean") {
     // 'neutral' 은 성별·톤 양쪽 값이라 자리로 읽는다 — [0] 성별, [1] 톤
     const [g, t] = tags;

@@ -442,7 +442,8 @@ public class RecommendationsController : ControllerBase
             var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 필수이며 YYYY-MM-DD 형식이어야 합니다.", out var birthDate);
             if (dateError != null) return BadRequest(new { error = dateError });
 
-            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out _);
+            // 시각은 카드 한자 배정(/evaluate 와 같은 용신)에 쓴다 — 2026-12-09 결정 3 안 S(옛 코드는 검사만 하고 버렸다)
+            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
             if (timeError != null) return BadRequest(new { error = timeError });
 
             var validGenders = new[] { "male", "female", "none" };
@@ -465,7 +466,8 @@ public class RecommendationsController : ControllerBase
                 birthDate,
                 (request.Gender ?? "none").ToLowerInvariant(),
                 (request.Tone ?? "neutral").ToLowerInvariant(),
-                requiredHanja: request.RequiredHanja);
+                requiredHanja: request.RequiredHanja,
+                birthTime: birthTime);
 
             _logger.LogInformation("필수 글자 이름 완료: 후보수={CandidateCount}", candidates.Count);
 

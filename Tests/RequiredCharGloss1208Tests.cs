@@ -12,6 +12,7 @@ namespace NameForm.Tests;
 /// ① 칩 = '字(그 글자가 맡은 음절의 훈 한 조각)' — 옛 칩은 사전 훈 통째라 다른 독음의 훈(民 '잠잘 면'·亨 '삶을 팽')과 같은 독음의 무거운 부훈이 보였다.
 /// ② 엔진 Meaning = 이름 순서 ' + ' 음절마다 훈 한 조각(필수 음절에 한자가 없으면 '{음절}(한글)') — 프런트 requiredCharMeaning 과 같은 문자열.
 /// ③ 필수 칩 목록(글자 모드) = 표시 순서에서 약자 양보 → 확장 영역 회피(HanjaSelector.SelectForSyllable 과 같은 두 단계). 항렬자 모드는 고른 글자 그대로.
+///    2026-12-09 결정 3 안 S 부터 첫 칩은 /evaluate 배정 글자이고(짝은 RequiredCharEvaluateParity1209Tests), 둘째 칩이 위 목록의 다음 글자다.
 /// 기대값은 엔진 함수를 쓰지 않고 테스트 안에서 따로 짓는다 — 훈 고르기는 프런트 glossForSyllable(SmartResult.tsx)의 규칙을 여기 다시 적고,
 /// 칩 후보 집합은 사전(FindByReading)과 불용·약자·영역 판정으로 센다. 표본은 지어낸 값(김·남궁, 2025-03-02).
 /// </summary>
@@ -194,10 +195,12 @@ public class RequiredCharGloss1208Tests
     }
 
     [Theory]
-    [InlineData("민", "民(백성 민)", "잠잘")]
-    [InlineData("형", "亨(형통할 형)", "삶을")]
-    public async Task HandCases_RequiredChip_NoOtherReadingGloss(string syllable, string expectedChip, string goneWord)
+    [InlineData("민", "民", "民(백성 민)", "잠잘")]
+    [InlineData("형", "亨", "亨(형통할 형)", "삶을")]
+    public async Task HandCases_RequiredChip_NoOtherReadingGloss(string syllable, string ch, string expectedChip, string goneWord)
     {
+        // 2026-12-09 안 S 뒤로 첫 칩은 성별·용신에 따라 다른 글자일 수 있다(여아 민 → 珉) — 그 글자가 칩에 든 카드는 모두 훈 한 조각이고, 드는 카드가 실제로 있다
+        int shown = 0;
         foreach (var p in Positions)
         foreach (var g in Genders)
         {
@@ -205,11 +208,16 @@ public class RequiredCharGloss1208Tests
             Assert.NotEmpty(cands);
             foreach (var c in cands)
             {
-                Assert.Contains(expectedChip, c.HanjaOptions);
+                foreach (var chip in c.HanjaOptions.Where(o => o.StartsWith(ch, StringComparison.Ordinal)))
+                {
+                    Assert.Equal(expectedChip, chip);
+                    shown++;
+                }
                 // 필수 칩 어디에도 다른 독음의 훈이 없다(짝 칩은 다른 음절이라 보지 않는다)
                 Assert.DoesNotContain(ChipRoles(c), r => r.required && r.chip.Contains(goneWord, StringComparison.Ordinal));
             }
         }
+        Assert.True(shown >= 100, $"{ch} 칩이 든 카드 {shown}");
     }
 
     [Theory]
@@ -342,7 +350,9 @@ public class RequiredCharGloss1208Tests
             .OrderBy(r => r, StringComparer.Ordinal)
             .ToList();
         Assert.True(syllables.Count > representative.Count, $"다른 독음으로만 닿는 음절이 없음: {syllables.Count} · 대표 {representative.Count}");
-        int checkedSyllables = 0, weakAvoided = 0, extAvoided = 0;
+        int checkedSyllables = 0, weakAvoided = 0, extAvoided = 0, firstNotDisplayTop = 0;
+        // 첫 칩의 기대값 — /evaluate 채점 경로(용신 서비스 없는 1인자 엔진과 같은 조건)로 같은 이름을 따로 채점해 그 음절의 배정 글자를 받는다
+        var scoring = new ScoringService(new AestheticEngine(), new HarmonyEngine(_saju), new RarityScoringEngine());
         var checkedAltOnly = new List<string>();
         var problems = new List<string>();
         foreach (var syl in syllables)
@@ -357,10 +367,17 @@ public class RequiredCharGloss1208Tests
 
             var pool = ExpectedRequiredPool(syl);
             var poolSet = pool.Select(h => h.Character).ToHashSet(StringComparer.Ordinal);
-            // 순서는 표시 정렬(OrderForDisplay)을 후보 집합으로 거르고 꼴만 다른 같은 글자를 한 칸으로 접은 앞 둘
+            // 첫 칩 = /evaluate 배정 글자(2026-12-09 결정 3 안 S). 둘째 칩 = 표시 정렬(OrderForDisplay)을 후보 집합으로 거르고 꼴만 다른 같은 글자를
+            // 한 칸으로 접은 목록에서 첫 칩과 다른 이체자 묶음의 첫 글자
             var folded = FoldGlyphVariants(HanjaSelector.OrderForDisplay(HanjaData.FindByReading(syl))
                 .Where(h => poolSet.Contains(h.Character)).Select(h => h.Character));
-            var expected = folded.Take(2).ToList();
+            var assigned = (await scoring.EvaluateAsync(cands[0].Name, "김", Birth, "none", "neutral"))
+                .AssignedHanja[cands[0].Position == "first" ? 0 : 1];
+            Assert.NotNull(assigned);
+            Assert.True(poolSet.Contains(assigned!.Character), $"{syl}: 배정 글자 {assigned.Character} 가 칩 후보 집합 밖");
+            var firstKey = HanjaData.GlyphVariantKey(assigned.Character) ?? assigned.Character;
+            var expected = folded.Where(ch => (HanjaData.GlyphVariantKey(ch) ?? ch) != firstKey).Take(1).Prepend(assigned.Character).ToList();
+            if (folded[0] != assigned.Character) firstNotDisplayTop++;
             // 개수는 표시 정렬을 거치지 않은 후보 집합(사전 + 불용·뜻·약자·영역 판정)을 접은 묶음 수로 따로 센다 — 표시 경로가 글자를 떨어뜨리면 여기서 걸린다
             Assert.Equal(Math.Min(2, FoldGlyphVariants(pool.Select(h => h.Character)).Count), expected.Count);
 
@@ -387,6 +404,8 @@ public class RequiredCharGloss1208Tests
         // 2026-12-08: 음절 489 가운데 확인 463(다른 독음으로만 닿는 것 10 — '히'는 글자가 불용 屎 하나라 건너뜀). 대표 독음만 돌면 453 이라 이 하한에 걸린다
         Assert.True(checkedSyllables > 460, $"확인한 음절이 너무 적음: {checkedSyllables}");
         Assert.Contains("랍", checkedAltOnly); // 다른 독음으로만 닿고 칩이 바뀐 음절이 실제로 확인됐다
+        // 첫 칩이 표시 정렬 1위와 다른 음절이 실제로 있다(용신 없는 이 조건에서 건·도·수·아·운·정·추·탱·항)
+        Assert.True(firstNotDisplayTop >= 5, $"첫 칩 ≠ 표시 정렬 1위 {firstNotDisplayTop}");
         Assert.True(weakAvoided > 50 && extAvoided > 10, $"양보가 실제로 걸린 음절 — 약자 {weakAvoided} · 확장 {extAvoided}");
     }
 
@@ -427,7 +446,7 @@ public class RequiredCharGloss1208Tests
     [Theory]
     [InlineData("실", "實", "実")]
     [InlineData("즉", "卽", "即")]
-    [InlineData("탱", "撑", "撐")]   // 정자 = 撑(KS X 1001)
+    [InlineData("탱", "撐", "撑")]   // 정자는 撑(KS X 1001)이지만 첫 칩은 /evaluate 배정 글자 撐 이다(2026-12-09 안 S) — 撑 이 둘째 칸에 따라오지 않는다
     // 악 岳·嶽 도 같은 묶음이지만 '악'은 금칙 음절이라 후보가 나오지 않는다(전수 테스트가 목록 규칙으로 함께 본다)
     public async Task HandCases_GlyphVariantPair_ShowsOneChip(string syllable, string kept, string gone)
     {

@@ -10,10 +10,12 @@ namespace NameForm.Application.Engines;
 /// 개인화 한자 점수(사주/성별/톤) + 보편 작명 원리(NamingPrinciples) 기반 정렬.
 /// 필수 글자는 위치(first/last/any)에 따라 고정되고, 나머지 한 글자를 품질순으로 조합.
 /// 짝 글자 한자는 불용한자를 배제하고, 약한 한자는 동음 대안이 있으면 양보한다(HanjaSelector 관행).
+/// 카드에 보이는 한자(짝 음절·필수 음절 첫 칩)는 같은 이름·출생일·시각·성별의 /evaluate 배정(<see cref="HanjaSelector.Select"/> — 용신 배정)과 같다(2026-12-09 결정 3 안 S).
 /// </summary>
 public class RequiredCharEngine : IRequiredCharEngine
 {
     private readonly ISajuCalculationService _sajuService;
+    private readonly IYongshinCalculationService? _yongshinService;
 
     // 생활어·친족어 완전 일치 목록(옛 EverydayWordNames·KinshipOrNegativeWordNames)은 2026-11-27 BE-4 에 공용
     // ForbiddenWordData.GeneratedEverydayNouns·GeneratedNegativeOrKinshipWords 로 옮겼다 — 기본 추천·쌍둥이도 같은 목록을 쓴다.
@@ -35,9 +37,15 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// </summary>
     public const long RealNameMinBirths = 10;
 
-    public RequiredCharEngine(ISajuCalculationService sajuService)
+    /// <param name="sajuService">사주 원국 — 짝 음절 풀의 부족·과다 오행(시각 없는 원국)과 카드 한자 배정의 용신(요청 시각 포함) 둘 다에 쓴다.</param>
+    /// <param name="yongshinService">
+    /// 용신 계산(선택 — 2026-12-09 결정 3 안 S). 없으면(옛 1인자 생성) 카드 한자는 용신 없이 배정한다 — 용신 서비스 없이 만든 HarmonyEngine 과 같은 배정.
+    /// 운영 DI 는 등록된 용신 서비스를 넣는다(DualNameEngine·ParentBasedNamingEngine 과 같은 꼴).
+    /// </param>
+    public RequiredCharEngine(ISajuCalculationService sajuService, IYongshinCalculationService? yongshinService = null)
     {
         _sajuService = sajuService;
+        _yongshinService = yongshinService;
     }
 
     public async Task<List<RequiredCharCandidate>> GenerateCandidatesAsync(
@@ -47,7 +55,8 @@ public class RequiredCharEngine : IRequiredCharEngine
         DateTime birthDate,
         string gender,
         string tone,
-        string? requiredHanja = null)
+        string? requiredHanja = null,
+        TimeSpan? birthTime = null)
     {
         requiredChar = requiredChar?.Trim() ?? string.Empty;
 
@@ -93,10 +102,28 @@ public class RequiredCharEngine : IRequiredCharEngine
         tone = (tone ?? "neutral").Trim().ToLowerInvariant();
 
         // 1. 사주 → 부족/강한 오행
+        //    짝 음절 풀의 개인화 점수는 시각 없는 원국 그대로다(풀 엔진 공통 — CLAUDE.md '[별도 결정] /search 후보 풀은 출생 시각을 쓰지 않는다').
         var sajuChart = _sajuService.CalculateChart(birthDate);
         var lackingElements = sajuChart.MissingElements;
         var strongElements  = sajuChart.FiveElementCount
             .Where(kv => kv.Value >= 2).Select(kv => kv.Key).ToList();
+
+        // 카드에 보이는 한자 = 같은 이름·출생일·시각·성별의 /evaluate 배정(2026-12-09 결정 3 안 S — 이중 이름 안 1a·부모 family-meaning 과 같은 계약).
+        // 용신은 요청마다 한 번, 요청 시각을 넣어 HarmonyEngine 과 같은 방법으로 구한다(실패하면 용신 없이 — HarmonyEngine 도 그렇다).
+        // 음절 점수·순서에는 닿지 않는다(RankByReading 그대로) — 이름·순서·개수는 시각·용신과 무관하다.
+        // 옛 카드는 개인화 점수(부족 오행 +350 이 빈출 +300 을 이김)로 짝 한자를 골라 右 '오른'·嘯 '휘파람'·名 '이름'·嘗 '맛볼'이 짝 칸에 몰렸고,
+        // '상세 보기'로 연 /evaluate 는 다른 글자를 배정했다(37날짜 격자 상위 10 짝 칸의 66.4%, 덤프 날 84.0%).
+        var (yPrimary, yHee, yGi) = CalculateYongshin(birthDate, birthTime);
+        var assignedCache = new Dictionary<string, HanjaData.HanjaInfo?>(StringComparer.Ordinal);
+        HanjaData.HanjaInfo? Assigned(string syllable)
+        {
+            if (!assignedCache.TryGetValue(syllable, out var h))
+            {
+                h = HanjaSelector.Select(syllable, gender, yPrimary, yHee, yGi).FirstOrDefault();
+                assignedCache[syllable] = h;
+            }
+            return h;
+        }
 
         // 2. 필수 글자에 매칭되는 한자 설명
         //    항렬자가 지정되면 그 한자만, 아니면 발음에 매칭되는 모든 한자
@@ -125,12 +152,29 @@ public class RequiredCharEngine : IRequiredCharEngine
         // 꼴만 다른 같은 글자(자형 이체자 묶음 — HanjaData.GlyphVariantKey)는 한 칸으로 접는다: 實·実(열매 실)·卽·即(곧 즉)·撑·撐(버틸 탱)·岳·嶽(큰 산 악)이
         // 두 칩에 같은 훈으로 나란히 찍혔다(2026-12-08 합친 diff 반박 검토 — 름 凛·凜 은 weak 로 먼저 풀렸지만 같은 꼴 중복이 네 음절에 남았다).
         // 대표는 SelectCombos 의 DistinctGlyphVariants 와 같은 규칙 — 묶음에서 처음 나온 자리에 정자(IsGlyphVariantStandard — 판정이 없으면 그 글자)를 둔다.
-        var requiredShown = requiredHanjaList
+        var requiredFolded = requiredHanjaList
             .Where(h => !string.IsNullOrEmpty(h.Meaning))
             .GroupBy(h => HanjaData.GlyphVariantKey(h.Character) ?? h.Character, StringComparer.Ordinal)   // 처음 나온 순서를 지킨다
             .Select(g => g.FirstOrDefault(h => HanjaData.IsGlyphVariantStandard(h.Character) != false, g.First()))
-            .Take(2)
             .ToList();
+        List<HanjaData.HanjaInfo> requiredShown;
+        // 글자 모드의 첫 칩 = /evaluate 배정 글자(결정 3 안 S) — 같은 이름을 '상세 보기'로 열면 그 음절에 이 글자가 배정된다.
+        // 배정 후보(Select — 불용·뜻 없음 제외 → 약자 양보 → 확장 영역 회피 → 빈출 게이트)는 위 칩 후보와 같은 단계라 보통 이 목록 안의 글자다.
+        // 둘째 칸은 12/08 규칙 그대로(표시 순서·이체자 접기)에서 첫 칸과 같은 자형 이체자 묶음을 뺀 다음 글자. 배정이 비거나 쓸 수 없는 글자면 옛 규칙 그대로.
+        // 항렬자 경로(fixedHanja)는 사용자가 고른 글자 그대로다. 글자 모드의 필수 음절은 자리와 무관하게 requiredChar 하나라(두음 꼴은 항렬자 경로뿐) 여기서 한 번 고른다.
+        var requiredAssigned = fixedHanja == null ? Assigned(requiredChar) : null;
+        if (requiredAssigned != null && HanjaSelector.IsUsableNameHanja(requiredAssigned))
+        {
+            var firstKey = HanjaData.GlyphVariantKey(requiredAssigned.Character) ?? requiredAssigned.Character;
+            requiredShown = new List<HanjaData.HanjaInfo> { requiredAssigned };
+            requiredShown.AddRange(requiredFolded
+                .Where(h => (HanjaData.GlyphVariantKey(h.Character) ?? h.Character) != firstKey)
+                .Take(1));
+        }
+        else
+        {
+            requiredShown = requiredFolded.Take(2).ToList();
+        }
 
         // 3. 필수 글자가 아닌 한자 → 성별/톤 필터 → 개인화 점수
         //    불용한자(汚 더러울·弱 약할·罔 없을 등)는 짝 글자 후보에서 배제 — 생성 경로 공통 규칙.
@@ -162,7 +206,7 @@ public class RequiredCharEngine : IRequiredCharEngine
         {
             foreach (var (h, hScore) in trailingPool)
                 TryAddCandidate(scored, lastName, leadSyllable + h.Reading, "first", leadSyllable,
-                    requiredShown, h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, Assigned(h.Reading) ?? h, hScore, fixedHanja, gender, allowSurnameStart);
         }
 
         if (position == "last" || position == "any")
@@ -172,7 +216,7 @@ public class RequiredCharEngine : IRequiredCharEngine
                 // 끝 자리 필수 음절 — 항렬자는 본음(烈 렬·來 래), 렬·률은 모음·ㄴ 받침 뒤 열·율(한글 맞춤법 제11항 붙임 1 — 준열·서율)
                 var tail = forms?.TailAfter(h.Reading[^1]) ?? requiredChar;
                 TryAddCandidate(scored, lastName, h.Reading + tail, "last", tail,
-                    requiredShown, h, hScore, fixedHanja, gender, allowSurnameStart);
+                    requiredShown, Assigned(h.Reading) ?? h, hScore, fixedHanja, gender, allowSurnameStart);
             }
         }
 
@@ -360,6 +404,7 @@ public class RequiredCharEngine : IRequiredCharEngine
             .ToList();
     }
 
+    /// <param name="otherHanja">카드에 보이는 짝 음절 한자(/evaluate 배정 — 없으면 풀의 대표 글자). 점수는 <paramref name="hScore"/>(풀 순서)만 쓴다.</param>
     private static void TryAddCandidate(
         List<(RequiredCharCandidate, double)> scored,
         string lastName, string name, string pos, string requiredChar,
@@ -503,6 +548,24 @@ public class RequiredCharEngine : IRequiredCharEngine
             Meaning = meaning,
             FixedHanja = fixedHanja?.Character
         };
+    }
+
+    /// <summary>
+    /// 카드 한자 배정의 용신·희신·기신 — HarmonyEngine 과 같은 계산(요청 시각 포함 원국). 용신 서비스가 없거나 계산이 실패하면 셋 다 null(용신 없이 배정).
+    /// </summary>
+    private (string? Primary, string? Hee, string? Gi) CalculateYongshin(DateTime birthDate, TimeSpan? birthTime)
+    {
+        if (_yongshinService == null) return (null, null, null);
+        try
+        {
+            var chart = _sajuService.CalculateChart(birthDate, birthTime);
+            var y = _yongshinService.Calculate(chart);
+            return (y.PrimaryYongshin, y.Heeshin, y.Gishin);
+        }
+        catch
+        {
+            return (null, null, null);
+        }
     }
 
     private static double CalcPersonalizedScore(
