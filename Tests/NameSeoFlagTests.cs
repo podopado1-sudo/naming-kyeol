@@ -177,6 +177,69 @@ public class NameSeoFlagTests
     /// <summary>창의 뜻을 /name 뜻과 일부러 다르게 둔 이름(까닭을 주석으로). 지금 없음.</summary>
     private static readonly HashSet<string> CreativeMeaningDivergenceAllowed = new(StringComparer.Ordinal);
 
+    // ── 2026-12-08 사용자 결정 11-3('추천대로'): 상위 10에 보이는 창의 이름 25명의 과장('세상을 다스리는·이끄는·이기는'·'하늘 아래 으뜸'·'영웅'·'승리하는'·'기림 받는')을
+    // /name 1순위 조합의 훈을 살린 담백한 문장으로 고쳤다. 둘째·셋째 칸은 그 문장을 쓸 때의 1순위 조합(손으로 적음), 넷째 칸은 고치기 전 문장. ──
+    private static readonly string[] ExaggerationWords1208 =
+        ["세상", "하늘 아래", "으뜸", "영웅", "승리", "기림 받", "이치"]; // '이치'는 理(다스릴 리)의 훈이 아니다
+
+    [Theory]
+    [InlineData("예석", 0x8B7D, 0x77F3, "기림 받는 단단한 바위 같은")] // 譽石
+    [InlineData("이람", 0x7406, 0x5D50, "세상을 다스리는 따뜻한 기운")] // 理嵐
+    [InlineData("우승", 0x4F51, 0x52DD, "세상을 이기는 넉넉한 기상")] // 佑勝
+    [InlineData("이정", 0x7406, 0x6B63, "맑고 올바르게 세상을 다스리는")] // 理正
+    [InlineData("이주", 0x7406, 0x73E0, "빛나는 지혜로 세상을 다스리는")] // 理珠
+    [InlineData("예람", 0x8B7D, 0x5D50, "기림 받는 맑은 산 기운 같은")] // 譽嵐
+    [InlineData("영주", 0x745B, 0x73E0, "빛나는 영광으로 세상을 이끄는")] // 瑛珠
+    [InlineData("율호", 0x5F8B, 0x8C6A, "바르고 씩씩하게 세상을 이끄는")] // 律豪
+    [InlineData("원호", 0x5143, 0x8C6A, "세상을 이끄는 으뜸가는 호걸")] // 元豪
+    [InlineData("원우", 0x5143, 0x4F51, "하늘 아래 으뜸가는 빛나는 존재")] // 元佑
+    [InlineData("리율", 0x674E, 0x5F8B, "세상을 고르게 다스리는 밝은 기운")] // 李律
+    [InlineData("호승", 0x8C6A, 0x4E1E, "씩씩하고 당당하게 승리하는")] // 豪丞
+    [InlineData("이래", 0x674E, 0x4F86, "세상을 밝게 다스릴 미래")] // 李來
+    [InlineData("희승", 0x66E6, 0x52DD, "빛나고 힘차게 승리하는")] // 曦勝
+    [InlineData("호찬", 0x8C6A, 0x71E6, "빛나는 기상의 호탕한 영웅")] // 豪燦
+    [InlineData("하승", 0x590F, 0x52DD, "드높이 승리하는 기상")] // 夏勝
+    [InlineData("리환", 0x674E, 0x6B61, "세상을 두루 아우르며 다스리는")] // 李歡
+    [InlineData("율리", 0x5F8B, 0x674E, "올바른 이치로 세상을 다스리는")] // 律李
+    [InlineData("주율", 0x67F1, 0x5F8B, "올바른 도리로 세상을 이끄는")] // 柱律
+    [InlineData("범주", 0x6C4E, 0x67F1, "넓고 크게 세상을 이끄는")] // 汎柱
+    [InlineData("리현", 0x674E, 0x70AB, "밝고 지혜롭게 세상을 이끄는")] // 李炫
+    [InlineData("호원", 0x8C6A, 0x5143, "크고 빛나는 으뜸 영웅")] // 豪元
+    [InlineData("보승", 0x4FDD, 0x52DD, "귀하고 빛나는 승리의 기운")] // 保勝
+    [InlineData("이나", 0x674E, 0x7F85, "세상을 고르게 다스리는")] // 李羅
+    [InlineData("세훈", 0x52E2, 0x8A13, "넓은 세상을 이끄는 큰 기운")] // 勢訓
+    public void CreativeMeanings_Decision11_3_NoExaggeration(string name, int first, int second, string oldMeaning)
+    {
+        using var creativeDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "data", "creative-name-meanings.json")));
+        using var seoDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var rec = seoDoc.RootElement.GetProperty("names").GetProperty(name);
+        var top = rec.GetProperty("combos")[0];
+        Assert.Equal((char.ConvertFromUtf32(first), char.ConvertFromUtf32(second)), (top[0].GetString(), top[1].GetString()));
+        foreach (var (where, text) in new[]
+                 {
+                     ("creative-name-meanings", creativeDoc.RootElement.GetProperty(name).GetString()!),
+                     ("name-seo mean", rec.GetProperty("mean").GetString()!),
+                 })
+        {
+            Assert.NotEqual(oldMeaning, text);
+            Assert.All(ExaggerationWords1208, w => Assert.False(text.Contains(w, StringComparison.Ordinal), $"{name} {where} '{text}' 에 '{w}'"));
+            Assert.False(text.EndsWith('다') || text.EndsWith("처럼", StringComparison.Ordinal), $"{name} {where} '{text}' 맺음");
+        }
+    }
+
+    [Theory]
+    // 대표 뜻과 같은 과장 문장이던 1순위 조합 뜻 2쌍(예석 譽石, 이주·리주 理珠)도 함께 고쳤다 — 같은 /name 쪽에 옛 문장이 그대로 남지 않게
+    [InlineData("\u8B7D\u77F3", "기림 받는 단단한 바위 같은", "예석")]       // 譽石
+    [InlineData("\u7406\u73E0", "빛나는 지혜로 세상을 다스리는", "이주")]   // 理珠
+    [InlineData("\u7406\u73E0", "빛나는 지혜로 세상을 다스리는", "리주")]   // 理珠
+    public void ComboMeanings_Decision11_3_NoOldSentence(string combo, string oldMeaning, string name)
+    {
+        using var comboDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "data", "combo-meanings.json")));
+        Assert.NotEqual(oldMeaning, comboDoc.RootElement.GetProperty(combo).GetString());
+        using var seoDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        Assert.Equal(comboDoc.RootElement.GetProperty(combo).GetString(), seoDoc.RootElement.GetProperty("names").GetProperty(name).GetProperty("mean").GetString());
+    }
+
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
