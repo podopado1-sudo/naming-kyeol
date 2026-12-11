@@ -30,6 +30,7 @@ import {
   useIsFavorite,
 } from "@/lib/favorites";
 import { josa } from "@/lib/josa";
+import { scoreOrderNote } from "@/lib/order-note";
 import { isHangulOnlySyllable, normalizeSpecialtyTags } from "@/lib/specialty-candidates";
 import type { CandidateDetailContext } from "@/lib/useCandidateDetail";
 import type {
@@ -1358,6 +1359,11 @@ function CategoryBanner({ cat }: { cat: UICategory }) {
     creative: "✦",
     "dual-name": "EN",
   };
+  // 점수가 더 높은 카드가 아래에 보이는 목록에만 한 줄(lib/order-note) — 카드에 보이는 정수 점수로 본다
+  const orderNote = scoreOrderNote(
+    cat.type,
+    cat.names.map((n) => (n.hasScore ? n.finalScore : null))
+  );
   return (
     <div
       style={{
@@ -1383,6 +1389,8 @@ function CategoryBanner({ cat }: { cat: UICategory }) {
           style={{
             width: 32,
             height: 32,
+            // 안내 줄이 길어 휴대폰 폭에서 줄이 바뀔 때 네모가 눌리지 않게
+            flexShrink: 0,
             borderRadius: "var(--radius-sm)",
             background: "var(--color-surface)",
             color: "var(--color-teal)",
@@ -1416,6 +1424,17 @@ function CategoryBanner({ cat }: { cat: UICategory }) {
           >
             {cat.description}
           </div>
+          {orderNote && (
+            <div
+              style={{
+                fontSize: 13,
+                color: "var(--color-text-2)",
+                marginTop: 2,
+              }}
+            >
+              {orderNote}
+            </div>
+          )}
         </div>
       </div>
       {/* 내부 엔진 클래스 이름(by {cat.engineUsed})은 그리지 않는다 — 사용자에게 뜻이 없고 구현 이름이 드러난다(2026-10-28) */}

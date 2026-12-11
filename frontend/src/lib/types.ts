@@ -47,9 +47,11 @@ export interface SmartRecommendationResponse {
   categories: NameCategory[];
   totalCount: number;
   /**
-   * 추천 1위 — 전 카테고리 통합 중 최고점.
+   * 추천 1위(핵심 추천) — 한자 이름(standard) 탭의 1위와 같은 이름이다. 점수가 가장 높은 이름이라는 뜻이 아니다 —
+   * 탭마다 점수의 뜻이 다르고, 1위는 출생 통계로 요청 성별에 맞는 이름부터 고른다(SmartRecommendationService.BuildTopPick,
+   * 2026-12-08 결정 2-1 · 2026-12-11 반대 성별이 더 많은 이름 빼기). 같은 탭 아래에 점수가 더 높은 카드가 있을 수 있다.
    * 탭 UX에서 사용자가 전체 탭을 돌지 않아도 핵심 추천을 즉시 파악할 수 있도록 노출.
-   * 후보가 하나도 없으면 null. (백엔드 2026-04-21 후속 2 탭 UX)
+   * standard 가 비면 다른 탭에서 고르고, 후보가 하나도 없으면 null. (백엔드 2026-04-21 후속 2 탭 UX)
    */
   topPick: TopPick | null;
 }
