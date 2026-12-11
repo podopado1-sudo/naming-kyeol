@@ -1252,6 +1252,153 @@ public class WeakGivenNameHanjaTests
         }
     }
 
+    // ===== 2026-12-08 사용자 결정 7('추천대로') — 판단이 갈리던 글자 가운데 五(다섯 오)·冶(풀무 야) 만 weak, 두더지 1라운드 爺(아버지)·弙(활 겨눌).
+    // 근거는 HanjaData.cs 같은 날 '결정 7' 블록. 기대값은 바뀌기 전후 격자(18칸)를 사람이 읽어 적은 글자다 — 검사 대상 함수로 다시 세지 않는다. =====
+
+    /// <summary>五 冶 · 爺 弙</summary>
+    private static readonly int[] Decision7Added = { 0x4E94, 0x51B6, 0x723A, 0x5F19 };
+
+    [Fact]
+    public void Decision7_IsWeak_NotForbidden()
+    {
+        foreach (var cp in Decision7Added)
+        {
+            Assert.True(HanjaData.IsWeakGivenNameHanja(Cp(cp)), $"U+{cp:X4} weak 아님");
+            Assert.False(HanjaData.IsForbiddenNameHanja(Cp(cp)), $"U+{cp:X4} 불용");
+        }
+    }
+
+    [Theory]
+    // 결정 7 이 '넣지 않기'·'그대로'로 정한 글자 — 두더지로 올라와도 넣지 않는다
+    [InlineData(0x572A)] // 圪 흙더미 우뚝할 을
+    [InlineData(0x5983)] // 妃 왕비 비
+    [InlineData(0x53F3)] // 右 오른 우
+    [InlineData(0x540D)] // 名 이름 명
+    [InlineData(0x54C9)] // 哉 어조사 재
+    [InlineData(0x6709)] // 有 있을 유
+    [InlineData(0x5B50)] // 子 아들 자
+    [InlineData(0x5E1D)] // 帝 임금 제
+    [InlineData(0x664F)] // 晏 늦을 안
+    [InlineData(0x840A)] // 萊 명아주 래
+    [InlineData(0x6CCC)] // 泌 스며흐를 필·분비할 비
+    [InlineData(0x9280)] // 銀 은 은
+    [InlineData(0x9732)] // 露 이슬 로
+    // 두더지에서 멈춘 글자 — 땅·나라 이름 훈은 비약자가 대부분이고 대체가 낫지 않다
+    [InlineData(0x740A)] // 琊 땅 이름 야
+    [InlineData(0x5433)] // 吳 나라 이름 오
+    public void Decision7_NotAdded_StaysNotWeak(int codepoint)
+    {
+        Assert.False(HanjaData.IsWeakGivenNameHanja(Cp(codepoint)));
+        Assert.False(HanjaData.IsForbiddenNameHanja(Cp(codepoint)));
+    }
+
+    [Theory]
+    // 오 土 세 칸: 五 → 娛 즐길
+    [InlineData("오", "none", "土", 0x5A1B)]
+    [InlineData("오", "male", "土", 0x5A1B)]
+    [InlineData("오", "female", "土", 0x5A1B)]
+    // 오 남 생년월일 없음·木: 弙 → 悟 깨달을·梧 오동나무
+    [InlineData("오", "male", null, 0x609F)]
+    [InlineData("오", "male", "木", 0x68A7)]
+    // 야 여·무관 생년월일 없음: 冶 → 野 들, 남은 爺 → 野
+    [InlineData("야", "female", null, 0x91CE)]
+    [InlineData("야", "none", null, 0x91CE)]
+    [InlineData("야", "male", null, 0x91CE)]
+    // 야 木 남·무관: 爺 → 椰 야자나무
+    [InlineData("야", "male", "木", 0x6930)]
+    [InlineData("야", "none", "木", 0x6930)]
+    // 야 水 세 칸: 冶 → 琊 땅 이름(金 날 배정에 전부터 있던 글자 — 여기서 멈춘다)
+    [InlineData("야", "none", "水", 0x740A)]
+    [InlineData("야", "male", "水", 0x740A)]
+    [InlineData("야", "female", "水", 0x740A)]
+    public void Decision7_SelectPicks(string syllable, string gender, string? yongshin, int expectedCp)
+    {
+        var (p, h, g) = NegGlossTriple(yongshin);
+        var picked = HanjaSelector.Select(syllable, gender, p, h, g);
+        Assert.Single(picked);
+        Assert.Equal(Cp(expectedCp), picked[0]!.Character);
+    }
+
+    [Theory]
+    [InlineData("오")] [InlineData("야")]
+    public void Decision7_RealGrid_NoWeakPick(string syllable)
+    {
+        foreach (var g in new[] { "none", "male", "female" })
+            foreach (var y in LeftCellsYongshin)
+            {
+                var (p, h, gi) = NegGlossTriple(y);
+                var picked = HanjaSelector.Select(syllable, g, p, h, gi)[0];
+                Assert.NotNull(picked);
+                Assert.DoesNotContain(char.ConvertToUtf32(picked!.Character, 0), Decision7Added);
+                Assert.False(HanjaData.IsWeakGivenNameHanja(picked.Character), $"{syllable} {g} {y ?? "-"} = {picked.Character} weak");
+            }
+    }
+
+    [Theory]
+    // 후보 칩(희귀 성씨·/name-analysis): 오 3번째 五 → 娛, 야 첫 칸 冶·3번째 爺 → 野·惹·椰
+    [InlineData("오", 0x609F, 0x68A7, 0x5A1B)]
+    [InlineData("야", 0x91CE, 0x60F9, 0x6930)]
+    public void Decision7_TopForDisplay_Top3(string syllable, int first, int second, int third)
+    {
+        var top = HanjaSelector.TopForDisplay(syllable, 3).Select(h => h.Character).ToArray();
+        Assert.Equal(new[] { Cp(first), Cp(second), Cp(third) }, top);
+    }
+
+    [Theory]
+    [InlineData("female")] [InlineData("none")]
+    public async Task Decision7_DualName_Naomi_NoNumeral(string gender)
+    {
+        // 이중 이름 나오미(土 날 2025-03-02): 娜五美 '아름다울 나 + 다섯 오 + 아름다울 미' → 娜娛美(결정 7 의 출발점)
+        var engine = new NameForm.Application.Engines.DualNameEngine(
+            new NameForm.Application.Services.SajuCalculationService(), new NameForm.Application.Services.YongshinCalculationService());
+        var cards = await engine.GenerateDualNamesAsync("김", "Naomi", new DateTime(2025, 3, 2), gender, "neutral", null);
+        var naomi = Assert.Single(cards, c => c.KoreanName == "나오미");
+        Assert.Equal(new[] { Cp(0x5A1C), Cp(0x5A1B), Cp(0x7F8E) }, naomi.HanjaCharacters); // 娜 娛 美
+    }
+
+    [Fact]
+    public void Decision7_NameSeo_NoAddedGlyph_FirstComboAndMeaning()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Review20261208RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var names = doc.RootElement.GetProperty("names");
+        var meanings = doc.RootElement.GetProperty("comboMeans");
+        var added = Decision7Added.Select(Cp).ToHashSet(StringComparer.Ordinal);
+        int checkedNames = 0;
+        foreach (var rec in names.EnumerateObject())
+        {
+            if (!rec.Name.Contains('오') && !rec.Name.Contains('야')) continue;
+            if (!rec.Value.TryGetProperty("combos", out var combos) || combos.GetArrayLength() == 0) continue;
+            checkedNames++;
+            foreach (var combo in combos.EnumerateArray())
+            {
+                var pair = combo.EnumerateArray().Select(e => e.GetString()!).ToArray();
+                Assert.DoesNotContain(pair, c => added.Contains(c));
+                Assert.True(meanings.TryGetProperty(string.Concat(pair), out _), $"{rec.Name} {string.Concat(pair)} 조합 뜻 없음");
+            }
+        }
+        Assert.True(checkedNames >= 50, $"오·야 이름 {checkedNames}명 — 비정상적으로 적다"); // 12/08 데이터 65명
+
+        // 1순위가 바뀐 이름: 五·冶 가 1순위이던 아홉 — 새 1순위를 손으로 적었다
+        foreach (var (name, first, second) in new[]
+        {
+            ("리오", 0x7406, 0x5A1B), ("종오", 0x937E, 0x5A1B), ("다야", 0x8336, 0x91CE), ("루야", 0x5C62, 0x91CE), ("마야", 0x746A, 0x91CE),
+            ("비야", 0x7435, 0x91CE), ("사야", 0x7D17, 0x91CE), ("시야", 0x6642, 0x91CE), ("유야", 0x67D4, 0x91CE),
+        })
+        {
+            var top = names.GetProperty(name).GetProperty("combos")[0];
+            Assert.Equal(Cp(first), top[0].GetString());
+            Assert.Equal(Cp(second), top[1].GetString());
+        }
+
+        // 사야: 冶 '풀무' 결로 쓴 대표 뜻('차근차근 단련해 가는')·서사('다듬고 가꾸어')를 손으로 고쳤다 — 원천 json 을 다시 지어도 돌아오지 않게 둘 다 본다
+        string Source(string file) => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", file)))!["사야"];
+        var saya = names.GetProperty("사야");
+        foreach (var text in new[] { saya.GetProperty("mean").GetString()!, saya.GetProperty("story").GetString()!, Source("creative-name-meanings.json"), Source("name-stories.json") })
+            foreach (var old in new[] { "단련", "다듬", "벼리", "빚어", "풀무" })
+                Assert.DoesNotContain(old, text);
+    }
+
     private static string Review20261208RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
