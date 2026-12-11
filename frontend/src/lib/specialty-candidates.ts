@@ -240,7 +240,8 @@ export function mapPureKoreanCandidate(c: PureKoreanCandidate, lastName: string)
     scoreLabel: PRONUNCIATION_SCORE_LABEL,
     tags: pureKoreanTags(c.toneFit),
     reasons: [],
-    phonologyNotes: [],
+    // 2026-12-08 결정 10-1 — 서버가 음운 노트를 싣는다(옛 화면은 [] 로 박아 3글자 밖 탭에 안내가 없었다)
+    phonologyNotes: Array.isArray(c.phonologyNotes) ? c.phonologyNotes : [],
   };
 }
 
@@ -287,7 +288,7 @@ export function mapCreativeCandidate(c: CreativeCandidate): SmartNameCandidate {
     scoreLabel: CREATIVE_SCORE_LABEL,
     tags: uniq([c.concept, c.surnameConnection].filter((t): t is string => typeof t === "string")),
     reasons: [],
-    phonologyNotes: [],
+    phonologyNotes: Array.isArray(c.phonologyNotes) ? c.phonologyNotes : [],
   };
 }
 

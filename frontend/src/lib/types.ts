@@ -169,6 +169,8 @@ export interface CreativeCandidate {
   genderTag: string;
   toneTag: string;
   surnameTailored: boolean;
+  /** 음운 노트 — 성 + 이름 전체(3글자와 같은 꼴, 점수·순서 무관 — 2026-12-08 결정 10-1). 옛 서버 응답에는 없다 */
+  phonologyNotes?: PhonologyNote[];
 }
 
 // ============================================================
@@ -225,6 +227,8 @@ export interface RequiredCharCandidate {
   fixedHanja: string | null;
   /** 이름 의미 — 이름 순서로 음절마다 훈 한 조각을 ' + '로 이은 것(예: "날랠 용 + 준걸 준", 한자가 없거나 한글로 두는 음절은 '{음절}(한글)') */
   meaning: string;
+  /** 음운 노트 — 성 + 이름 전체(3글자와 같은 꼴, 점수·순서 무관 — 2026-12-08 결정 10-1). 옛 서버 응답에는 없다 */
+  phonologyNotes?: PhonologyNote[];
 }
 
 // ============================================================
@@ -515,6 +519,8 @@ export interface RareSurnameCandidate {
   harmonyReason: string;
   /** 한자 옵션 목록 — 가로 스크롤 chip */
   hanjaOptions: string[];
+  /** 음운 노트 — 이름 안만(성씨 경계는 발음 분석·근거 줄이 말한다), 위치는 성 + 이름 기준. 점수·순서 무관(2026-12-08 결정 10-1). 옛 서버 응답에는 없다 */
+  phonologyNotes?: PhonologyNote[];
 }
 
 // ============================================================
@@ -552,6 +558,8 @@ export interface PureKoreanCandidate {
   /** "soft" | "strong" | "neutral" */
   toneFit: string;
   pronunciationScore: number;
+  /** 음운 노트 — 성 + 이름 전체(3글자와 같은 꼴, 점수·순서 무관 — 2026-12-08 결정 10-1). 옛 서버 응답에는 없다 */
+  phonologyNotes?: PhonologyNote[];
 }
 
 /** POST /recommendations/pure-korean 응답 */

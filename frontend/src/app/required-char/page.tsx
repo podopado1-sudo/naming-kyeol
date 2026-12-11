@@ -76,7 +76,8 @@ function wrapAsSmartResponse(
       POSITION_LABEL[c.position] ?? c.position,
       ...c.hanjaOptions,
     ],
-    phonologyNotes: [],
+    // 음운 노트 — 성 + 이름 전체(/search 필수 글자 탭과 같다, 2026-12-08 결정 10-1). 옛 응답에는 칸이 없다
+    phonologyNotes: Array.isArray(c.phonologyNotes) ? c.phonologyNotes : [],
     // 항렬자로 고른 한자·한글로 두는 음절(늘·별)을 '상세 보기'·저장에 싣는다 — /evaluate 가 카드와 같은 이름을 평가하게(그 밖의 글자 모드는 자동 배정이 카드와 같다)
     evaluateHanja: requiredCharEvaluateHanja(c.name, c.position, c.fixedHanja),
   }));

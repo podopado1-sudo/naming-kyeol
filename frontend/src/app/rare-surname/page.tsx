@@ -206,7 +206,8 @@ function buildRareResultData(
       tags: response.isRareSurname ? ["희귀 성씨"] : [],
       // 음절별 묶음(새 응답) — 옛 응답은 평평한 목록 한 묶음
       hanjaGroups: rareHanjaGroups(c.hanjaOptionsBySyllable, c.hanjaOptions),
-      phonologyNotes: [],
+      // 음운 노트 — 이름 안만(성씨 경계는 발음 분석이 말한다, 2026-12-08 결정 10-1). 옛 응답에는 칸이 없다
+      phonologyNotes: Array.isArray(c.phonologyNotes) ? c.phonologyNotes : [],
       // 성별 'none'·톤 'neutral'은 기본값이라 링크에서 뺀다. 시각은 날짜가 있을 때만(evaluateHref 규칙)
       evaluateHref: evaluateHref(
         {
