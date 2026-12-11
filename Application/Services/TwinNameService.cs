@@ -1,5 +1,6 @@
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
+using NameForm.Application.Engines.Data;
 using NameForm.Application.Engines.Utils;
 
 namespace NameForm.Application.Services;
@@ -64,6 +65,7 @@ public class TwinNameService : ITwinNameService
                 // 옛 호출은 한자를 넘기지 않아 음절별 표시 1순위 '한자 예'가 나와, 카드에 보인 한자와 점수의 한자가 달랐다.
                 var reasons = await _explanationEngine.GenerateReasonsAsync(
                     name, score.AestheticScore, score.HarmonyScore, score.AssignedHanja, request.LastName);
+                reasons = WithPureKoreanMeaning(name, reasons, score.AssignedHanja);
 
                 scoredNames.Add(new TwinCandidateDto
                 {
@@ -94,6 +96,24 @@ public class TwinNameService : ITwinNameService
             Id = Guid.NewGuid().ToString("N")[..12],
             NameSets = scoredSets
         };
+    }
+
+    /// <summary>
+    /// 순우리말 이름(/name 의 pk 와 같은 판정 — <see cref="PureKoreanNameEngine.IsPureKoreanSeoName(string)"/>)의 이유 줄에서 '한자 뜻 — …' 한 줄을 두 줄로 바꾼다(2026-12-08 결정 8-2):
+    /// '순우리말 — {/name 대표 뜻}' + '한자로 쓴다면(참고) — 娥凜(예쁠 아 + 찰 름)'. 옛 카드는 아름·여름·노을에 소리만 맞춘 한자의 훈('찰 름')을 이름 뜻처럼 적었다.
+    /// 참고 줄의 글자는 옛 '한자 뜻' 줄과 같은 점수의 배정 한자이고 훈도 같은 <see cref="HanjaData.GlossForReading"/> 이다. 다른 이름은 그대로 돌려준다. 점수·세트·순서는 바꾸지 않는다.
+    /// </summary>
+    private static List<string> WithPureKoreanMeaning(string name, List<string> reasons, IReadOnlyList<HanjaData.HanjaInfo?> assigned)
+    {
+        if (PureKoreanNameEngine.SeoMeaning(name) is not { Length: > 0 } meaning) return reasons;
+
+        var lines = new List<string> { $"순우리말 — {meaning}" };
+        var hanja = assigned.OfType<HanjaData.HanjaInfo>().ToList();
+        if (hanja.Count == name.Length) // 엔진이 모든 음절에 쓸 수 있는 한자가 있는 이름만 세트에 넣는다(TwinNameEngine.BuildCandidates)
+            lines.Add($"한자로 쓴다면(참고) — {string.Concat(hanja.Select(h => h.Character))}"
+                + $"({string.Join(" + ", hanja.Select((h, i) => HanjaData.GlossForReading(h.Meaning, name[i].ToString())))})");
+
+        return reasons.SelectMany(r => r.StartsWith("한자 뜻 — ", StringComparison.Ordinal) ? lines : new List<string> { r }).ToList();
     }
 
     /// <summary>한 이름이 결과 세트에 나올 수 있는 최대 횟수.</summary>

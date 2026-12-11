@@ -30,7 +30,18 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
     public static bool IsPureKoreanSeoName(string name, IReadOnlySet<string> include, IReadOnlySet<string> exclude)
         => include.Contains(name) || (DictionaryNameSet.Contains(name) && !exclude.Contains(name));
 
-    private static readonly Lazy<IReadOnlySet<string>> RuntimeExclude = new(LoadRuntimeExclude, LazyThreadSafetyMode.ExecutionAndPublication);
+    /// <summary>이름이 순우리말 이름(pk)인가 — 위와 같은 판정을 런타임의 가감 목록으로(/name 의 pk 칸과 같다). 쌍둥이 카드의 이유 줄이 쓴다(2026-12-08 결정 8-2).</summary>
+    public static bool IsPureKoreanSeoName(string name) => IsPureKoreanSeoName(name, SeoOverrides.Value.Include, SeoOverrides.Value.Exclude);
+
+    /// <summary>
+    /// 순우리말 이름(pk)의 뜻 — /name 대표 뜻(name-seo mean 과 같은 <see cref="CreativeMeaningData"/>), /name 에 실리지 않은 드문 이름(온결·도란 …)은 사전 풀이.
+    /// 순우리말 이름이 아니면 null. 사전 풀이를 먼저 쓰지 않는 까닭: 여름이 사전은 '여름처럼 활기찬', /name 은 '푸르고 생명력 넘치는'으로 갈린다.
+    /// </summary>
+    public static string? SeoMeaning(string name)
+        => IsPureKoreanSeoName(name) ? CreativeMeaningData.Get(name) ?? NameDictionary.FirstOrDefault(e => e.Name == name)?.Meaning : null;
+
+    private static readonly Lazy<(IReadOnlySet<string> Include, IReadOnlySet<string> Exclude)> SeoOverrides =
+        new(LoadRuntimeOverrides, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
     /// 런타임 순우리말 추천에서 빼는 이름 — data/pure-korean-name-overrides.json 의 exclude(/name pk 판정과 같은 목록, 2026-12-01 이름 품질 묶음).
@@ -38,13 +49,13 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
     /// 한자 이름으로 흔한데 '예쁘다+고운' 같은 민간 어원을 사실처럼 적는다. 사전에서는 지우지 않는다(pk 판정의 출발점 — 지우면 exclude 가 낡은 목록이 된다).
     /// 파일을 찾지 못하면 빈 목록(테스트가 산출물에 파일이 있는지와 이 목록이 14개인지 확인한다).
     /// </summary>
-    public static IReadOnlySet<string> RuntimeExcludedNames => RuntimeExclude.Value;
+    public static IReadOnlySet<string> RuntimeExcludedNames => SeoOverrides.Value.Exclude;
 
-    private static IReadOnlySet<string> LoadRuntimeExclude()
+    private static (IReadOnlySet<string> Include, IReadOnlySet<string> Exclude) LoadRuntimeOverrides()
     {
         var path = ResolveDataPath("pure-korean-name-overrides.json");
-        if (path == null) return new HashSet<string>(StringComparer.Ordinal);
-        return LoadSeoOverrides(File.ReadAllText(path)).Exclude;
+        if (path == null) return (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
+        return LoadSeoOverrides(File.ReadAllText(path));
     }
 
     private static string? ResolveDataPath(string fileName)
@@ -78,7 +89,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
 
         // 1. 이름 단위로 거른다 — 런타임 제외(한자어 낱말·한자 이름으로 흔한 이름), 사전 성별, 공용 관문(RejectReason).
         //    톤보다 먼저 거른다 — 톤으로 좁힌 목록이 개수를 채우는지(아래 2)는 관문을 지난 이름으로 세야 한다.
-        var exclude = RuntimeExclude.Value;
+        var exclude = RuntimeExcludedNames;
         var filtered = NameDictionary
             .Where(e => !exclude.Contains(e.Name))
             .Where(e => MatchesGender(e.GenderFit, normalizedGender))

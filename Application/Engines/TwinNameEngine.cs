@@ -467,11 +467,17 @@ public class TwinNameEngine : ITwinNameEngine
     // 패턴 2 — 공유의미 (보이는 훈이 모두 같은 테마의 훈 표에 — 자연·덕목)
     // ═══════════════════════════════════════════════════════════════
 
+    /// <summary>
+    /// 카드가 한자 훈을 이름의 뜻으로 보이는가 — 순우리말 이름(/name pk)은 카드에 한글 뜻을 보이고 한자는 '한자로 쓴다면(참고)'로 낮추므로
+    /// (TwinNameService, 2026-12-08 결정 8-2) 훈이 같은 테마라고 말하는 공유의미·공유톤 세트에는 넣지 않는다. 공유글자 세트에는 그대로 든다.
+    /// </summary>
+    private static bool ShowsHanjaMeaning(TwinCandidate c) => !PureKoreanNameEngine.IsPureKoreanSeoName(c.Name);
+
     private static IEnumerable<BuiltSet> SharedMeaningSets(List<TwinCandidate> candidates, int childCount)
     {
         foreach (var theme in MeaningThemeHuns.Keys)
         {
-            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Meaning == theme))).ToList();
+            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Meaning == theme) && ShowsHanjaMeaning(c))).ToList();
             for (int i = 0; i < MeaningSetsPerCategory && (i + 1) * childCount <= eligible.Count; i++)
                 yield return BuildSet(eligible.Skip(i * childCount).Take(childCount).ToList(), "공유의미",
                     $"'{theme}' 의미를 공유하는 이름 세트", "meaning");
@@ -492,7 +498,7 @@ public class TwinNameEngine : ITwinNameEngine
         foreach (var (tonePref, label, feel, skip) in tones)
         {
             if (skip) continue; // 요청 톤과 반대 톤 세트는 만들지 않는다(톤 요청이 세트를 바꾸는 자리 — 이름은 점수로만)
-            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Tone == tonePref))).ToList();
+            var eligible = ByScore(candidates.Where(c => c.AllAssigned((h, syllable) => ThemesOf(h, syllable).Tone == tonePref) && ShowsHanjaMeaning(c))).ToList();
             for (int i = 0; i < ToneSetsPerTone && (i + 1) * childCount <= eligible.Count; i++)
                 yield return BuildSet(eligible.Skip(i * childCount).Take(childCount).ToList(), "공유톤",
                     $"{label} 공유 — 한자 뜻이 모두 {feel} 결인 이름 세트", "tone");

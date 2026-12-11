@@ -1515,8 +1515,12 @@ public class OpsVerificationRegressionTests
             Assert.DoesNotContain(c.Reasons, r => r.StartsWith("한자 예 — "));
             if (assigned.Count == 0) continue;
             withHanja++;
-            var line = Assert.Single(c.Reasons, r => r.StartsWith("한자 뜻 — "));
-            var chars = line["한자 뜻 — ".Length..].Split(" — ")[0].Split(" + ").Select(OptionChar).ToList();
+            // 순우리말 이름(아름·여름 …)은 같은 배정 한자를 '한자로 쓴다면(참고) — 娥凜(…)' 줄에 적는다(2026-12-08 결정 8-2 — TwinPureKoreanReason1209Tests)
+            var reference = c.Reasons.SingleOrDefault(r => r.StartsWith("한자로 쓴다면(참고) — "));
+            var chars = reference != null
+                ? reference["한자로 쓴다면(참고) — ".Length..].Split('(')[0].Select(ch => ch.ToString()).ToList()
+                : Assert.Single(c.Reasons, r => r.StartsWith("한자 뜻 — "))["한자 뜻 — ".Length..].Split(" — ")[0].Split(" + ").Select(OptionChar).ToList();
+            Assert.NotEqual(reference != null, c.Reasons.Any(r => r.StartsWith("한자 뜻 — ")));
             Assert.Equal(assigned, chars);
             Assert.Equal(s.AestheticScore, c.AestheticScore);
         }
