@@ -169,23 +169,26 @@ public class PhonoNotes1209Tests
     [Fact]
     public async Task Smart_EveryTab_CarriesNotes_StandardIncluded()
     {
-        // /smart 응답 — standard(카드가 이미 PhonologyPill 을 그린다)·순우리말·창의·3글자는 성 + 이름 전체, 희귀 성씨 탭은 이름 안만.
+        // /smart 응답 — standard(카드가 이미 PhonologyPill 을 그린다)·순우리말·창의·3글자·필수 글자는 성 + 이름 전체, 희귀 성씨 탭은 이름 안만.
         // 2026-01-20 은 dump-gen 날짜 — standard 상위 10 에 김강리·김영린·이강리·이은리·박강리가 든다(2026-12-08 덤프)
         using var provider = BuildProvider();
         var seen = new HashSet<string>();
-        var inputs = new List<(string Surname, string Date, string Gender)>();
+        var inputs = new List<(string Surname, string Date, string Gender, string? Required)>();
         foreach (var s in new[] { "김", "이", "박" })
             foreach (var g in new[] { "male", "female", "none" })
-                inputs.Add((s, "2026-01-20", g));
-        inputs.Add(("피", "2025-03-02", "male"));
-        inputs.Add(("탁", "2025-03-02", "none"));
-        foreach (var (s, date, g) in inputs)
+                inputs.Add((s, "2026-01-20", g, null));
+        inputs.Add(("피", "2025-03-02", "male", null));
+        inputs.Add(("탁", "2025-03-02", "none", null));
+        // 필수 글자 탭은 요청에 필수 글자가 있을 때만 나온다(dump-gen 의 smart 격자에도 없다) — 김 + 끝 '령'(윤령 [율령])
+        inputs.Add(("김", "2025-03-02", "female", "령"));
+        foreach (var (s, date, g, required) in inputs)
         {
             using var scope = provider.CreateScope();
             var smart = scope.ServiceProvider.GetRequiredService<ISmartRecommendationService>();
             var r = await smart.GenerateSmartRecommendationsAsync(new SmartRecommendationRequestDto
             {
                 LastName = s, BirthDate = date, Gender = g, Tone = "neutral",
+                RequiredChar = required, RequiredCharPosition = required == null ? null : "last",
             });
             foreach (var cat in r.Categories)
                 foreach (var n in cat.Names)
@@ -198,6 +201,7 @@ public class PhonoNotes1209Tests
         Assert.Contains("standard:r_initial_after_final", seen);
         Assert.Contains(seen, k => k.StartsWith("pure-korean:", StringComparison.Ordinal));
         Assert.Contains(seen, k => k.StartsWith("creative:", StringComparison.Ordinal));
+        Assert.Contains("required-char:liquid_after_n", seen);
     }
 
     // ── API 응답 칸 ──────────────────────────────────────────────────────
