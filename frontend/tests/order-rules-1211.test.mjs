@@ -3,6 +3,7 @@
 // 셋 다 서버가 순서만 바꾼다. 화면에서 고정하는 것:
 //  - 화면이 응답을 다시 줄 세우지 않는다 — 점수순으로 세우면 규칙이 화면에서 사라진다(옮기는 함수를 실제로 돌려 보고, 화면 파일에 정렬이 없는지도 본다).
 //  - 점수가 더 높은 카드가 아래에 보이는 목록에만 안내 한 줄(lib/order-note) — 점수 차례 그대로인 목록·안내가 없는 탭에는 그리지 않는다.
+//    문장의 까닭은 그 목록에서 실제로 차례를 바꾼 것이어야 한다 — 서버가 차례를 정하는 줄까지 본다.
 //  - 사이트 문장 어디에도 '점수 높은 순'이라고 적지 않는다.
 // 표본 값은 지어낸 것이다.
 import "./resolve-ts.mjs";
@@ -66,8 +67,6 @@ const { mapResponse } = await import(pathToFileURL(modulePath).href);
 
 const card = (name, score, extra = {}) => ({ name, fullName: `김${name}`, meaning: "", score, tags: [], phonologyNotes: [], ...extra });
 const fullNames = (list) => list.map((c) => c.fullName);
-/** CategoryBanner 가 넘기는 값과 같은 꼴 */
-const shown = (cat) => cat.names.map((n) => (n.hasScore ? n.finalScore : null));
 
 // ------------------------------------------------------------ 순서
 test("/search 결과 — 서버 순서 그대로 그린다(1위보다 점수가 높은 2위도), Top Pick 은 응답의 topPick", () => {
@@ -120,49 +119,117 @@ test("추천 화면 파일에 후보를 줄 세우는 코드가 없다(/search �
 });
 
 // ------------------------------------------------------------ 안내 한 줄
-const NOTES = {
-  standard: "출생신고 통계도 함께 보고 순서를 정해서, 점수가 더 높은 이름이 아래에 있을 수 있어요",
-  "pure-korean": "비슷한 이름이 몰리지 않게 섞어 놓아서, 점수가 더 높은 이름이 아래에 있을 수 있어요",
-  "three-syllable": "사전에 모아 둔 이름을 먼저 놓고 비슷한 이름이 몰리지 않게 해서, 점수가 더 높은 이름이 아래에 있을 수 있어요",
-};
+const TAIL = ", 점수가 더 높은 이름이 아래에 있을 수 있어요";
+const STATS = `출생신고 통계도 함께 보고 순서를 정해서${TAIL}`;
+const MIX = `앞쪽 이름은 성별을 섞어 놓아서${TAIL}`;
+const CURATED = `사전에 모아 둔 이름을 먼저 놓고 비슷한 이름이 몰리지 않게 해서${TAIL}`;
+const MIX_SPREAD = `앞쪽 이름은 성별을 섞고 비슷한 이름이 몰리지 않게 해서${TAIL}`;
+const PURE = ["순우리말", "3글자"];
+const MIXED = ["혼합", "3글자"];
 
-test("순서 안내 — 위 카드보다 점수가 높은 카드가 아래에 있을 때만, 탭마다 그 까닭 한 줄", () => {
-  for (const [type, text] of Object.entries(NOTES)) {
-    assert.equal(scoreOrderNote(type, [82, 86, 84]), text, `${type}: 2위가 1위보다 높다`);
-    assert.equal(scoreOrderNote(type, [90, 80, 81]), text, `${type}: 3위가 2위보다 높다`);
-    assert.equal(scoreOrderNote(type, [90, 84, 84, 70]), null, `${type}: 점수 차례 그대로(같은 점수 포함)`);
-    assert.equal(scoreOrderNote(type, [84]), null);
-    assert.equal(scoreOrderNote(type, []), null);
-    assert.equal(scoreOrderNote(type, [null, null]), null, `${type}: 점수를 보이지 않는 카드뿐`);
-    assert.equal(scoreOrderNote(type, [80, null, 85]), text, `${type}: 점수 없는 카드는 건너뛰고 본다`);
+/** 카테고리 띠에 넘어가는 꼴 — 점수 null 은 점수를 보이지 않는 카드 */
+const catOf = (type, scores, tags = []) => ({ type, names: scores.map((s) => ({ hasScore: s != null, finalScore: s ?? 0, tags })) });
+
+test("순서 안내 — 위 카드보다 점수가 높은 카드가 아래에 있을 때만 한 줄", () => {
+  for (const [type, gender, tags, text] of [
+    ["standard", "male", [], STATS],
+    ["standard", "none", [], STATS],
+    ["pure-korean", "none", [], MIX],
+    ["three-syllable", "none", PURE, MIX_SPREAD],
+    ["three-syllable", "none", MIXED, CURATED],
+    ["three-syllable", "female", PURE, CURATED],
+  ]) {
+    const note = (scores) => scoreOrderNote(catOf(type, scores, tags), gender);
+    const label = `${type}·${gender}·${tags[0] ?? ""}`;
+    assert.equal(note([82, 86, 84]), text, `${label}: 2위가 1위보다 높다`);
+    assert.equal(note([90, 80, 81]), text, `${label}: 3위가 2위보다 높다`);
+    assert.equal(note([90, 84, 84, 70]), null, `${label}: 점수 차례 그대로(같은 점수 포함)`);
+    assert.equal(note([84]), null);
+    assert.equal(note([]), null);
+    assert.equal(note([null, null]), null, `${label}: 점수를 보이지 않는 카드뿐`);
+    assert.equal(note([80, null, 85]), text, `${label}: 점수 없는 카드는 건너뛰고 본다`);
+    assert.equal(note([85, null, 80]), null, `${label}: 점수 없는 카드를 0점으로 보지 않는다`);
   }
+});
+
+test("순서 안내의 까닭 — 성별 섞기는 성별 무관 요청의 순우리말·3글자 '순우리말' 유형에만 적는다", () => {
+  const up = [80, 79, 70, 78];
+  // 순우리말: 무관 요청의 1~3위 섞기만이 까닭이다(미룬 이름은 30개 안에 들지 않는다). 성별을 고른 요청에는 문장이 없다
+  for (const g of ["none", undefined, ""]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), MIX, String(g));
+  for (const g of ["male", "female"]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), null, g);
+  // 3글자: 섞는 것은 무관 + 순우리말 유형뿐
+  for (const g of ["none", undefined]) assert.equal(scoreOrderNote(catOf("three-syllable", up, PURE), g), MIX_SPREAD, String(g));
+  for (const g of ["male", "female"]) assert.equal(scoreOrderNote(catOf("three-syllable", up, PURE), g), CURATED, g);
+  for (const tags of [MIXED, ["한자", "3글자"], ["3글자"]]) assert.equal(scoreOrderNote(catOf("three-syllable", up, tags), "none"), CURATED, tags[0]);
+  // /search 3글자 탭은 세 유형이 함께다
+  const tab = catOf("three-syllable", up, PURE);
+  tab.names[2] = { ...tab.names[2], tags: MIXED };
+  assert.equal(scoreOrderNote(tab, "none"), CURATED);
 });
 
 test("순서 안내 — 세 규칙의 자리가 아닌 탭에는 순서가 어떻든 그리지 않는다", () => {
   for (const type of ["creative", "parent-based", "required-char", "dual-name", "twin", "rare-surname", "constructor", ""])
-    assert.equal(scoreOrderNote(type, [70, 90]), null, type);
+    for (const g of ["none", "male"]) assert.equal(scoreOrderNote(catOf(type, [70, 90]), g), null, `${type}·${g}`);
 });
 
 test("순서 안내 — 카드에 보이는 정수 점수로 본다(79.4 → 79.1 → 79.4 처럼 같은 79 로 보이면 안내하지 않는다)", () => {
   const cat = (scores) =>
     mapResponse({ lastName: "김", topPick: null, categories: [{ type: "pure-korean", label: "", engineUsed: "", names: scores.map((s, i) => card(`이름${i}`, s)) }] }).categories[0];
-  assert.equal(scoreOrderNote("pure-korean", shown(cat([79.4, 79.1, 79.4]))), null);
-  assert.equal(scoreOrderNote("pure-korean", shown(cat([79.4, 78.4, 78.6]))), NOTES["pure-korean"]);
-  // 카테고리 띠가 이 값을 넘기고, 설명 아래에 한 번만 그린다
-  const banner = stripComments(extractFunction("CategoryBanner"));
-  assert.match(banner, /scoreOrderNote\(\s*cat\.type,\s*cat\.names\.map\(\(n\) => \(n\.hasScore \? n\.finalScore : null\)\)\s*\)/);
-  assert.equal(banner.match(/\{orderNote\}/g)?.length, 1);
-  assert.ok(banner.indexOf("{orderNote}") > banner.indexOf("{cat.description}"));
+  assert.equal(scoreOrderNote(cat([79.4, 79.1, 79.4]), "none"), null);
+  assert.equal(scoreOrderNote(cat([79.4, 78.4, 78.6]), "none"), MIX);
 });
 
-test("순서 안내 — 짧고 사실만: 내부 문턱 숫자·순위 자랑·길흉·사람 검수 낱말이 없고, 한자 이름 순서는 서버가 출생 통계로 정한다", () => {
-  for (const [type, text] of Object.entries(NOTES)) {
-    assert.ok([...text].length <= 70, `${type}: ${[...text].length}자`);
-    assert.doesNotMatch(text, /\d|최고|1위|가장|검수|전문가|길한|흉|운이/, type);
+test("순서 안내 — 단독 화면 응답이 그대로 이어진다: 3글자는 유형 칩으로, 성별은 페이지가 넘긴 요청 값으로 가른다", () => {
+  const three = (nameType) =>
+    mapResponse(wrapThreeSyllableResponse([["아라별", 76.4], ["누리빛", 72.7], ["솔바람", 63.05], ["나래솔", 71.9]].map(([name, pronunciationScore]) => ({ name, fullName: `김${name}`, meaning: "", nameType, components: [], pronunciationScore, phonologyNotes: [] })), "김")).categories[0];
+  assert.equal(scoreOrderNote(three("pure-korean"), "none"), MIX_SPREAD);
+  assert.equal(scoreOrderNote(three("mixed"), "none"), CURATED);
+  assert.equal(scoreOrderNote(three("pure-korean"), "male"), CURATED);
+  // 띠가 카테고리와 요청 성별을 넘기고, 설명 아래에 한 번만 그린다
+  const banner = stripComments(extractFunction("CategoryBanner"));
+  assert.match(banner, /scoreOrderNote\(cat, gender\)/);
+  assert.equal(banner.match(/\{orderNote\}/g)?.length, 1);
+  assert.ok(banner.indexOf("{orderNote}") > banner.indexOf("{cat.description}"));
+  assert.match(stripComments(SR), /<CategoryBanner cat=\{activeCat\} gender=\{favoriteContext\?\.gender\} \/>/);
+  for (const [rel, query] of [["app/pure-korean/page.tsx", "q"], ["app/three-syllable/page.tsx", "q"], ["app/search/page.tsx", "query"]])
+    assert.match(stripComments(read(rel)), new RegExp(`favoriteContext=\\{\\{[^}]*gender: ${query}\\.gender\\b`), rel);
+});
+
+test("순서 안내 — 짧고 사실만: 내부 문턱 숫자·순위 자랑·길흉·사람 검수 낱말이 없다", () => {
+  for (const text of [STATS, MIX, CURATED, MIX_SPREAD]) {
+    assert.ok([...text].length <= 70, `${[...text].length}자: ${text}`);
+    assert.doesNotMatch(text, /\d|최고|1위|가장|검수|전문가|길한|흉|운이/, text);
   }
-  // '출생신고 통계도 함께 보고'의 근거 — 탭 순서·Top Pick 을 정하는 곳이 출생 통계를 읽는다. 바뀌면 문장도 다시 볼 것
-  const service = readFileSync(path.join(SRC, "..", "..", "Application", "Services", "SmartRecommendationService.cs"), "utf8");
-  assert.match(service, /NameGenderData\.NameCounts\(/);
+});
+
+// 문장이 말하는 까닭을 서버 코드가 실제로 하는지 — 차례를 정하는 줄 자체를 본다(보조 함수에 글자만 남아도 통과하지 않게). 깨지면 엔진만 고치지 말고 lib/order-note 의 문장도 다시 볼 것
+const cs = (rel) => stripComments(readFileSync(path.join(SRC, "..", "..", "Application", rel), "utf8").replace(/\r\n/g, "\n"));
+/** C# 멤버 하나의 본문 — `이름(` 선언부터 같은 들여쓰기의 다음 빈 줄까지 */
+function csMember(src, name) {
+  const m = new RegExp(`^    (?:public|private) static [^\\n]* ${name}\\([\\s\\S]*?(?:\\n\\s*\\n    (?=\\S)|\\n    \\}\\n)`, "m").exec(src);
+  assert.ok(m, `${name} 을 찾지 못했다`);
+  return m[0];
+}
+
+test("한자 이름 문장의 근거 — 탭 순서가 성별 노트와 요청 성별 출생 수로 정해진다", () => {
+  const svc = cs("Services/SmartRecommendationService.cs");
+  const task = svc.slice(svc.indexOf('RunSafeAsync("standard"'), svc.indexOf('"standard", "한자 이름"'));
+  assert.match(task, /names = names\s*\.OrderByDescending\(n => string\.IsNullOrEmpty\(n\.GenderNote\)\)/);
+  assert.match(task, /names = PromoteRequestedGenderTopTier\(names, gender\);/);
+  assert.match(csMember(svc, "PromoteRequestedGenderTopTier"), /\bQualifiesForTopTier\(n, gender\)/);
+  assert.match(csMember(svc, "QualifiesForTopTier"), /\bRequestedGenderBirths\(candidate\.Name, gender\) >= /);
+  assert.match(csMember(svc, "RequestedGenderBirths"), /NameGenderData\.NameCounts\(name, 1\)/);
+});
+
+test("순우리말·3글자 문장의 근거 — 성별 무관 1~3위 섞기, 사전 이름 먼저, 같은 글자 미루기", () => {
+  const pure = cs("Engines/PureKoreanNameEngine.cs");
+  assert.match(pure, /if \(normalizedGender == "none"\)\s*ordered = NoneGenderTopMix\.Arrange\(ordered, c => c\.GenderFit\b/);
+  const three = cs("Engines/ThreeSyllableEngine.cs");
+  // 섞기는 무관 + 순우리말 유형만 — lib/order-note 의 mixesGenders 와 같은 조건
+  assert.match(three, /if \(normalizedGender == "none" && nameType\.ToLower\(\) is not \("hanja" or "mixed"\)\)[^;]*(?:;\s*)?[^;]*\bNoneGenderTopMix\.Arrange\(\w+, c => c\.GenderTag\b/);
+  // 앞 갈래는 같은 묶음의 규칙 2 가 들어오기 전 코드, 뒤 갈래는 들어온 뒤 코드다
+  assert.match(three, /\.OrderByDescending\(c => curatedNames\.Contains\(c\.Name\)\)\s*\.ThenByDescending|\bcurated\w*(?:\.Concat\(curated\w*\))*\.Concat\(fallback\w*\)/);
+  assert.match(three, />= MaxFallbackPerFirstSyllable\)|\bSyllableSpread\.Split\(curated\b/);
 });
 
 // ------------------------------------------------------------ 거짓이 되는 문장

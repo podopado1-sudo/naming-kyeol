@@ -1352,18 +1352,15 @@ function CategoryTabs({
   );
 }
 
-function CategoryBanner({ cat }: { cat: UICategory }) {
+function CategoryBanner({ cat, gender }: { cat: UICategory; gender?: string }) {
   const iconOf: Record<string, string> = {
     standard: "漢",
     "pure-korean": "ㅎ",
     creative: "✦",
     "dual-name": "EN",
   };
-  // 점수가 더 높은 카드가 아래에 보이는 목록에만 한 줄(lib/order-note) — 카드에 보이는 정수 점수로 본다
-  const orderNote = scoreOrderNote(
-    cat.type,
-    cat.names.map((n) => (n.hasScore ? n.finalScore : null))
-  );
+  // 점수가 더 높은 카드가 아래에 보이는 목록에만 한 줄(lib/order-note) — 까닭은 요청 성별에 따라 다르다
+  const orderNote = scoreOrderNote(cat, gender);
   return (
     <div
       style={{
@@ -2118,6 +2115,7 @@ export function SmartResultPage({
   /**
    * 즐겨찾기에 함께 남길 요청 맥락(API 값) — /favorites에서 /evaluate로 다시 열 때
    * 같은 조건으로 평가되도록. 없으면 requestSummary.date만 출생일로 쓴다.
+   * 성별은 카테고리 띠의 순서 안내(lib/order-note)도 읽는다.
    */
   favoriteContext?: CandidateDetailContext;
 }) {
@@ -2304,7 +2302,7 @@ export function SmartResultPage({
           anchorRef={tabsRef}
         />
         <div style={{ ...SIDE_GUTTER, maxWidth: 920 + 48, margin: "0 auto" }}>
-          <CategoryBanner cat={activeCat} />
+          <CategoryBanner cat={activeCat} gender={favoriteContext?.gender} />
         </div>
         <CandidateList category={activeCat} onDetail={onCandidateDetail} />
 
