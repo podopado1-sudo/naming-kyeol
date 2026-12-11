@@ -122,13 +122,13 @@ public class NameQualityMeaning1201Tests
         Assert.DoesNotContain(reasons.Concat(ex.Strengths).Append(ex.MeaningNote), s => s.Contains("카테고리", StringComparison.Ordinal));
     }
 
-    // ── 필수 글자: 약자 양보는 보이는 글자만 바꾸고 음절을 풀에서 빼지 않는다 ──
+    // ── 필수 글자: 약자 양보는 대표 글자만 바꾸고 음절을 풀에서 빼지 않는다(카드 짝 한자는 2026-12-09부터 /evaluate 배정 — RequiredCharEvaluateParity1209Tests) ──
 
     private readonly RequiredCharEngine _required = new(new SajuCalculationService());
 
     [Theory]
     // 반박 검토(2026-12-01) 격자(김 · 음절 159 · first/last · 성별 3 · 출생일 14 = 13,356호출)에서 津·童·涯 weak 뒤 짝 음절 진·동·애가 풀(80칸)에서 통째로 빠졌다 —
-    // 서진(출생 25,535)·동현(9,253)·애진. 기점 8b8449c 에 있던 이름이 다시 나오고, 짝 한자는 약자가 아닌 글자(鎭·東·愛 …)다.
+    // 서진(출생 25,535)·동현(9,253)·애진. 기점 8b8449c 에 있던 이름이 다시 나오고, 짝 한자는 약자가 아닌 글자(眞·東·愛)다.
     [InlineData("서", "first", 2025, 3, 2, "서진", 0x6D25)]  // 津 나루
     [InlineData("현", "last", 2024, 3, 15, "동현", 0x7AE5)]  // 童 아이
     [InlineData("진", "last", 2024, 2, 15, "애진", 0x6DAF)]  // 涯 물가
@@ -145,14 +145,14 @@ public class NameQualityMeaning1201Tests
     [Fact]
     public void RankByReading_WeakHanja_YieldsShownGlyphOnly()
     {
-        // 津 이 그 음절의 최고점이어도 음절 점수는 그대로(9000)이고, 보이는 글자는 약자가 아닌 글자
+        // 津 이 그 음절의 최고점이어도 음절 점수는 그대로(9000)이고, 대표 글자는 약자가 아닌 글자
         var jin = HanjaData.FindByReading("진").Where(h => h.Reading == "진" && HanjaSelector.IsUsableNameHanja(h)).ToList();
         var (shown, score) = Assert.Single(RequiredCharEngine.RankByReading(jin, h => h.Character == "津" ? 9000 : 100));
         Assert.Equal(9000, score);
         Assert.NotEqual("津", shown.Character);
         Assert.False(HanjaData.IsWeakGivenNameHanja(shown.Character));
 
-        // 약자뿐인 음절은 약자를 그대로 보인다(대안이 없으면 양보할 곳이 없다)
+        // 약자뿐인 음절은 약자가 그대로 대표다(대안이 없으면 양보할 곳이 없다)
         var onlyWeak = jin.Where(h => HanjaData.IsWeakGivenNameHanja(h.Character)).ToList();
         Assert.True(onlyWeak.Count >= 2);
         var (weakShown, _) = Assert.Single(RequiredCharEngine.RankByReading(onlyWeak, h => h.Character == "震" ? 50 : 10));

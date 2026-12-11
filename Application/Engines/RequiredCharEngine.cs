@@ -209,7 +209,8 @@ public class RequiredCharEngine : IRequiredCharEngine
 
         allHanja = FilterGenderTone(allHanja, gender, tone);
 
-        // 발음별 대표 한자 + 정렬 — RankByReading(약자는 보이는 글자에서만 양보하고, 음절 줄 세우기는 약자 포함 최고점)
+        // 발음별 대표 한자 + 정렬 — RankByReading(약자는 대표 글자에서만 양보하고, 음절 줄 세우기는 약자 포함 최고점).
+        // 여기서는 음절(Reading)과 점수만 쓴다 — 카드에 보이는 짝 한자는 대표 글자가 아니라 위 PartnerHanja(/evaluate 배정)다.
         var rankedByReading = RankByReading(allHanja,
             h => CalcPersonalizedScore(h, lackingElements, strongElements, gender, tone));
 
@@ -375,9 +376,11 @@ public class RequiredCharEngine : IRequiredCharEngine
 
     /// <summary>
     /// 짝 음절 후보를 독음마다 하나로 모아 점수순으로 줄 세운다.
+    /// 필수 글자 카드는 2026-12-09(결정 3 안 S)부터 이 함수의 글자(<c>hanja</c>)를 보이지 않는다 — 카드 짝 한자는 <see cref="HanjaSelector.Select"/> 배정(/evaluate 와 같은 글자)이고,
+    /// 이 글자는 그 배정이 빌 때의 예비일 뿐이다(사전의 짝 음절 462 × 성별 3 × 용신 없음·다섯 8,316칸에서 빈 배정 0). 카드에 쓰는 것은 음절과 줄 세우는 점수다.
     /// <list type="bullet">
-    /// <item>보이는 글자(<c>hanja</c>)는 약한 한자(嬪 아내·眼 눈·津 나루·涯 물가)가 같은 독음에 대안이 있으면 양보한다 — 대안 가운데 점수가 가장 높은 글자.</item>
-    /// <item>줄 세우는 점수(<c>score</c>)는 그 독음의 쓸 수 있는 글자 전체(약자 포함) 최고점이다 — 약자 양보는 보이는 글자만 바꾸고 음절을 풀(80칸) 밖으로 밀지 않는다(발음 소실 없음).</item>
+    /// <item>대표 글자(<c>hanja</c>)는 약한 한자(嬪 아내·眼 눈·津 나루·涯 물가)가 같은 독음에 대안이 있으면 양보한다 — 대안 가운데 점수가 가장 높은 글자.</item>
+    /// <item>줄 세우는 점수(<c>score</c>)는 그 독음의 쓸 수 있는 글자 전체(약자 포함) 최고점이다 — 약자 양보는 대표 글자만 바꾸고 음절을 풀(80칸) 밖으로 밀지 않는다(발음 소실 없음).</item>
     /// </list>
     /// 2026-12-01 이름 품질 묶음: 옛 코드는 양보한 대표 글자의 점수로 음절을 줄 세워, 津·涯·童·微 를 weak 로 넣자 그 글자가 용신 오행(+350)을 주던 날짜에
     /// 진·애·동·미가 풀에서 통째로 빠졌다 — 김 + 서 첫 자리 2025-03-02 에서 진 15위(津 水) → 190위(鎭 金), 김·음절 159·성별 3·출생일 14 격자(13,356호출)에서
@@ -497,7 +500,8 @@ public class RequiredCharEngine : IRequiredCharEngine
     /// <summary>
     /// 결과 순서의 '실명'(요청 성별) — 성별을 고른 요청은 그 성별 출생이 <see cref="RealNameMinBirths"/>명 이상인 이름, 무관(none)은 <see cref="IsRealName"/>(남녀 합).
     /// 2026-12-09 결정 1 안 A: 남녀 합으로 보면 여아 요청 1~3위에 주철(남 17·여 0)·선철(남 16)·해철(남 19), 여아 '수' 끝 3위 선수(남 16·여 0)가 지수(여 7,857) 위, 남아 '자' 끝 1위 유자(여 15·남 0)였다.
-    /// 순서의 첫 열쇠에만 쓴다 — 거르지 않으니 후보 집합·개수·빈 결과는 그대로다. 문턱 10 은 결정 12 로 그대로.
+    /// 순서의 첫 열쇠에만 쓴다 — 거르지 않으니 자르기 전 후보 집합과 호출별 개수·빈 결과는 그대로다. 다만 상한(50개, any 는 자리마다 35개)에 걸린 호출은
+    /// 상한 안에 드는 이름이 바뀔 수 있다(덤프에서 50개를 채운 3,706호출 중 540 — any 516·first 12·last 12). 문턱 10 은 결정 12 로 그대로.
     /// </summary>
     public static bool IsRealNameForGender(string name, string? gender)
     {
