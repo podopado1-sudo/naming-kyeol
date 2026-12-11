@@ -231,7 +231,7 @@ function defaultDualList(surname, gender) {
 const DEFAULT_CASES = ["김", "남궁"].flatMap((surname) => ["none", "male", "female"].map((g) => [surname, g]));
 
 /**
- * 서버가 실제로 준 기본 목록(성 김·2025-03-02·영어 이름 비움 — dump-gen 이중 이름 격자, 2026-12-08 결정 11-1 재덤프 · 김·이·박·최·허 같음).
+ * 서버가 실제로 준 기본 목록(성 김·2025-03-02·영어 이름 비움 — dump-gen 이중 이름 격자, 2026-12-08 결정 11-1 재덤프 · 김·박·최·허 같음, 이는 성과 같은 첫 글자라 이안이 빠진다).
  * 백엔드 NameQualityGate1201Tests.DualDefaultList_Kim_MatchesFrontendSimulation 이 같은 목록을 엔진으로 고정한다 — 엔진을 고치면 둘을 함께 고칠 것.
  * 결정 11-1 전(지도 순서 앞 20개)은 남아 필립·요한·피터 …, 여아 소피아·올리비아·한나 …, 무관 필립·요한·피터 …(남 14·여 6)였다
  */

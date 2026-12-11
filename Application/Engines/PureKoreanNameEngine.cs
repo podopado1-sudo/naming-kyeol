@@ -425,7 +425,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             new("새봄", "새봄처럼 싱그러운", "새+봄 — 새로운 봄", "female", "soft"),
             new("햇살", "햇살처럼 따뜻하고 밝은", "햇살 — 해의 빛줄기", "female", "soft"),
             new("하늘빛", "하늘빛처럼 맑고 푸른", "하늘+빛 — 하늘의 색깔", "female", "soft"),
-            new("이삭", "이삭처럼 풍요로운", "이삭 — 곡식의 알맹이 부분", "male", "neutral"),
+            new("이삭", "알차게 여문 이삭처럼 풍요로운", "이삭 — 곡식의 알맹이 부분", "male", "neutral"),
             new("마리", "고운 마리처럼 아름다운", "마리 — 머리카락의 옛 순우리말", "female", "soft"),
             new("노리", "노래하듯 즐거운", "노리 — 놀이, 노래의 옛말", "female", "soft"),
             new("아리", "아리땁고 고운", "아리 — 아름답다의 옛 순우리말 어근", "female", "soft"),
