@@ -30,6 +30,7 @@ import {
   useIsFavorite,
 } from "@/lib/favorites";
 import { josa } from "@/lib/josa";
+import { scoreOrderNote } from "@/lib/order-note";
 import { isHangulOnlySyllable, normalizeSpecialtyTags } from "@/lib/specialty-candidates";
 import type { CandidateDetailContext } from "@/lib/useCandidateDetail";
 import type {
@@ -1351,13 +1352,15 @@ function CategoryTabs({
   );
 }
 
-function CategoryBanner({ cat }: { cat: UICategory }) {
+function CategoryBanner({ cat, gender }: { cat: UICategory; gender?: string }) {
   const iconOf: Record<string, string> = {
     standard: "漢",
     "pure-korean": "ㅎ",
     creative: "✦",
     "dual-name": "EN",
   };
+  // 점수가 더 높은 카드가 아래에 보이는 목록에만 한 줄(lib/order-note) — 까닭은 요청 성별에 따라 다르다
+  const orderNote = scoreOrderNote(cat, gender);
   return (
     <div
       style={{
@@ -1383,6 +1386,8 @@ function CategoryBanner({ cat }: { cat: UICategory }) {
           style={{
             width: 32,
             height: 32,
+            // 안내 줄이 길어 휴대폰 폭에서 줄이 바뀔 때 네모가 눌리지 않게
+            flexShrink: 0,
             borderRadius: "var(--radius-sm)",
             background: "var(--color-surface)",
             color: "var(--color-teal)",
@@ -1416,6 +1421,17 @@ function CategoryBanner({ cat }: { cat: UICategory }) {
           >
             {cat.description}
           </div>
+          {orderNote && (
+            <div
+              style={{
+                fontSize: 13,
+                color: "var(--color-text-2)",
+                marginTop: 2,
+              }}
+            >
+              {orderNote}
+            </div>
+          )}
         </div>
       </div>
       {/* 내부 엔진 클래스 이름(by {cat.engineUsed})은 그리지 않는다 — 사용자에게 뜻이 없고 구현 이름이 드러난다(2026-10-28) */}
@@ -2099,6 +2115,7 @@ export function SmartResultPage({
   /**
    * 즐겨찾기에 함께 남길 요청 맥락(API 값) — /favorites에서 /evaluate로 다시 열 때
    * 같은 조건으로 평가되도록. 없으면 requestSummary.date만 출생일로 쓴다.
+   * 성별은 카테고리 띠의 순서 안내(lib/order-note)도 읽는다.
    */
   favoriteContext?: CandidateDetailContext;
 }) {
@@ -2285,7 +2302,7 @@ export function SmartResultPage({
           anchorRef={tabsRef}
         />
         <div style={{ ...SIDE_GUTTER, maxWidth: 920 + 48, margin: "0 auto" }}>
-          <CategoryBanner cat={activeCat} />
+          <CategoryBanner cat={activeCat} gender={favoriteContext?.gender} />
         </div>
         <CandidateList category={activeCat} onDetail={onCandidateDetail} />
 

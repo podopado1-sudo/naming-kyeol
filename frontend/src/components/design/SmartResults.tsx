@@ -122,23 +122,7 @@ export function SmartResults({
                   같은 기준이라도 이름의 결은 카테고리마다 다르게 드러나요.
                 </p>
               </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: "var(--color-text-3)",
-                  letterSpacing: "0.08em",
-                }}
-              >
-                정렬:{" "}
-                <span
-                  style={{
-                    color: "var(--color-navy)",
-                    fontWeight: 600,
-                  }}
-                >
-                  균형점수 높은 순 ↓
-                </span>
-              </div>
+              {/* 옛 '정렬: 균형점수 높은 순 ↓' 는 지웠다 — 서버는 점수만으로 줄 세우지 않는다(2026-12-11, lib/order-note) */}
             </div>
             <div style={{ marginTop: 16, overflowX: "auto" }}>
               <CategoryTabs
