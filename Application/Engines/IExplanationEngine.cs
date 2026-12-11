@@ -12,7 +12,7 @@ public interface IExplanationEngine
     /// <summary>
     /// 기본 추천 이유 3줄 생성 (하위 호환)
     /// </summary>
-    /// <param name="lastName">성씨 — 주면 음령오행 줄을 조화 발음오행 점수와 같은 범위(성 + 이름)로 판정한다(2026-11-27). 없으면 이름 글자끼리만.</param>
+    /// <param name="lastName">성씨 — 주면 음령오행 줄을 조화 발음오행 점수와 같은 범위(성씨 끝 글자 + 이름)로 판정한다(2026-11-27, 복성 안 쌍은 2026-12-08 결정 10-2 로 뺌). 없으면 이름 글자끼리만.</param>
     Task<List<string>> GenerateReasonsAsync(
         string name,
         int aestheticScore,

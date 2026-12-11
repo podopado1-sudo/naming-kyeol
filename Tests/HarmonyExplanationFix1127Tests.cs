@@ -251,7 +251,8 @@ public class HarmonyExplanationFix1127Tests
         foreach (var name in Names)
             foreach (var lastName in Surnames)
             {
-                var chain = (lastName + name).Select(ch => KoreanUtils.GetEumryeongFiveElement(ch)).ToList();
+                // 사슬은 성씨 끝 글자에서 시작한다(2026-12-08 결정 10-2 — 남궁 → 궁·황보 → 보)
+                var chain = (lastName[^1..] + name).Select(ch => KoreanUtils.GetEumryeongFiveElement(ch)).ToList();
                 var pairs = Enumerable.Range(0, chain.Count - 1).Select(i => chain[i] + chain[i + 1]).ToList();
                 bool anyKe = pairs.Any(Ke.Contains);
                 bool anySheng = pairs.Any(Sheng.Contains);

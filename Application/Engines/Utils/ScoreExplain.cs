@@ -245,13 +245,16 @@ public static class ScoreExplain
     }
 
     /// <summary>
-    /// 발음오행 25 — 성 + 이름 첫소리의 음령오행 사슬, 이음마다 상생 100 · 같은 오행 65 · 그 밖 55 · 상극 20 · 모름 60, 모두 상생이면 +10, 평균 ×0.25
+    /// 발음오행 25 — 성씨 끝 글자 + 이름 첫소리의 음령오행 사슬, 이음마다 상생 100 · 같은 오행 65 · 그 밖 55 · 상극 20 · 모름 60, 모두 상생이면 +10, 평균 ×0.25.
+    /// <paramref name="chainText"/> 는 <see cref="KoreanUtils.EumryeongChain"/>(외자 성이면 성 + 이름 그대로). 복성은 사슬이 성씨 끝 글자에서 시작한다고
+    /// 머리말이 말한다(<paramref name="compoundSurname"/> — 2026-12-08 결정 10-2)
     /// </summary>
-    public static string PronunciationElement(string fullName, IReadOnlyList<string?> elements, IReadOnlyList<int> relationScores, bool allSheng, int score)
+    public static string PronunciationElement(
+        string chainText, IReadOnlyList<string?> elements, IReadOnlyList<int> relationScores, bool allSheng, int score, bool compoundSurname = false)
     {
         if (elements.Count < 2)
             return $"이음이 없어 기본값 {score}점이에요.";
-        string chain = string.Join(" → ", fullName.Select((c, i) => $"{c} {elements[i] ?? "?"}"));
+        string chain = string.Join(" → ", chainText.Select((c, i) => $"{c} {elements[i] ?? "?"}"));
         var links = new List<string>();
         for (int i = 0; i < relationScores.Count; i++)
         {
@@ -268,7 +271,8 @@ public static class ScoreExplain
         double avg = relationScores.Average();
         string avgText = avg % 1 == 0 ? $"{avg:0}" : $"{avg:0.#}";
         string bonus = allSheng ? ", 모두 상생이라 10을 더해" : "";
-        return $"성과 이름의 첫소리 오행을 이으면 {chain}{ElementCopula(elements[^1])}. " +
+        string head = compoundSurname ? "성씨 끝 글자와 이름의 첫소리 오행을 이으면" : "성과 이름의 첫소리 오행을 이으면";
+        return $"{head} {chain}{ElementCopula(elements[^1])}. " +
                $"이음 점수는 {string.Join(" · ", links)}이고 평균 {avgText}{bonus} → 25점 만점으로 {score}점이에요. " +
                "앞이 뒤를 낳는 상생 100 · 같은 오행 65 · 그 밖(거꾸로 낳거나 누르는 관계 포함) 55 · 앞이 뒤를 누르는 상극 20으로 봐요.";
     }

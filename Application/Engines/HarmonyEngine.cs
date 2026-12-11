@@ -491,12 +491,14 @@ public class HarmonyEngine : IHarmonyEngine
 
     private int CalculatePronunciationElementScore(string lastName, string name, List<string> notes, HarmonyExplain explain)
     {
-        var fullName = lastName + name;
-        var elements = fullName.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
+        // 사슬은 성씨 끝 글자 + 이름(2026-12-08 결정 10-2 — 복성의 성씨 안 쌍은 세지 않는다). 설명 줄과 같은 함수다
+        var chainText = KoreanUtils.EumryeongChain(lastName, name);
+        bool compoundSurname = lastName is { Length: > 1 };
+        var elements = chainText.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
 
         if (elements.Count < 2)
         {
-            explain.PronunciationElement = ScoreExplain.PronunciationElement(fullName, elements, Array.Empty<int>(), false, 13);
+            explain.PronunciationElement = ScoreExplain.PronunciationElement(chainText, elements, Array.Empty<int>(), false, 13, compoundSurname);
             return 13; // 50% of 25
         }
 
@@ -521,7 +523,7 @@ public class HarmonyEngine : IHarmonyEngine
 
         int score = (int)(avg * 0.25); // 25점 만점
         score = Math.Max(0, Math.Min(25, score));
-        explain.PronunciationElement = ScoreExplain.PronunciationElement(fullName, elements, relations, allSheng, score);
+        explain.PronunciationElement = ScoreExplain.PronunciationElement(chainText, elements, relations, allSheng, score, compoundSurname);
         return score;
     }
 

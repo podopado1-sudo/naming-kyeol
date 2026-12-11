@@ -31,7 +31,7 @@ public class ExplanationEngine : IExplanationEngine
         if (!string.IsNullOrEmpty(pronEvidence))
             reasons.Add($"발음 {PronunciationPoints(name)}/30 — {pronEvidence}");
 
-        // 음령오행 (상생/상극/동일) — 조화 발음오행 점수와 같은 판정·같은 범위(성씨를 받으면 성 + 이름)
+        // 음령오행 (상생/상극/동일) — 조화 발음오행 점수와 같은 판정·같은 범위(성씨를 받으면 성씨 끝 글자 + 이름)
         var ohaeng = AnalyzeOhaeng(name, lastName);
         if ((ohaeng.Strength ?? ohaeng.Caution) is { } ohaengLine)
             reasons.Add(ohaengLine);
@@ -498,7 +498,8 @@ public class ExplanationEngine : IExplanationEngine
 
     /// <summary>
     /// 음령오행 줄 — 조화 발음오행 점수(HarmonyEngine.CalculatePronunciationElementScore)와 같은 판정(<see cref="KoreanUtils.GetEumryeongRelation"/>)·
-    /// 같은 범위(성씨를 받으면 성 + 이름 사슬, 없으면 이름만)로 만든다(2026-11-27).
+    /// 같은 범위(<see cref="KoreanUtils.EumryeongChain"/> — 성씨를 받으면 성씨 끝 글자 + 이름, 없으면 이름만)로 만든다(2026-11-27).
+    /// 복성의 성씨 안 쌍은 보지 않는다(2026-12-08 결정 10-2 — 제갈동하에 늘 붙던 '상극 — 金(ㅈ) ✕ 木(ㄱ)'은 이름과 무관했다).
     /// 옛 줄은 이름 두 글자만 보고 역방향도 '상생 … 역방향'(강점)·'상극'(참고)으로 써서, 강점 '상생'과 발음오행 13/25(김서윤 — 木→金→土 모두 무관)가 함께 떴다.
     /// <list type="bullet">
     /// <item>정방향 상극 쌍이 하나라도 있으면 참고 '음령오행 상극 — 앞 ✕ 뒤'(점수 20), 강점 없음</item>
@@ -510,7 +511,7 @@ public class ExplanationEngine : IExplanationEngine
     private static OhaengFinding AnalyzeOhaeng(string name, string? lastName)
     {
         if (string.IsNullOrEmpty(name)) return default;
-        var chain = (lastName ?? string.Empty) + name;
+        var chain = KoreanUtils.EumryeongChain(lastName, name);
         if (chain.Length < 2) return default;
 
         var elements = chain.Select(KoreanUtils.GetEumryeongFiveElement).ToList();

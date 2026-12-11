@@ -194,7 +194,9 @@ public class ScoreExplain1208Tests
             var links = Regex.Matches(pe, @"→[^ ]+ (?<v>\d+)\(").Select(m => Int(m, "v")).ToList();
             if (links.Count > 0)
             {
-                Assert.Equal(last.Length + name.Length - 1, links.Count);
+                // 사슬 = 성씨 끝 글자 + 이름이라 이음 수는 이름 글자 수와 같다(복성 남궁도 — 2026-12-08 결정 10-2)
+                Assert.Equal(name.Length, links.Count);
+                Assert.StartsWith(last.Length > 1 ? $"성씨 끝 글자와 이름의 첫소리 오행을 이으면 {last[^1]} " : $"성과 이름의 첫소리 오행을 이으면 {last} ", pe);
                 peLinks++;
                 double avg = links.Average();
                 if (pe.Contains("모두 상생")) avg = Math.Min(100, avg + 10);

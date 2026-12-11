@@ -18,6 +18,7 @@ namespace NameForm.Tests;
 /// ⚠️ <see cref="Reference"/> 는 2026-11-19(커밋 4e26e0e)의 산식 사본이다. 엔진을 손보다 이 테스트가 깨지면 사본을 고치지 말고 엔진을 다시 볼 것.
 /// 조화 산식을 일부러 바꾸는 날에만(사용자 결정) 같은 커밋에서 사본을 함께 고친다.
 /// 고친 날: 2026-11-27 수리사격을 통용 원형이정으로(사용자 결정 — <c>Reference.Suri</c> 의 네 격 식만, 노트 문장·배점·나머지 축은 그대로).
+/// 2026-12-11 발음오행 사슬을 성씨 끝 글자에서 시작(사용자 결정 10-2 — <c>Reference.PronunciationElement</c> 의 사슬 한 줄만. 격자의 남궁·황보 행만 바뀌고 외자 성 행은 그대로).
 /// </summary>
 public class HarmonyAutoPathPinTests
 {
@@ -388,8 +389,9 @@ public class HarmonyAutoPathPinTests
 
         private static int PronunciationElement(string lastName, string name, List<string> notes)
         {
-            var fullName = lastName + name;
-            var elements = fullName.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
+            // 2026-12-11 결정 10-2 — 복성은 성씨 안 쌍을 세지 않는다(사본도 검사 대상 함수 EumryeongChain 을 부르지 않고 따로 자른다)
+            var chain0 = (lastName.Length > 1 ? lastName.Substring(lastName.Length - 1) : lastName) + name;
+            var elements = chain0.Select(KoreanUtils.GetEumryeongFiveElement).ToList();
 
             if (elements.Count < 2)
                 return 13;

@@ -306,6 +306,16 @@ public static class KoreanUtils
     public static bool HasEumryeongMatch(string name, string fiveElement)
         => name.Any(c => GetEumryeongFiveElement(c) == fiveElement);
 
+    /// <summary>
+    /// 음령오행 사슬을 이룰 글자 — 성씨의 마지막 글자 + 이름(성씨가 없으면 이름만). 조화 발음오행 점수(HarmonyEngine)와 설명 줄
+    /// (ExplanationEngine 강점·참고·추천 이유)이 함께 쓰는 사슬의 시작이다(2026-12-08 사용자 결정 10-2).
+    /// 복성(제갈·황보·사공·서문)의 성씨 안 쌍은 어떤 이름을 지어도 같은 값이라 세지 않는다 — 옛 사슬(성 전체 + 이름)은 제갈·황보·사공 이름마다
+    /// '상극 — 金(ㅈ) ✕ 木(ㄱ)' 꼴을, 서문은 거의 모든 이름에 '상생 — 金(ㅅ) → 水(ㅁ)'을 달고 점수에도 넣었다. 외자 성은 옛 사슬과 같다.
+    /// 쌍둥이(TwinNameEngine.NameScore)·희귀 성씨(RareSurnameEngine.BoundaryTerms)의 성 ↔ 이름 첫 글자 음령오행도 성씨 끝 글자에서 시작한다(같은 규칙).
+    /// </summary>
+    public static string EumryeongChain(string? lastName, string name)
+        => string.IsNullOrEmpty(lastName) ? name : lastName[^1] + name;
+
     /// <summary>음령오행 두 소리(앞 → 뒤)의 관계. <see cref="GetEumryeongRelation"/> 참고.</summary>
     public enum EumryeongRelation
     {
