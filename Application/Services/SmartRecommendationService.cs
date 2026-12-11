@@ -109,7 +109,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                 AestheticScore = c.AestheticScore,
                 HarmonyScore = c.HarmonyScore,
                 GenderNote = NamingPrinciples.GenderLeanLabel(c.Name, gender),
-                Tags = BuildStandardTags(c)
+                Tags = BuildStandardTags(c),
+                PhonologyNotes = PhonologyNoteDto.FromNotes(KoreanUtils.DescribePhonology(lastName + c.Name)) // 2026-12-08 결정 10-1 — 성 + 이름 전체, 점수·순서 무관
             }).ToList();
 
             // 반대 성별로 기우는 이름(GenderNote)은 목록 하단으로 — 1위/상위 차단,
@@ -133,7 +134,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                     FullName = lastName + c.Name,
                     Meaning = c.Meaning,
                     Score = c.PronunciationScore,
-                    Tags = new List<string> { c.GenderFit, c.ToneFit, "순우리말" }
+                    Tags = new List<string> { c.GenderFit, c.ToneFit, "순우리말" },
+                    PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes)
                 }).ToList();
 
                 AddCategory(categoryResults, lockObj, "pure-korean", "순우리말 이름", "PureKoreanNameEngine", names);
@@ -153,7 +155,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                     Meaning = c.Meaning,
                     Story = string.IsNullOrWhiteSpace(c.Story) ? null : c.Story,
                     Score = Math.Round(c.CreativityScore, 1),
-                    Tags = new List<string> { c.Concept, c.SurnameConnection }
+                    Tags = new List<string> { c.Concept, c.SurnameConnection },
+                    PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes)
                 }).ToList();
 
                 AddCategory(categoryResults, lockObj, "creative", "창의적 작명", "CreativeNamingEngine", names);
@@ -183,13 +186,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                         Score = Math.Round(c.PronunciationScore, 1),
                         Tags = new List<string> { c.NameType, "3글자" }
                             .Concat(c.Components).ToList(),
-                        PhonologyNotes = c.PhonologyNotes.Select(n => new PhonologyNoteDto
-                        {
-                            Id = n.Id,
-                            Name = n.Name,
-                            Message = n.Message,
-                            Position = n.Position
-                        }).ToList()
+                        PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes)
                     }).ToList();
 
                     threeSyllableParts[capturedIndex] = names; // 자리마다 작업 하나만 쓴다
@@ -302,7 +299,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                             c.FixedHanja != null ? $"항렬:{c.FixedHanja}" : $"필수:{c.RequiredChar}",
                             c.Position
                         }
-                        .Concat(c.HanjaOptions).ToList()
+                        .Concat(c.HanjaOptions).ToList(),
+                    PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes)
                 }).ToList();
 
                 AddCategory(categoryResults, lockObj, "required-char", label, "RequiredCharEngine", names);
@@ -354,7 +352,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                 Reasons = new[] { $"성씨와의 발음 조화 {c.HarmonyScore}점" }
                     .Concat(c.HarmonyReason.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                     .ToList(),
-                Tags = new List<string> { "희귀성씨", $"발음 조화:{c.HarmonyScore}" }
+                Tags = new List<string> { "희귀성씨", $"발음 조화:{c.HarmonyScore}" },
+                PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes) // 이름 안만 — 성씨 경계는 근거 줄(HarmonyReason)이 말한다
             }).ToList();
 
             AddCategory(categoryResults, lockObj, "rare-surname", "특이 성씨 최적화", "RareSurnameEngine", rareSurnameNames);

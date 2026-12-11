@@ -1,3 +1,5 @@
+using NameForm.Application.Engines.Utils;
+
 namespace NameForm.Application.Engines;
 
 /// <summary>
@@ -105,6 +107,12 @@ public class RareSurnameCandidate
     /// 나머지는 표시 순서(HanjaSelector.TopForDisplay). 쓸 한자가 없는 음절은 빈 목록
     /// </summary>
     public List<RareSyllableHanja> HanjaOptionsBySyllable { get; set; } = new();
+
+    /// <summary>
+    /// 음운 노트 — 이름 안만(<c>KoreanUtils.DescribeNamePhonology</c> — 위치는 성 + 이름 기준). 성씨 ↔ 이름 경계는 이 엔진의 '발음 분석'·근거 줄(HarmonyReason)이
+    /// 이미 말해 싣지 않는다(같은 말 두 번 금지). 점수·순서와 무관한 참고 안내(2026-12-08 결정 10-1)
+    /// </summary>
+    public List<PhonologyNote> PhonologyNotes { get; set; } = new();
 }
 
 /// <summary>희귀 성씨 후보 한 음절의 한자 옵션</summary>

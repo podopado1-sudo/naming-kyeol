@@ -396,7 +396,11 @@ public static class KoreanUtils
     /// Joint 특성(받침+초성 조합) + Vowel 특성(모음 시퀀스) 모두 포함.
     /// </summary>
     /// <param name="fullName">성씨 포함 또는 이름만, 한글 문자열.</param>
-    /// <returns>특성 노트 목록. 특성이 없으면 빈 리스트.</returns>
+    /// <returns>특성 노트 목록. 특성이 없으면 빈 리스트. 같은 특성은 처음 경계 하나만(2026-12-08 — 문장이 같아 카드에 두 번 싣지 않는다).</returns>
+    /// <remarks>
+    /// 2026-12-08 결정 10-1 부터 3글자 엔진만이 아니라 standard(/smart 한자 이름 탭)·순우리말·창의·필수 글자 후보도 성 + 이름 전체로 이 함수를 부른다.
+    /// 희귀 성씨는 <see cref="DescribeNamePhonology"/>(이름 안만). 노트는 점수·순서에 쓰지 않는다.
+    /// </remarks>
     public static List<PhonologyNote> DescribePhonology(string fullName)
     {
         var notes = new List<PhonologyNote>();
@@ -413,7 +417,7 @@ public static class KoreanUtils
                 if (string.IsNullOrEmpty(final1) || string.IsNullOrEmpty(initial2)) continue;
 
                 var characteristic = PhonologyJointLoader.GetJointCharacteristic(final1, initial2);
-                if (characteristic != null)
+                if (characteristic != null && !notes.Any(n => n.Id == characteristic.Id))
                 {
                     notes.Add(new PhonologyNote
                     {
@@ -447,6 +451,18 @@ public static class KoreanUtils
             }
         }
 
+        return notes;
+    }
+
+    /// <summary>
+    /// 이름 안(성씨 ↔ 이름 경계와 성씨가 낀 모음 연속을 뺀)의 음운 노트 — 위치는 성 + 이름 기준(성 길이만큼 민다).
+    /// 희귀 성씨 후보 전용(2026-12-08 결정 10-1): 그 엔진은 '발음 분석'·근거 줄이 성씨 경계를 이미 말한다.
+    /// </summary>
+    public static List<PhonologyNote> DescribeNamePhonology(string? lastName, string name)
+    {
+        var notes = DescribePhonology(name);
+        int shift = lastName?.Length ?? 0;
+        foreach (var n in notes) n.Position += shift;
         return notes;
     }
 

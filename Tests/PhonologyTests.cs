@@ -178,12 +178,79 @@ public class PhonologyTests
     }
 
     [Theory]
-    [InlineData("ㄴ")]   // 윤리 [율리] — 제20항 유음화([ㄹㄹ]), [ㄴ] 소리가 아니다
-    [InlineData("ㄹ")]   // 달라 [달라] — 소리 그대로
-    public void GetJointCharacteristic_LiquidFinalsBeforeRieul_AreNotRInitial(string final)
+    [InlineData("ㄴ", "liquid_after_n")]   // 윤리 [율리] — 제20항 유음화([ㄹㄹ]), [ㄴ] 소리가 아니라 따로 알린다(2026-12-08 결정 10-1)
+    [InlineData("ㄹ", null)]               // 달라 [달라] — 소리 그대로, 노트 없음
+    public void GetJointCharacteristic_LiquidFinalsBeforeRieul_AreNotRInitial(string final, string? expected)
     {
-        // null 이 아니라 '이 특성이 아님'만 본다 — ㄴ + ㄹ 안내는 따로 정할 일이라(새 특성이 생길 수 있다) 그 결정을 막지 않는다
-        Assert.NotEqual("r_initial_after_final", PhonologyJointLoader.GetJointCharacteristic(final, "ㄹ")?.Id);
+        // 2026-12-08 전에는 '이 특성(r_initial)이 아님'만 봤다 — ㄴ + ㄹ 안내는 결정 10-1 로 새 특성(liquid_after_n)이 되었다
+        Assert.Equal(expected, PhonologyJointLoader.GetJointCharacteristic(final, "ㄹ")?.Id);
+    }
+
+    // ── 2026-12-08 결정 10-1 — 이름 안 소리 바뀜(유음화) 안내 ─────────────────
+    // 기대값은 손으로 적은 표준 발음(표준 발음법 제19항·제20항)과 손으로 적은 문장이다 — phonology-joint.json 을 읽지 않는다.
+
+    private const string RInitialHint = "받침 뒤의 'ㄹ'이 [ㄴ]으로 소리 나 적은 글자와 발음이 달라져요";
+    private const string LiquidAfterNHint = "받침 'ㄴ'이 뒤의 'ㄹ'을 만나 [ㄹ]로 소리 나 적은 글자와 발음이 달라져요";
+    private const string LiquidNAfterLHint = "받침 'ㄹ' 뒤의 'ㄴ'이 [ㄹ]로 소리 나 적은 글자와 발음이 달라져요";
+
+    [Theory]
+    [InlineData("건리", "liquid_after_n", 0, LiquidAfterNHint)]       // [걸리] — 제20항
+    [InlineData("윤류", "liquid_after_n", 0, LiquidAfterNHint)]       // [율류]
+    [InlineData("윤라온", "liquid_after_n", 0, LiquidAfterNHint)]     // [율라온] — 성 경계(3글자 엔진 윤라온하와 같은 꼴)
+    [InlineData("김은률", "liquid_after_n", 1, LiquidAfterNHint)]     // [김은뉼]이 아니라 [김을률] — 이름 안 경계(위치 1)
+    [InlineData("설나", "liquid_n_after_l", 0, LiquidNAfterLHint)]    // [설라] — 제20항(뒤 ㄴ 이 [ㄹ])
+    [InlineData("박별님", "liquid_n_after_l", 1, LiquidNAfterLHint)]  // [박별림]
+    [InlineData("강리", "r_initial_after_final", 0, RInitialHint)]    // [강니] — 제19항(기존)
+    [InlineData("김라온", "r_initial_after_final", 0, RInitialHint)]  // [김나온] — 제19항(기존)
+    public void DescribePhonology_SoundChangeInsideName_ReportsOneNote(string name, string id, int position, string message)
+    {
+        var joint = KoreanUtils.DescribePhonology(name).Where(n => n.Id != "same_vowel_three_streak").ToList();
+        var note = Assert.Single(joint);
+        Assert.Equal(id, note.Id);
+        Assert.Equal(position, note.Position);
+        Assert.Equal(message, note.Message);
+    }
+
+    [Theory]
+    [InlineData("민준")]     // ㄴ + ㅈ — 소리 그대로
+    [InlineData("김민준")]   // ㅁ + ㅁ · ㄴ + ㅈ
+    [InlineData("서윤")]     // 받침 없음
+    [InlineData("설라")]     // ㄹ + ㄹ — [설라] 그대로
+    [InlineData("한나")]     // ㄴ + ㄴ — [한나] 그대로
+    public void DescribePhonology_NoSoundChange_NoNotes(string name)
+    {
+        Assert.Empty(KoreanUtils.DescribePhonology(name));
+    }
+
+    [Fact]
+    public void DescribePhonology_SameCharacteristicTwice_OneNoteAtFirstBoundary()
+    {
+        // 박록린 — 박록(ㄱ + ㄹ)·록린(ㄱ + ㄹ) 두 경계가 같은 특성이다. 같은 문장을 카드에 두 번 싣지 않는다(2026-12-08 — 필수 글자 덤프 54줄)
+        var notes = KoreanUtils.DescribePhonology("박록린");
+        var note = Assert.Single(notes);
+        Assert.Equal("r_initial_after_final", note.Id);
+        Assert.Equal(0, note.Position);
+
+        // 특성 하나 · 서로 다른 특성 둘
+        var mixed = KoreanUtils.DescribePhonology("강윤록");   // 강윤(ㅇ + ㅇ 없음) · 윤록(ㄴ + ㄹ)
+        Assert.Equal(new[] { "liquid_after_n" }, mixed.Select(n => n.Id).ToArray());
+        var two = KoreanUtils.DescribePhonology("박린설나");     // 박린(ㄱ + ㄹ) · 린설(ㄴ + ㅅ 없음) · 설나(ㄹ + ㄴ)
+        Assert.Equal(new[] { "r_initial_after_final", "liquid_n_after_l" }, two.Select(n => n.Id).ToArray());
+        Assert.Equal(new[] { 0, 2 }, two.Select(n => n.Position).ToArray());
+    }
+
+    [Theory]
+    [InlineData("탁", "라온", new string[0], new int[0])]                      // 탁라 [탕나] 는 성 경계 — 이름 안만 본다
+    [InlineData("윤", "라온", new string[0], new int[0])]                      // 윤라 [율라] 도 성 경계
+    [InlineData("탁", "건리", new[] { "liquid_after_n" }, new[] { 1 })]        // 건리 [걸리] — 위치는 성 + 이름 기준(탁0 건1 리2 — 건 ↔ 리 경계의 앞 음절 1)
+    [InlineData("제갈", "윤류", new[] { "liquid_after_n" }, new[] { 2 })]      // 복성 — 성 길이 2 만큼 민다(제0 갈1 윤2 류3)
+    [InlineData("설", "나연", new string[0], new int[0])]                      // 설나 [설라] 는 성 경계
+    public void DescribeNamePhonology_OnlyInsideName(string lastName, string name, string[] ids, int[] positions)
+    {
+        // 희귀 성씨 후보 전용 — 성씨 ↔ 이름 경계는 그 엔진의 '발음 분석'·근거 줄이 말한다
+        var notes = KoreanUtils.DescribeNamePhonology(lastName, name);
+        Assert.Equal(ids, notes.Select(n => n.Id).ToArray());
+        Assert.Equal(positions, notes.Select(n => n.Position).ToArray());
     }
 
     [Fact]

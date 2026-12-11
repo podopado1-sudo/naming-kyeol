@@ -158,6 +158,10 @@ public class RareSurnameEngine : IRareSurnameEngine
         foreach (var candidate in scoredCandidates)
             AttachHanjaOptions(candidate, assigned.GetValueOrDefault(candidate), topCache);
 
+        // 음운 노트(2026-12-08 결정 10-1) — 이름 안만. 성씨 ↔ 이름 경계는 '발음 분석'·근거 줄이 이미 말한다. 순서를 정한 뒤라 점수·순서와 무관하다
+        foreach (var candidate in scoredCandidates)
+            candidate.PhonologyNotes = KoreanUtils.DescribeNamePhonology(lastName, candidate.Name);
+
         return new RareSurnameAnalysis
         {
             LastName = lastName,

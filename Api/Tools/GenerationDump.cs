@@ -841,6 +841,7 @@ public static class GenerationDump
         {
             Tab = requested, Rank = i + 1, Name = c.Name, FullName = surname + c.Name,
             Meaning = c.Meaning,
+            Cautions = c.PhonologyNotes.Select(p => $"음운: {p.Message}").ToList(), // 2026-12-08 결정 10-1
             // ctx 없음 — 후보가 놓인 자리(position)·항렬자(fixedHanja)·음절별 한자 후보(hanjaOptions)는 dto 에 그대로 있다(41만 줄이라 겹쳐 싣지 않는다)
             Dto = c,
         }).ToList();
@@ -856,6 +857,7 @@ public static class GenerationDump
             Score = c.FinalScore,
             Reasons = new[] { $"성씨와의 발음 조화 {c.HarmonyScore}점" }
                 .Concat(c.HarmonyReason.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList(),
+            Cautions = c.PhonologyNotes.Select(p => $"음운: {p.Message}").ToList(), // 2026-12-08 결정 10-1 — 이름 안만
             Ctx = new Dictionary<string, object?>
             {
                 ["isRareSurname"] = r.IsRareSurname,
@@ -910,6 +912,7 @@ public static class GenerationDump
         return r.Candidates.Select((c, i) => new Row
         {
             Tab = "pure-korean", Rank = i + 1, Name = c.Name, FullName = c.FullName, Meaning = c.Meaning, Score = c.PronunciationScore,
+            Cautions = c.PhonologyNotes.Select(p => $"음운: {p.Message}").ToList(), // 2026-12-08 결정 10-1
             Ctx = new Dictionary<string, object?> { ["origin"] = c.Origin, ["genderFit"] = c.GenderFit, ["toneFit"] = c.ToneFit },
             Dto = c,
         }).ToList();
@@ -921,6 +924,7 @@ public static class GenerationDump
         return list.Select((c, i) => new Row
         {
             Tab = "creative", Rank = i + 1, Name = c.Name, FullName = c.FullName, Meaning = c.Meaning, Score = Math.Round(c.CreativityScore, 1),
+            Cautions = c.PhonologyNotes.Select(p => $"음운: {p.Message}").ToList(), // 2026-12-08 결정 10-1
             Ctx = new Dictionary<string, object?> { ["concept"] = c.Concept, ["surnameConnection"] = c.SurnameConnection, ["story"] = c.Story },
             Dto = c,
         }).ToList();

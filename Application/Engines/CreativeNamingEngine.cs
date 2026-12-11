@@ -355,6 +355,10 @@ public class CreativeNamingEngine : ICreativeNamingEngine
         // 실명 풀 후보의 뜻 풀이는 최종 결과에만 적용(전수 한자 조회 비용 회피)
         FillRealNameMeanings(result);
 
+        // 음운 노트(2026-12-08 결정 10-1) — 선별·정렬이 끝난 뒤 붙이는 참고 안내라 점수·순서와 무관하다(3글자 엔진과 같은 성 + 이름 전체)
+        foreach (var c in result)
+            c.PhonologyNotes = KoreanUtils.DescribePhonology(lastName + c.Name);
+
         return await Task.FromResult(result);
     }
 

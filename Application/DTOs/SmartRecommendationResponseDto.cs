@@ -104,4 +104,14 @@ public class PhonologyNoteDto
 
     /// <summary>특성이 탐지된 시작 음절 위치 (0-based).</summary>
     public int Position { get; set; }
+
+    /// <summary>엔진 노트(<c>KoreanUtils.DescribePhonology</c>) → 응답 칸. /smart 탭·순우리말·희귀 성씨 응답이 함께 쓴다(2026-12-08 결정 10-1)</summary>
+    public static List<PhonologyNoteDto> FromNotes(IEnumerable<NameForm.Application.Engines.Utils.PhonologyNote> notes)
+        => notes.Select(n => new PhonologyNoteDto
+        {
+            Id = n.Id,
+            Name = n.Name,
+            Message = n.Message,
+            Position = n.Position
+        }).ToList();
 }

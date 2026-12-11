@@ -1,3 +1,5 @@
+using NameForm.Application.Engines.Utils;
+
 namespace NameForm.Application.Engines;
 
 /// <summary>
@@ -35,4 +37,6 @@ public class CreativeNameCandidate
     public string ToneTag { get; set; } = "neutral";
     /// <summary>성씨 고유(특화) 후보 여부 — true면 범용 풀보다 우선 노출(동질화 완화).</summary>
     public bool SurnameTailored { get; set; }
+    /// <summary>음운 노트 — 성 + 이름 전체(<c>KoreanUtils.DescribePhonology</c>, 3글자 엔진과 같은 꼴). 점수·순서와 무관한 참고 안내(2026-12-08 결정 10-1)</summary>
+    public List<PhonologyNote> PhonologyNotes { get; set; } = new();
 }

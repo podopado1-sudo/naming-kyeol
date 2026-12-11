@@ -491,7 +491,7 @@ public class ThreeSyllableNameQualityTests
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 음운 노트(3글자 엔진만 싣는다 — 결정표 three.engine T4)
+    // 음운 노트(결정표 three.engine T4 — 2026-12-08 결정 10-1 부터 3글자 엔진만이 아니라 standard·순우리말·창의·필수 글자·희귀 성씨도 싣는다)
     // ═══════════════════════════════════════════════════════════════
 
     [Fact]
@@ -503,6 +503,11 @@ public class ThreeSyllableNameQualityTests
         Assert.Equal("받침 뒤의 'ㄹ'이 [ㄴ]으로 소리 나 적은 글자와 발음이 달라져요", raon.Message);
         var ara = KoreanUtils.DescribePhonology("강아라").Single(n => n.Id == "same_vowel_three_streak");
         Assert.Equal("'ㅏ' 모음이 세 번 이어져 같은 소리가 되풀이돼요", ara.Message);
+        // 2026-12-08 결정 10-1 — 유음화 두 특성도 칭찬·감점 없는 참고 문장(같은 꼴: '…소리 나 적은 글자와 발음이 달라져요')
+        var yunraon = KoreanUtils.DescribePhonology("윤라온하").Single(n => n.Id == "liquid_after_n");
+        Assert.Equal("받침 'ㄴ'이 뒤의 'ㄹ'을 만나 [ㄹ]로 소리 나 적은 글자와 발음이 달라져요", yunraon.Message);
+        var seolna = KoreanUtils.DescribePhonology("설나래윤").Single(n => n.Id == "liquid_n_after_l");
+        Assert.Equal("받침 'ㄹ' 뒤의 'ㄴ'이 [ㄹ]로 소리 나 적은 글자와 발음이 달라져요", seolna.Message);
     }
 
     [Fact]

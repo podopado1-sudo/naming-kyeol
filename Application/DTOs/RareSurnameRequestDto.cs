@@ -92,6 +92,9 @@ public class RareSurnameCandidateDto
 
     /// <summary>음절별 한자 옵션(2026-11-27) — 이름 음절 순서, 음절마다 최대 3자, 첫 칸이 배정 한자(<see cref="Hanja"/> 의 그 음절)</summary>
     public List<RareSurnameSyllableHanjaDto> HanjaOptionsBySyllable { get; set; } = new();
+
+    /// <summary>음운 노트 — 이름 안만(성씨 경계는 PhoneticAnalysis·HarmonyReason 이 말한다). 위치는 성 + 이름 기준. 점수·순서 무관(2026-12-08 결정 10-1)</summary>
+    public List<PhonologyNoteDto> PhonologyNotes { get; set; } = new();
 }
 
 /// <summary>희귀 성씨 후보 한 음절의 한자 옵션</summary>

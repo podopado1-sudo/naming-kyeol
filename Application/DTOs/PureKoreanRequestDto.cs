@@ -63,4 +63,7 @@ public class PureKoreanCandidateDto
 
     /// <summary>성씨와의 발음 조화 점수 (0~100)</summary>
     public int PronunciationScore { get; set; }
+
+    /// <summary>음운 노트 — 성 + 이름 전체(/smart 탭과 같은 꼴·같은 직렬화 이름 phonologyNotes). 점수·순서 무관(2026-12-08 결정 10-1)</summary>
+    public List<PhonologyNoteDto> PhonologyNotes { get; set; } = new();
 }

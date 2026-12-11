@@ -665,7 +665,8 @@ public class RecommendationsController : ControllerBase
                     Origin = c.Origin,
                     GenderFit = c.GenderFit,
                     ToneFit = c.ToneFit,
-                    PronunciationScore = c.PronunciationScore
+                    PronunciationScore = c.PronunciationScore,
+                    PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes)
                 }).ToList()
             };
 
@@ -752,6 +753,7 @@ public class RecommendationsController : ControllerBase
                         Syllable = s.Syllable,
                         Options = s.Options.Select(o => new RareSurnameHanjaOptionDto { Char = o.Char, Gloss = o.Gloss }).ToList(),
                     }).ToList(),
+                    PhonologyNotes = PhonologyNoteDto.FromNotes(c.PhonologyNotes),
                 }).ToList()
             };
 

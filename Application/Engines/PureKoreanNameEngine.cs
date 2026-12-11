@@ -110,6 +110,10 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         .Take(count)
         .ToList();
 
+        // 음운 노트(2026-12-08 결정 10-1) — 순서를 정한 뒤 붙이는 참고 안내라 점수·순서와 무관하다(3글자 엔진과 같은 성 + 이름 전체)
+        foreach (var c in candidates)
+            c.PhonologyNotes = KoreanUtils.DescribePhonology(lastName + c.Name);
+
         return await Task.FromResult(candidates);
     }
 

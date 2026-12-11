@@ -1,3 +1,5 @@
+using NameForm.Application.Engines.Utils;
+
 namespace NameForm.Application.Engines;
 
 /// <summary>
@@ -42,4 +44,9 @@ public class PureKoreanCandidate
 
     /// <summary>성씨와의 발음 조화 점수 (0~100)</summary>
     public int PronunciationScore { get; set; }
+
+    /// <summary>
+    /// 음운 노트 — 성 + 이름 전체(<c>KoreanUtils.DescribePhonology</c>, 3글자 엔진과 같은 꼴). 점수·순서와 무관한 참고 안내(2026-12-08 결정 10-1)
+    /// </summary>
+    public List<PhonologyNote> PhonologyNotes { get; set; } = new();
 }
