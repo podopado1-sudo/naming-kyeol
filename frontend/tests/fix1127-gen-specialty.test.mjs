@@ -144,20 +144,21 @@ test("/creative — 안내는 실제 결과를 말하고, 예시 낱말은 서�
   assert.doesNotMatch(page, /의미·어원을 활용해/, "한 번도 나오지 않는 결과를 약속하던 옛 문구");
   const m = /성씨와 이어 읽으면 낱말이 되는 이름\(([^)]*)처럼 그런 짝이 있는 성씨만\)과, 성씨와 발음이 어울리는 흔치 않은 실명/.exec(page);
   assert.ok(m, "안내 문구");
-  const engine = fromRepo("Application/Engines/CreativeNamingEngine.cs");
-  const table = /VerifiedSurnameWords = new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/.exec(engine);
-  assert.ok(table, "서버 검수 낱말 표");
-  const words = new Set([...table[1].matchAll(/"([가-힣]+)"/g)].map((x) => x[1]));
+  const words = verifiedSurnameWords();
   for (const ex of m[1].split("·")) assert.ok(words.has(ex), `예시 '${ex}'가 서버 표에 없다`);
 });
 
 // ─── 11/27 재검토 반영 — /creative 메타 설명 · /rare-surname 고려사항 ───────────────────────
 
+// 검수 낱말은 성별 결과 함께 VerifiedSurnameWordGenders 표에 있다(2026-12-08 결정 6-4 — VerifiedSurnameWords 는 그 표의 낱말). 안내 예시는 성별을 고르기 전
+// 화면에도 보이므로 중성 낱말이어야 한다(남아·여아 어느 요청에서도 먼저 자리를 받는다)
 function verifiedSurnameWords() {
   const engine = fromRepo("Application/Engines/CreativeNamingEngine.cs");
-  const table = /VerifiedSurnameWords = new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/.exec(engine);
+  const table = /VerifiedSurnameWordGenders = new Dictionary<string, string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\n    \};/.exec(engine.replace(/\r\n/g, "\n"));
   assert.ok(table, "서버 검수 낱말 표");
-  return new Set([...table[1].matchAll(/"([가-힣]+)"/g)].map((x) => x[1]));
+  const rows = [...table[1].matchAll(/\["([가-힣]+)"\] = "(male|female|neutral)"/g)];
+  assert.ok(rows.length >= 40, `검수 낱말 ${rows.length}개`);
+  return new Set(rows.filter((x) => x[2] === "neutral").map((x) => x[1]));
 }
 
 test("/creative 메타 설명 — 엔진에 없는 예시를 쓰지 않고 page.tsx 안내와 같은 것을 말한다", () => {

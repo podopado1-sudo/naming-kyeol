@@ -214,14 +214,78 @@ public class CreativeNamingEngine : ICreativeNamingEngine
     /// (황린 '빛나는 보석' — 黃燐 은 노란 인, 금빛 '거문고의 빛'), 부정 연상(추하·노하·심연·전율), 사람 이름(권율·남이·강하늘)이 섞여 있어
     /// 표 전체를 검수하기 전까지는 손으로 고른 이 낱말만 자리를 받는다. 표 밖 특화 후보는 예전처럼 점수로만 겨룬다(가산 SurnameTailoredBonus).
     /// 뜻풀이가 틀렸던 행(정온·금빛·어진·옥빛·은결·태양)은 표에서 함께 고쳤다.
+    ///
+    /// 값 = 낱말의 성별 결("male"·"female"·"neutral" — GenderTag 와 같은 말, 2026-12-08 결정 6-4). 요청 성별과 반대면 먼저 주는 자리를 받지 않는다
+    /// (옛 여아 박 씨 1위가 박달 '박달나무처럼 단단하고 굳센'이었다). 이름이 대부분 한 글자(달·솔)라 이름 통계가 없어(NameGenderData 는 2음절만)
+    /// 낱말마다 손으로 매겼다 — 뚜렷한 것만 성별, 나머지는 neutral(Creative1209Tests 가 아래 기준으로 다시 센다):
+    ///  · 패턴 표(WordPatterns)가 이미 female 로 둔 꽃·장식 낱말은 그대로(남아 요청에서는 전부터 만들지 않는다)
+    ///  · 낱말 그대로 두 글자 이름으로 쓰인 출생신고(2008~2019 — 성 + 이름을 이어 읽으면 들리는 소리)가 20명 이상이고 한쪽이 90%(정수로 반올림) 이상이면 그 성별.
+    ///    이름이 두 글자인 한가람·한마루는 이름(가람·마루)의 출생신고
+    ///  · 그 통계가 없는 낱말은 뜻 문장의 결 — 박달만 '단단하고 굳센'이라 male
+    /// 줄 주석의 숫자는 남·여 출생신고 수.
     /// </summary>
-    public static readonly IReadOnlySet<string> VerifiedSurnameWords = new HashSet<string>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, string> VerifiedSurnameWordGenders = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        "하늘", "이슬", "강산", "강물", "신비", "한결", "한빛", "한울", "한솔", "백합", "백설", "오름", "오늘", "조율",
-        "박하", "박달", "정결", "정온", "유리", "송이", "송림", "윤슬", "안온", "홍익", "문채", "성찬", "공명", "금빛",
-        "마루", "마음", "목련", "방울", "선율", "어진", "여울", "여명", "옥빛", "노을", "구름", "나래", "매화", "은빛",
-        "은하", "은결", "태양", "한가람", "한마루",
+        // ── 여아 쪽 ── 패턴 표가 female 로 둔 낱말
+        ["이슬"] = "female", // '맑은 아침 이슬' (6·385)
+        ["유리"] = "female", // '맑은 유리, 투명한' (44·4,417)
+        ["송이"] = "female", // '한 송이 꽃' (4·709)
+        ["백합"] = "female", // '순결한 백합꽃'
+        ["백설"] = "female", // '하얀 눈'
+        ["목련"] = "female", // '목련꽃'
+        ["매화"] = "female", // '매화꽃'
+        ["방울"] = "female", // '맑은 방울소리'
+        // 이름으로 쓰인 낱말의 90% 이상이 여아
+        ["윤슬"] = "female", // '빛나는 물결' (269·4,139)
+        ["은하"] = "female", // '은하수' (22·1,356)
+        ["나래"] = "female", // '날개, 비상' (20·937)
+        ["여울"] = "female", // '여울물, 맑은 물' (81·845)
+        ["신비"] = "female", // '신비로운' (20·394)
+        ["은빛"] = "female", // '은빛처럼 맑고 고운' (15·206)
+        // ── 남아 쪽 ── 이름으로 쓰인 낱말의 90% 이상이 남아
+        ["한결"] = "male", // '한결같은' (8,339·624)
+        ["태양"] = "male", // '하늘의 해' (5,903·113)
+        ["성찬"] = "male", // '풍성한 잔치' (1,638·0)
+        ["강산"] = "male", // '아름다운 강과 산' (532·4)
+        ["마루"] = "male", // '꼭대기, 산마루' (448·50)
+        ["한마루"] = "male", // '큰 꼭대기' — 이름 마루 (448·50)
+        ["공명"] = "male", // '울려퍼지는 소리' (31·2)
+        ["박달"] = "male", // '박달나무처럼 단단하고 굳센' — 통계 없음, 뜻 문장의 결
+        // ── 중성 ── 이름으로 쓰인 낱말이 한쪽으로 90% 가 안 된다
+        ["하늘"] = "neutral", // (2,734·4,813)
+        ["한울"] = "neutral", // (1,849·291)
+        ["선율"] = "neutral", // (1,806·1,243)
+        ["은결"] = "neutral", // (1,303·639)
+        ["한솔"] = "neutral", // (1,281·909)
+        ["어진"] = "neutral", // (696·403)
+        ["한빛"] = "neutral", // (582·328)
+        ["노을"] = "neutral", // (160·205)
+        ["마음"] = "neutral", // (99·126)
+        ["오름"] = "neutral", // (75·68)
+        ["여명"] = "neutral", // (69·20)
+        ["정온"] = "neutral", // (42·55)
+        ["구름"] = "neutral", // (20·49)
+        ["금빛"] = "neutral", // (10·46)
+        ["문채"] = "neutral", // (8·19)
+        ["한가람"] = "neutral", // 이름 가람 (1,758·2,218)
+        // 통계가 없거나 20명 미만이고 뜻 문장도 한쪽 결이 아니다
+        ["조율"] = "neutral", // '조화롭게 어우러지는'
+        ["안온"] = "neutral", // '편안하고 온화한'
+        ["정결"] = "neutral", // '깨끗하고 바른'
+        ["옥빛"] = "neutral", // '옥처럼 맑은 빛깔'
+        ["박하"] = "neutral", // '박하(민트), 상쾌한'
+        ["강물"] = "neutral", // '도도히 흐르는 물'
+        ["송림"] = "neutral", // '소나무 숲'
+        ["홍익"] = "neutral", // '널리 이롭게 하다'
+        ["오늘"] = "neutral", // '오늘을 살다'
     };
+
+    /// <summary><see cref="VerifiedSurnameWordGenders"/> 의 낱말(성+이름)만 — 자리를 먼저 받을 수 있는 성씨 특화 후보인지 볼 때.</summary>
+    public static readonly IReadOnlySet<string> VerifiedSurnameWords =
+        new HashSet<string>(VerifiedSurnameWordGenders.Keys, StringComparer.Ordinal);
+
+    /// <summary>한 목록에서 같은 첫 음절·같은 끝 음절이 나올 수 있는 수 — 가경·가린·가민, 예석·인석·연석 군집을 깬다(끝 음절은 2026-12-08 결정 5-2).</summary>
+    private const int MaxPerSyllable = 2;
 
     // 끝음절 톤 분류 — 요청 톤(soft/strong)에 맞는 끝음절을 가산해 톤별 결과를 분화.
     private static readonly HashSet<string> SoftLastSyllables = new()
@@ -304,23 +368,27 @@ public class CreativeNamingEngine : ICreativeNamingEngine
             // 표시용 100 클램프는 최종 result 선별 후에 적용한다.
         }
 
-        // 점수순 + 첫음절 다양성 캡(같은 첫음절 최대 2개)으로 count만큼 선별.
-        // 캡이 가경·가린·가민·가비 류 군집을 깨 결과를 다양하게 펼친다.
+        // 점수순 + 음절 다양성 캡(같은 첫음절 최대 2개·같은 끝음절 최대 2개)으로 count만큼 선별.
+        // 캡이 가경·가린·가민·가비 류 군집을 깨 결과를 다양하게 펼친다. 끝음절 캡(2026-12-08 결정 5-2)은 첫음절 캡과 같은 거르기 꼴이다 —
+        // 실명 풀이 넉넉해 최대 50개를 달라고 해도 개수가 줄지 않는다(Creative1209Tests 격자). 옛 목록은 30개 안에 같은 끝음절이 셋 이상인 요청이 837 중 814였다.
         // 성씨 특화 후보(소리 패턴 — reservable)에 먼저 min(ReservedTailoredSlots, count) 자리를 준다. 실명 풀 점수(성씨 시드 지터 ×35, 상한 없음 —
         // 120~130)가 특화 후보(100 상한 + 고유 가산 12)를 늘 이겨, 성 '김'으로 50개를 받아도 특화 후보가 0개였다(2026-11-27 creative-surname-tailored-missing).
-        // 특화 표가 없는 성씨는 예전과 같다(화면 문구가 그 경우를 따로 적는다 — creative/page.tsx)
+        // 특화 표가 없는 성씨는 예전과 같다(화면 문구가 그 경우를 따로 적는다 — creative/page.tsx).
+        // 요청 성별과 반대 결인 낱말 이름(여아의 박달·남아의 은빛 — VerifiedSurnameWordGenders)은 먼저 주는 자리를 받지 않고 일반 후보처럼 점수로만 겨룬다
+        // (2026-12-08 결정 6-4). 거르지는 않지만 점수가 낮아 50개를 달라고 해도 목록에 들지 않는다(옛 특화 후보와 같은 까닭)
         // 옛 세대 이름(GenerationNameData.IsOldGenerationName — 유행 끝 1990 이하: 영희·영수·상수·은주)은 거르지 않고 맨 뒤로(2026-12-01 이름 품질 결정 K6).
         // 실명 풀 점수(성씨 시드 지터 ×35)가 세대를 보지 않아 12/01 덤프(고치기 전) /smart 창의 탭에서 영희 46줄·최고 1위, 은주 48줄·4위, 영수 2위, 상수 5위였다
         // (옛 세대 이름 60개가 /creative·/smart 창의 줄 421 — 고친 뒤 0).
         // 실명이고(은주 2008~2019 1,186명) 세대 판정은 표 기준이라 빼지 않는다 — 다른 후보가 모자랄 때만 결과에 든다.
         var result = new List<CreativeNameCandidate>();
         var firstSyllableCount = new Dictionary<char, int>();
+        var lastSyllableCount = new Dictionary<char, int>();
         var ordered = candidates
             .OrderBy(c => GenerationNameData.IsOldGenerationName(c.Name))
             .ThenByDescending(c => c.CreativityScore)
             .ToList();
         var reservedSlots = Math.Min(ReservedTailoredSlots, count);
-        foreach (var c in ordered.Where(reservable.Contains))
+        foreach (var c in ordered.Where(c => reservable.Contains(c) && !SurnameWordLeansOpposite(c.FullName, normalizedGender)))
         {
             if (result.Count >= reservedSlots) break;
             TryTake(c);
@@ -333,10 +401,12 @@ public class CreativeNamingEngine : ICreativeNamingEngine
 
         void TryTake(CreativeNameCandidate c)
         {
-            char firstSyl = c.Name[0];
-            firstSyllableCount.TryGetValue(firstSyl, out int n);
-            if (n >= 2) return;
-            firstSyllableCount[firstSyl] = n + 1;
+            char first = c.Name[0], last = c.Name[^1];
+            var sameFirst = firstSyllableCount.GetValueOrDefault(first);
+            var sameLast = lastSyllableCount.GetValueOrDefault(last);
+            if (sameFirst >= MaxPerSyllable || sameLast >= MaxPerSyllable) return;
+            firstSyllableCount[first] = sameFirst + 1;
+            lastSyllableCount[last] = sameLast + 1;
             result.Add(c);
         }
 
@@ -798,6 +868,12 @@ public class CreativeNamingEngine : ICreativeNamingEngine
     #endregion
 
     #region 유틸리티
+
+    /// <summary>성+이름 낱말이 요청 성별과 반대 결인가(<see cref="VerifiedSurnameWordGenders"/>) — 성별 무관 요청·중성 낱말·표 밖은 거짓.</summary>
+    private static bool SurnameWordLeansOpposite(string fullName, string requestedGender)
+        => requestedGender is "male" or "female"
+           && VerifiedSurnameWordGenders.TryGetValue(fullName, out var lean)
+           && lean != "neutral" && lean != requestedGender;
 
     private static bool MatchesGender(string entryGender, string requestedGender)
     {
