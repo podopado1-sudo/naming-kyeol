@@ -5,7 +5,8 @@ using NameForm.Application.Services;
 namespace NameForm.Tests;
 
 /// <summary>
-/// 2026-12-01 이름 품질 묶음 — gate 갈래(결정표 q1201 decisions.json gate G1~G5·G8·G10, M1).
+/// 2026-12-01 이름 품질 묶음 — gate 갈래(결정표 q1201 decisions.json gate G1~G5·G8·G10, M1). 2026-12-08 결정 9-1~9-4 로 소리 항목·경계 금칙어 소리 대조를 더했다
+/// (손 사례는 <see cref="NameQualityGate1208Tests"/>).
 /// 생성 결과가 낱말 표·성 경계 손 표·성명 전체 표와 겹치지 않는지 엔진마다 고정한다(사용자가 넣은 값 — 필수 글자에서 고른 음절이 만든 경계,
 /// 이중 이름에 직접 넣은 영어 이름 — 과 이중 이름의 '조지' 음역은 뺀다).
 /// 기대값은 관문 함수(NamingPrinciples.*RejectReason)를 쓰지 않고 표 자료(ForbiddenWordData·SurnameBoundaryData 의 집합)와
@@ -74,6 +75,57 @@ public class NameQualityGate1201Tests
         => SurnameBoundaryData.FullNameBlock.Contains(lastName + name)
            || (SurnameBoundaryData.FullNameWords.TryGetValue(lastName + name, out var only) && (only == null || only == gender));
 
+    // 받침 연음 — 이 파일에서 따로 쓴 규칙(표준 발음법 제13·14항, ㅎ 은 제12항 4 — 2026-12-08 결정 9-3): 받침(ㅇ 제외) 뒤 첫소리 ㅇ 음절이면 받침을 그 첫소리로.
+    // 겹받침은 앞 자음이 남고 뒤 자음이 옮으며(ㄶ·ㅀ 은 ㅎ 이 떨어져 앞 자음이 옮는다), ㅎ 은 떨어진다. 자모 글자로 풀고 다시 합친다(제품 코드의 번호 표를 쓰지 않는다)
+    private static readonly string[] TInitials = { "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ" };
+    private static readonly string[] TFinals = { "", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ" };
+    private static readonly Dictionary<string, (string Front, string Back)> TCompound = new()
+    {
+        ["ㄳ"] = ("ㄱ", "ㅅ"), ["ㄵ"] = ("ㄴ", "ㅈ"), ["ㄶ"] = ("ㄴ", "ㅎ"), ["ㄺ"] = ("ㄹ", "ㄱ"), ["ㄻ"] = ("ㄹ", "ㅁ"), ["ㄼ"] = ("ㄹ", "ㅂ"),
+        ["ㄽ"] = ("ㄹ", "ㅅ"), ["ㄾ"] = ("ㄹ", "ㅌ"), ["ㄿ"] = ("ㄹ", "ㅍ"), ["ㅀ"] = ("ㄹ", "ㅎ"), ["ㅄ"] = ("ㅂ", "ㅅ"),
+    };
+
+    private static (string Initial, int Vowel, string Final)? TSplit(char c)
+        => c is >= '\uAC00' and <= '\uD7A3' ? (TInitials[(c - 0xAC00) / 588], (c - 0xAC00) % 588 / 28, TFinals[(c - 0xAC00) % 28]) : null;
+
+    private static char TJoin(string initial, int vowel, string final)
+        => (char)(0xAC00 + (Array.IndexOf(TInitials, initial) * 21 + vowel) * 28 + Array.IndexOf(TFinals, final));
+
+    internal static string TestLiaison(string text)
+    {
+        var cs = text.ToCharArray();
+        for (int i = 0; i + 1 < cs.Length; i++)
+        {
+            if (TSplit(cs[i]) is not { } a || TSplit(cs[i + 1]) is not { } b || b.Initial != "ㅇ" || a.Final is "" or "ㅇ") continue;
+            var (keep, move) = TCompound.TryGetValue(a.Final, out var pair) ? (pair.Front, pair.Back) : ("", a.Final);
+            if (move == "ㅎ") (keep, move) = keep == "" ? ("", "") : ("", keep);
+            cs[i] = TJoin(a.Initial, a.Vowel, keep);
+            if (move != "") cs[i + 1] = TJoin(move, b.Vowel, b.Final);
+        }
+        return new string(cs);
+    }
+
+    /// <summary>
+    /// 성 + 이름에서 두 글자 이상 공용 금칙어가 성 경계에 걸치는가 — 표기 그대로, 그리고 소리(<see cref="TestLiaison"/>)로(2026-12-08 결정 9-3).
+    /// 소리에서는 성 끝 음절의 받침이 넘어갔을 때 이름 첫 음절에서 시작하는 것도 센다(김우식 [기무식] '무식'). 걸린 낱말, 없으면 null
+    /// </summary>
+    internal static string? BoundaryForbiddenHit(string lastName, string name)
+    {
+        var words = ForbiddenWordData.ForbiddenWords.Where(w => w.Length >= 2).ToList();
+        string? Crossing(string text, bool codaMoved)
+        {
+            foreach (var w in words)
+                for (int i = text.IndexOf(w, StringComparison.Ordinal); i >= 0; i = text.IndexOf(w, i + 1, StringComparison.Ordinal))
+                    if ((i < lastName.Length && i + w.Length > lastName.Length) || (codaMoved && i == lastName.Length)) return w;
+            return null;
+        }
+        var full = lastName + name;
+        if (Crossing(full, false) is { } spelled) return spelled;
+        var heard = TestLiaison(full);
+        bool moved = TSplit(full[lastName.Length - 1])?.Final != TSplit(heard[lastName.Length - 1])?.Final;
+        return Crossing(heard, moved) is { } w2 ? $"{w2}[{heard}]" : null;
+    }
+
     private static void AssertNone(List<string> bad, string what)
         => Assert.True(bad.Count == 0, $"{what} — {bad.Count}건:\n" + string.Join("\n", bad.Distinct().Take(40)));
 
@@ -91,17 +143,38 @@ public class NameQualityGate1201Tests
     [Fact]
     public void BoundaryTables_ReadingIsSurnameTailPlusPrefix()
     {
-        // 이어 읽은 말 = 성의 끝부분 + 이름 앞부분(복성 가운데 경계는 성의 둘째 음절부터 — 황보 + 지 → '보지')
         foreach (var w in SurnameBoundaryData.SurnameBoundaryWords.Concat(SurnameBoundaryData.SurnameBoundaryCautions))
         {
-            Assert.True(w.Reading.Length >= 2 && (w.Surname + w.Prefix).EndsWith(w.Reading, StringComparison.Ordinal)
-                        && w.Reading.EndsWith(w.Prefix, StringComparison.Ordinal), $"{w.Surname}|{w.Prefix} → {w.Reading}");
+            var spelled = w.Surname + w.Prefix;
+            if (!w.BySound)
+            {
+                // 표기 항목: 이어 읽은 말 = 성의 끝부분 + 이름 앞부분(복성 가운데 경계는 성의 둘째 음절부터 — 황보 + 지 → '보지')
+                Assert.True(w.Reading.Length >= 2 && spelled.EndsWith(w.Reading, StringComparison.Ordinal)
+                            && w.Reading.EndsWith(w.Prefix, StringComparison.Ordinal), $"{w.Surname}|{w.Prefix} → {w.Reading}");
+                continue;
+            }
+            // 소리 항목(2026-12-08 결정 9-3): 표기에는 그 말이 없고, 받침 연음한 소리(이 파일의 TestLiaison)에서 성 경계에 걸쳐 나온다.
+            // 앞부분 끝 음절의 받침은 이름 다음 음절로 다시 넘어갈 수 있어 그 음절만 받침을 빼고 맞춘다(임 + 온 [이몬] → 임온유 [이모뉴])
+            var heard = TestLiaison(spelled);
+            Assert.DoesNotContain(w.Reading, spelled, StringComparison.Ordinal);
+            bool found = false;
+            for (int i = 0; i + w.Reading.Length <= heard.Length && !found; i++)
+            {
+                if (!(i < w.Surname.Length && i + w.Reading.Length > w.Surname.Length)) continue;
+                found = Enumerable.Range(0, w.Reading.Length).All(k =>
+                    heard[i + k] == w.Reading[k]
+                    || (i + k == heard.Length - 1 && TSplit(heard[i + k]) is { } h && TSplit(w.Reading[k]) is { } r
+                        && h.Initial == r.Initial && h.Vowel == r.Vowel && r.Final == ""));
+            }
+            Assert.True(found, $"소리 항목 {w.Surname}|{w.Prefix} → [{heard}] 에 '{w.Reading}' 없음");
         }
-        // 2026-12-01 47쌍 + 2026-12-08 재심사 6쌍(성기·변기·사기·진상·임신·배신), 성명 전체 16 + 2(강아지·송아지), 악명 인물 6 + 5(정유정·조주빈·이은해·최원종·최윤종)
-        // + 2026-12-08 사용자 결정 9-1 추하 1(막음)·9-2 염라 1(주의)·9-4 대통령 14
-        Assert.Equal(53 + 1, SurnameBoundaryData.SurnameBoundaryWords.Count);
-        Assert.Equal(20 + 1, SurnameBoundaryData.SurnameBoundaryCautions.Count);
-        Assert.Equal(18, SurnameBoundaryData.FullNameWords.Count);
+        // 막는 쌍: 2026-12-01 47 + 2026-12-08 재심사 6(성기·변기·사기·진상·임신·배신) + 2026-12-08 결정 9-1 추하 1·9-3 소리 10(함아·임오·임온·심오·심온·황보 진아·진우·진영·변솔이·빈솔이)
+        // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희). 악명 인물 11 + 9-4 대통령 14
+        Assert.Equal(47 + 6 + 1 + 10, SurnameBoundaryData.SurnameBoundaryWords.Count);
+        Assert.Equal(10, SurnameBoundaryData.SurnameBoundaryWords.Count(w => w.BySound));
+        Assert.Equal(20 + 1 + 1, SurnameBoundaryData.SurnameBoundaryCautions.Count);
+        Assert.Equal(1, SurnameBoundaryData.SurnameBoundaryCautions.Count(w => w.BySound));
+        Assert.Equal(16 + 2 + 2, SurnameBoundaryData.FullNameWords.Count);
         Assert.Equal(11 + 14, SurnameBoundaryData.FullNameBlock.Count);
         // 같은 (성, 앞부분) 쌍이 두 번 적히지 않는다
         Assert.Equal(SurnameBoundaryData.SurnameBoundaryWords.Count,
@@ -422,7 +495,9 @@ public class NameQualityGate1201Tests
         var engine = new CreativeNamingEngine();
         var bad = new List<string>();
         var shortCalls = new List<string>();
-        foreach (var ln in new[] { "김", "이", "박", "고", "하", "노", "모", "구", "추", "허", "채", "남", "설", "매" })
+        // 2026-12-08 결정 9 의 성(추·염·함·임·심·황보·변·빈·엄·조·박·제갈)을 더함
+        foreach (var ln in new[] { "김", "이", "박", "고", "하", "노", "모", "구", "추", "허", "채", "남", "설", "매",
+                     "염", "함", "임", "심", "황보", "변", "빈", "엄", "조", "제갈" })
         foreach (var g in Genders)
         {
             var cands = await engine.GenerateCandidatesAsync(ln, g, "neutral", 30);
@@ -430,6 +505,7 @@ public class NameQualityGate1201Tests
             foreach (var c in cands)
             {
                 if (InWordTable(c.Name)) bad.Add($"{ln}/{g} 낱말 {c.FullName}");
+                if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"{ln}/{g} 경계 금칙어 {c.FullName}({fw})");
                 if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"{ln}/{g} 성 경계 {c.FullName}({r})");
                 if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{g} 성명 {c.FullName}");
             }
@@ -443,7 +519,7 @@ public class NameQualityGate1201Tests
     {
         var engine = new DualNameEngine(_saju, _yongshin);
         var bad = new List<string>();
-        foreach (var ln in new[] { "김", "이", "노", "피", "허" })
+        foreach (var ln in new[] { "김", "이", "노", "피", "허", "함", "제갈", "황보", "조", "박" })
         foreach (var g in Genders)
         {
             var list = await engine.GenerateDualNamesAsync(ln, null, Birth, g, "neutral");
@@ -452,6 +528,7 @@ public class NameQualityGate1201Tests
             {
                 var n = c.KoreanName;
                 if (n != "조지" && WordTable.Contains(n)) bad.Add($"{ln}/{g} 낱말 {n}");
+                if (BoundaryForbiddenHit(ln, n) is { } fw) bad.Add($"{ln}/{g} 경계 금칙어 {ln}{n}({fw})");
                 if (BoundaryHit(ln, n) is { } r) bad.Add($"{ln}/{g} 성 경계 {ln}{n}({r})");
                 if (FullNameHit(ln, n, g)) bad.Add($"{ln}/{g} 성명 {ln}{n}");
                 if (n.EndsWith('자')) bad.Add($"{ln}/{g} -자 {n}");
@@ -505,7 +582,7 @@ public class NameQualityGate1201Tests
         var engine = new ParentBasedNamingEngine(new NamePoolEngine(_saju), new NameReversalEngine());
         var bad = new List<string>();
         var parents = new (string father, string mother)[] { ("성호", "은정"), ("민수", "지영"), ("재훈", "수진") };
-        foreach (var ln in new[] { "김", "노", "고", "이" })
+        foreach (var ln in new[] { "김", "노", "고", "이", "함", "임", "추" })
         foreach (var (father, mother) in parents)
         foreach (var kw in new string?[] { null, "빛", "사랑", "희망" })
         foreach (var g in Genders)
@@ -514,6 +591,7 @@ public class NameQualityGate1201Tests
             foreach (var c in cands)
             {
                 if (InWordTable(c.Name)) bad.Add($"{ln}/{father}/{mother}/{kw}/{g} 낱말 {c.Name}");
+                if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"{ln}/{g} 경계 금칙어 {ln}{c.Name}({fw})");
                 if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"{ln}/{g} 성 경계 {ln}{c.Name}({r})");
                 if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{father}/{mother}/{g} 성명 {ln}{c.Name}");
             }
@@ -542,8 +620,8 @@ public class NameQualityGate1201Tests
         var pool = new NamePoolEngine(_saju);
         var twin = new TwinNameEngine(_saju);
         var bad = new List<string>();
-        // 성·변·진·임·배 = 2026-12-08 재심사 경계(성기·변기·진상·임신·배신 — 사기는 '사'가 이미 있다)
-        foreach (var ln in new[] { "김", "이", "노", "추", "고", "사", "오", "도", "성", "변", "진", "임", "배" })
+        // 성·변·진·임·배 = 2026-12-08 재심사 경계(성기·변기·진상·임신·배신 — 사기는 '사'가 이미 있다), 염·함·심·황보·빈·엄·조·박 = 같은 날 결정 9
+        foreach (var ln in new[] { "김", "이", "노", "추", "고", "사", "오", "도", "성", "변", "진", "임", "배", "염", "함", "심", "황보", "빈", "엄", "조", "박" })
         foreach (var g in Genders)
         {
             var names = (await pool.GenerateCandidatesAsync(ln, Birth, g, "neutral")).Select(n => (n, src: "기본")).ToList();
@@ -552,6 +630,7 @@ public class NameQualityGate1201Tests
             foreach (var (n, src) in names)
             {
                 if (InWordTable(n)) bad.Add($"{src} {ln}/{g} 낱말 {n}");
+                if (BoundaryForbiddenHit(ln, n) is { } fw) bad.Add($"{src} {ln}/{g} 경계 금칙어 {ln}{n}({fw})");
                 if (BoundaryHit(ln, n) is { } r) bad.Add($"{src} {ln}/{g} 성 경계 {ln}{n}({r})");
                 // 기본 추천 풀은 성별을 관문에 넘기지 않아 성별 한정 성명(여아 남성미)은 쌍둥이만 본다
                 if (FullNameHit(ln, n, src == "쌍둥이" ? g : null)) bad.Add($"{src} {ln}/{g} 성명 {ln}{n}");
@@ -567,8 +646,10 @@ public class NameQualityGate1201Tests
         var engine = new RequiredCharEngine(_saju);
         var bad = new List<string>();
         int userChosenBoundary = 0;
-        foreach (var ln in new[] { "김", "이", "노", "추", "박", "오" })
-        foreach (var ch in new[] { "예", "별", "호", "하", "숙", "정", "수", "지", "주", "선" })
+        // 함 + '아'(소리 경계 [하마] — 고른 음절이면 사용자 선택), 김 + '식'(김우식 [기무식] — 고른 음절이어도 금칙어 소리는 막는다, 2026-12-08 결정 9-3),
+        // 이 + '재'·박 + '정'(이재명·박정희 — 고른 음절이어도 성명 전체 표는 막는다, 결정 9-4)·박 + '지'(박아지 [바가지])
+        foreach (var ln in new[] { "김", "이", "노", "추", "박", "오", "함" })
+        foreach (var ch in new[] { "예", "별", "호", "하", "숙", "정", "수", "지", "주", "선", "아", "식", "재" })
         foreach (var pos in new[] { "first", "last", "any" })
         foreach (var g in Genders)
         {
@@ -576,6 +657,7 @@ public class NameQualityGate1201Tests
             {
                 int fixedIndex = c.Position == "first" ? 0 : 1;
                 if (InWordTable(c.Name)) bad.Add($"{ln}/{ch}/{pos}/{g} 낱말 {c.Name}");
+                if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"{ln}/{ch}/{pos}/{g} 경계 금칙어 {ln}{c.Name}({fw})");
                 if (BoundaryHit(ln, c.Name, fixedIndex) is { } r) bad.Add($"{ln}/{ch}/{pos}/{g} 성 경계 {ln}{c.Name}({r})");
                 else if (BoundaryHit(ln, c.Name) != null) userChosenBoundary++;
                 if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{ch}/{pos}/{g} 성명 {ln}{c.Name}");
@@ -592,13 +674,14 @@ public class NameQualityGate1201Tests
     {
         var engine = new RareSurnameEngine();
         var bad = new List<string>();
-        foreach (var ln in new[] { "독고", "황보", "제갈", "사", "빈", "탁", "봉", "피", "위", "변" })
+        foreach (var ln in new[] { "독고", "황보", "제갈", "사", "빈", "탁", "봉", "피", "위", "변", "추", "함", "임", "엄", "염", "감" })
         foreach (var g in Genders)
         {
             var r = await engine.AnalyzeAndRecommendAsync(ln, Birth, g, "neutral", 20);
             foreach (var c in r.Candidates)
             {
                 if (InWordTable(c.Name)) bad.Add($"{ln}/{g} 낱말 {c.Name}");
+                if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"{ln}/{g} 경계 금칙어 {ln}{c.Name}({fw})");
                 if (BoundaryHit(ln, c.Name) is { } b) bad.Add($"{ln}/{g} 성 경계 {ln}{c.Name}({b})");
                 if (FullNameHit(ln, c.Name, g)) bad.Add($"{ln}/{g} 성명 {ln}{c.Name}");
             }
@@ -613,17 +696,19 @@ public class NameQualityGate1201Tests
         var three = new ThreeSyllableEngine();
         var pure = new PureKoreanNameEngine();
         var bad = new List<string>();
-        foreach (var ln in new[] { "노", "이", "차", "엄", "하", "변", "사", "안", "피", "임" })
+        foreach (var ln in new[] { "노", "이", "차", "엄", "하", "변", "사", "안", "피", "임", "함", "심", "빈", "염", "추", "조", "박", "황보", "제갈" })
         {
             foreach (var type in new[] { "pure-korean", "hanja", "mixed" })
                 foreach (var c in await three.GenerateCandidatesAsync(ln, "none", "neutral", type, 30))
                 {
+                    if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"3글자 {ln}/{type} 경계 금칙어 {ln}{c.Name}({fw})");
                     if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"3글자 {ln}/{type} 성 경계 {ln}{c.Name}({r})");
                     if (FullNameHit(ln, c.Name, null)) bad.Add($"3글자 {ln}/{type} 성명 {ln}{c.Name}");
                 }
             foreach (var g in Genders)
                 foreach (var c in await pure.GenerateCandidatesAsync(ln, g, "neutral", 30))
                 {
+                    if (BoundaryForbiddenHit(ln, c.Name) is { } fw) bad.Add($"순우리말 {ln}/{g} 경계 금칙어 {ln}{c.Name}({fw})");
                     if (BoundaryHit(ln, c.Name) is { } r) bad.Add($"순우리말 {ln}/{g} 성 경계 {ln}{c.Name}({r})");
                     if (FullNameHit(ln, c.Name, g)) bad.Add($"순우리말 {ln}/{g} 성명 {ln}{c.Name}");
                 }

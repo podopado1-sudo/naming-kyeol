@@ -67,6 +67,71 @@ public static class KoreanUtils
         return text.Count(HasFinalConsonant);
     }
 
+    /// <summary>
+    /// 받침 연음(표준 발음법 제13·14항, ㅎ 받침은 제12항 4) — 받침(ㅇ 제외) 뒤에 첫소리 ㅇ 음절이 오면 받침을 그 첫소리로 옮긴 소리 글자를 돌려준다
+    /// (박애새 → 바개새, 김우식 → 기무식, 함아름 → 하마름, 변솔이 → 변소리). ㅎ 받침은 떨어지고(좋아 → 조아), 겹받침은 뒤 자음만 옮긴다(닭이 → 달기 —
+    /// ㄶ·ㅀ 은 뒤 ㅎ 이 떨어져 앞 자음이 옮는다: 않아 → 아나). 왼쪽부터 한 번 훑으므로 받침을 받은 음절의 제 받침도 다음 음절로 옮는다(김일연 → 기미련).
+    /// 받침 대표음·경음화·비음화·구개음화(ㄷ·ㅌ + 이)·ㄴ 첨가·ㅎ 첫소리 약화는 하지 않는다 — 성 경계 금칙어의 소리 대조(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>)와
+    /// 성 경계 표의 소리 항목(<see cref="SurnameBoundaryData.BoundaryWord.BySound"/>)이 쓰는 좁은 규칙이다(2026-12-08 사용자 결정 9-3).
+    /// 한글 음절이 아닌 글자는 그대로 두고 그 앞뒤로 잇지 않는다. 글자 수는 늘 같다(같은 자리 = 같은 음절).
+    /// </summary>
+    public static string Liaison(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text ?? "";
+        var cs = text.ToCharArray();
+        for (int i = 0; i + 1 < cs.Length; i++)
+        {
+            int a = cs[i] - BaseCode, b = cs[i + 1] - BaseCode;
+            if (a < 0 || a > 11171 || b < 0 || b > 11171) continue;
+            int tail = a % 28;
+            if (b / 588 != OnsetIeung) continue;            // 다음 음절 첫소리가 ㅇ 이 아니면 그대로
+            var (keep, move) = LiaisonOfFinal[tail];
+            if (keep == tail) continue;                     // 받침 없음·ㅇ 받침
+            cs[i] = (char)(BaseCode + a - tail + keep);
+            if (move >= 0) cs[i + 1] = (char)(BaseCode + move * 588 + b % 588);
+        }
+        return new string(cs);
+    }
+
+    /// <summary>첫소리 ㅇ 의 초성 번호(<see cref="Initials"/>).</summary>
+    private const int OnsetIeung = 11;
+
+    /// <summary>
+    /// 받침 번호(<see cref="Finals"/>) → 연음 뒤 (남는 받침 번호, 다음 음절로 옮는 첫소리 번호 — -1 이면 떨어짐).
+    /// 받침 없음·ㅇ 은 그대로(남는 받침 = 자기). 홑받침·ㄲ·ㅆ 은 통째로 옮고, 겹받침은 뒤 자음만(ㄶ·ㅀ 은 ㅎ 이 떨어져 앞 자음이), ㅎ 은 떨어진다.
+    /// </summary>
+    private static readonly (int keep, int move)[] LiaisonOfFinal =
+    {
+        (0, -1),   // 없음
+        (0, 0),    // ㄱ → ㄱ
+        (0, 1),    // ㄲ → ㄲ
+        (1, 9),    // ㄳ → ㄱ 남고 ㅅ
+        (0, 2),    // ㄴ → ㄴ
+        (4, 12),   // ㄵ → ㄴ 남고 ㅈ
+        (0, 2),    // ㄶ → ㅎ 떨어지고 ㄴ
+        (0, 3),    // ㄷ → ㄷ
+        (0, 5),    // ㄹ → ㄹ
+        (8, 0),    // ㄺ → ㄹ 남고 ㄱ
+        (8, 6),    // ㄻ → ㄹ 남고 ㅁ
+        (8, 7),    // ㄼ → ㄹ 남고 ㅂ
+        (8, 9),    // ㄽ → ㄹ 남고 ㅅ
+        (8, 16),   // ㄾ → ㄹ 남고 ㅌ
+        (8, 17),   // ㄿ → ㄹ 남고 ㅍ
+        (0, 5),    // ㅀ → ㅎ 떨어지고 ㄹ
+        (0, 6),    // ㅁ → ㅁ
+        (0, 7),    // ㅂ → ㅂ
+        (17, 9),   // ㅄ → ㅂ 남고 ㅅ
+        (0, 9),    // ㅅ → ㅅ
+        (0, 10),   // ㅆ → ㅆ
+        (21, -1),  // ㅇ — 옮지 않는다
+        (0, 12),   // ㅈ → ㅈ
+        (0, 14),   // ㅊ → ㅊ
+        (0, 15),   // ㅋ → ㅋ
+        (0, 16),   // ㅌ → ㅌ
+        (0, 17),   // ㅍ → ㅍ
+        (0, -1),   // ㅎ — 떨어진다
+    };
+
     // ─── 한국어 조사 선택 (받침 유/무에 따른 자동 매핑) ──────────────────
     // 사용: $"{name}{Particle.Eun(name)} 좋은 이름" → "허는 좋은 이름" / "박은 좋은 이름"
 

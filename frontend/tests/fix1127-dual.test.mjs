@@ -65,11 +65,22 @@ const WORD_TABLE = new Set([
 ]);
 /** 낱말 표에 있어도 거르지 않는 음역(조지) */
 const TRANSLIT_EXCEPTIONS = new Set(csStrings(ENGINE, setDecl("TransliterationExceptions"), "DualNameEngine.TransliterationExceptions"));
-/** 막는 성 경계 (성, 이름 앞부분) — SurnameBoundaryData.SurnameBoundaryWords */
+/**
+ * 막는 성 경계 (성, 이름 앞부분) — SurnameBoundaryData.SurnameBoundaryWords.
+ * 소리 기준 항목(넷째 인자 BySound: true — 함 + 아 [하마], 2026-12-08 결정 9-3)도 서버와 같은 앞부분 맞추기로 막는다 — 넷째 인자를 받는 꼴로 읽고,
+ * 읽은 수가 표의 `new(` 수와 같은지 본다(꼴이 바뀌어 항목이 말없이 빠지면 시뮬레이션이 서버와 갈린다)
+ */
 const BOUNDARY_WORDS = (() => {
   const m = /SurnameBoundaryWords\s*=\s*new BoundaryWord\[\]\s*\{([\s\S]*?)\};/.exec(BOUNDARY_DATA);
   assert.ok(m, "SurnameBoundaryData.SurnameBoundaryWords 를 찾지 못했다");
-  return [...m[1].matchAll(/new\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\)/g)].map((x) => ({ surname: x[1], prefix: x[2] }));
+  const entries = [...m[1].matchAll(/new\("([^"]+)",\s*"([^"]+)",\s*"([^"]+)"(?:,\s*(?:BySound:\s*)?(true|false))?\)/g)].map((x) => ({
+    surname: x[1],
+    prefix: x[2],
+    reading: x[3],
+    bySound: x[4] === "true",
+  }));
+  assert.equal(entries.length, (m[1].match(/\bnew\(/g) ?? []).length, "SurnameBoundaryWords 항목을 모두 읽지 못했다 — 항목 꼴이 바뀌었으면 이 정규식을 고칠 것");
+  return entries;
 })();
 /** 성명 전체 낱말(값 = 그 성별 요청에서만, null 이면 늘) — SurnameBoundaryData.FullNameWords */
 const FULL_NAME_WORDS = (() => {
@@ -83,20 +94,65 @@ const FULL_NAME_BLOCK = new Set(
 );
 
 /**
+ * 받침 연음 — 서버 KoreanUtils.Liaison(표준 발음법 제13·14항, ㅎ 은 제12항 4)과 같은 규칙을 이 파일에서 따로 쓴다: 받침(ㅇ 제외) 뒤에 첫소리 ㅇ 음절이 오면
+ * 받침을 그 첫소리로 옮긴다. 홑받침·ㄲ·ㅆ 은 통째로, 겹받침은 뒤 자음만(ㄶ·ㅀ 은 ㅎ 이 떨어져 앞 자음이), ㅎ 은 떨어진다. 왼쪽부터 한 번 훑는다.
+ * 음절 = 0xAC00 + (초성 × 21 + 중성) × 28 + 종성.
+ */
+const LIAISON_OF_FINAL = {
+  // 받침 번호 → [남는 받침 번호, 옮는 첫소리 번호(-1 이면 떨어짐)]
+  1: [0, 0], 2: [0, 1], 3: [1, 9], 4: [0, 2], 5: [4, 12], 6: [0, 2], 7: [0, 3], 8: [0, 5], 9: [8, 0], 10: [8, 6], 11: [8, 7], 12: [8, 9],
+  13: [8, 16], 14: [8, 17], 15: [0, 5], 16: [0, 6], 17: [0, 7], 18: [17, 9], 19: [0, 9], 20: [0, 10], 22: [0, 12], 23: [0, 14], 24: [0, 15],
+  25: [0, 16], 26: [0, 17], 27: [0, -1],
+};
+function liaison(text) {
+  const cs = [...text].map((c) => c.codePointAt(0));
+  for (let i = 0; i + 1 < cs.length; i++) {
+    const a = cs[i] - 0xac00, b = cs[i + 1] - 0xac00;
+    if (a < 0 || a > 11171 || b < 0 || b > 11171) continue;
+    if (Math.floor(b / 588) !== 11) continue; // 다음 첫소리 ㅇ
+    const rule = LIAISON_OF_FINAL[a % 28];
+    if (!rule) continue; // 받침 없음·ㅇ
+    const [keep, move] = rule;
+    cs[i] = 0xac00 + a - (a % 28) + keep;
+    if (move >= 0) cs[i + 1] = 0xac00 + move * 588 + (b % 588);
+  }
+  return String.fromCodePoint(...cs);
+}
+/** 두 글자 이상 공용 금칙어가 성 경계에 걸치는가 — codaMoved 면 이름 첫 음절에서 시작하는 것도(서버 ForbiddenWordData.ForbiddenWordCrossing) */
+function forbiddenCrossing(text, surnameLength, codaMoved) {
+  for (const w of SHARED_FORBIDDEN) {
+    if (w.length < 2) continue;
+    for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) {
+      if (i < surnameLength && i + w.length > surnameLength) return true;
+      if (codaMoved && i === surnameLength) return true;
+    }
+  }
+  return false;
+}
+const finalOf = (ch) => {
+  const v = ch.codePointAt(0) - 0xac00;
+  return v < 0 || v > 11171 ? 0 : v % 28;
+};
+/** 서버 ForbiddenWordData.ForbiddenAcrossSurname — 표기, 그리고 소리(연음 — 2026-12-08 결정 9-3: 제갈 + 애슐리 [제가래슐리] '가래') */
+function forbiddenAcrossSurname(surname, ko) {
+  const full = surname + ko;
+  if (forbiddenCrossing(full, surname.length, false)) return true;
+  const heard = liaison(full);
+  if (heard === full) return false;
+  const sl = surname.length;
+  return forbiddenCrossing(heard, sl, finalOf(full[sl - 1]) !== finalOf(heard[sl - 1]));
+}
+
+/**
  * 영어 이름을 비운 기본 목록에서 서버가 이 한글 표기를 빼는가 — DualNameEngine.DefaultListRejectReason 을 서버 자료로 다시 센다:
- * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(checkChildSurname: false — 두 글자 이상 금칙어 이름 안·성 경계,
+ * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(checkChildSurname: false — 두 글자 이상 금칙어 이름 안·성 경계(표기와 소리),
  * 악명 성명·성명 전체 낱말(성별 한정)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
  */
 function defaultListRejected(surname, ko, gender) {
   if (!TRANSLIT_EXCEPTIONS.has(ko) && WORD_TABLE.has(ko)) return true;
   if (SHARED_FORBIDDEN.some((w) => w.length >= 2 && ko.includes(w))) return true;
+  if (forbiddenAcrossSurname(surname, ko)) return true;
   const full = surname + ko;
-  for (const w of SHARED_FORBIDDEN) {
-    if (w.length < 2) continue;
-    for (let i = full.indexOf(w); i >= 0; i = full.indexOf(w, i + 1)) {
-      if (i < surname.length && i + w.length > surname.length) return true;
-    }
-  }
   if (FULL_NAME_BLOCK.has(full)) return true;
   if (FULL_NAME_WORDS.has(full) && [null, gender].includes(FULL_NAME_WORDS.get(full))) return true;
   if (BOUNDARY_WORDS.some((b) => b.surname === surname && ko.startsWith(b.prefix))) return true;
@@ -203,6 +259,22 @@ test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 —
   assert.equal(defaultListRejected("남", "성미", "female"), true, "남성미 — 여아 요청의 성명 전체 낱말");
   assert.equal(defaultListRejected("남", "성미", "none"), false, "남성미 — 성별 한정 항목은 그 성별만(성별 무관은 통과)");
   assert.equal(defaultListRejected("천", "민아", "female"), true, "천 + 민X — 성 경계 금칙어(천민)");
+  // 2026-12-08 결정 9-3 — 소리(받침 연음)로도 본다. 기대 소리는 손으로 적었다(표준 발음법 제13·14항)
+  assert.equal(liaison("제갈애슐리"), "제가래슐리");
+  assert.equal(liaison("김우식"), "기무식");
+  assert.equal(liaison("함아론"), "하마론");
+  assert.equal(liaison("닭이"), "달기");
+  assert.equal(liaison("좋아"), "조아");
+  assert.equal(liaison("않아"), "아나");
+  assert.equal(liaison("선우아라"), "서누아라");
+  assert.equal(defaultListRejected("제갈", "애슐리", "female"), true, "제갈애슐리 [제가래슐리] — 금칙어 '가래'");
+  assert.equal(defaultListRejected("김", "애슐리", "female"), false, "김애슐리 [기매슐리] — 금칙어 없음");
+  assert.equal(defaultListRejected("함", "아론", "male"), true, "함 + 아X [하마] — 소리 기준 성 경계(BySound)");
+  assert.equal(defaultListRejected("김", "아론", "male"), false, "김아론 — 막는 경계 없음");
+  // 애슐리는 '슐' 음절에 한자가 없어 관문과 무관하게 후보가 되지 않는다 — 소리 대조가 이중 이름 화면에 내는 차이는 없다(관문 판정만 바뀐다)
+  assert.equal(koreanMakesCandidate("애슐리"), false, "애슐리 — '슐' 음절");
+  assert.ok(BOUNDARY_WORDS.some((b) => b.bySound && b.surname === "함" && b.prefix === "아" && b.reading === "하마"), "소리 기준 항목을 읽었다");
+  assert.ok(BOUNDARY_WORDS.some((b) => !b.bySound && b.surname === "노" && b.prefix === "예"), "표기 항목을 읽었다");
   // 지도에서 지운 표기(단열 斷熱·이단 異端)는 기본 목록에 없다
   for (const surname of ["김", "남궁"]) {
     for (const gender of ["none", "male", "female"]) {

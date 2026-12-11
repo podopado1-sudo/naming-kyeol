@@ -598,7 +598,7 @@ public static class NamingPrinciples
         => !string.IsNullOrEmpty(lastName) && !string.IsNullOrEmpty(name) && lastName.Contains(name[0]);
 
     /// <summary>
-    /// ① 성 관련 공용 검사 — 성과 같은 첫 글자, 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어(천 + 민X = 천민),
+    /// ① 성 관련 공용 검사 — 성과 같은 첫 글자, 이름 안의 금칙어, 성과 이름 경계에 걸친 금칙어(천 + 민X = 천민 — 받침 연음 소리로도: 김 + 우식 [기무식], 2026-12-08 결정 9-3),
     /// 성 경계 손 표·성명 전체 표(<see cref="SurnameWordRejectReason"/> — 노 + 예X '노예'·이 + 호선 '이호선'·김정은, 2026-12-01).
     /// 성 글자 안에만 있는 금칙어(피·화·독)는 성 탓이라 세지 않는다(<see cref="ForbiddenWordData.ForbiddenAcrossSurname"/>).
     /// </summary>
@@ -631,7 +631,8 @@ public static class NamingPrinciples
     /// <summary>
     /// 성 + 이름을 이어 읽은 말의 손 표(<see cref="SurnameBoundaryData"/>, 2026-12-01 이름 품질 묶음) — 통과면 null.
     /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 고른 음절이 앞부분이면 건너뜀),
-    /// full-name-word = 성명 전체가 낱말(이호선·이하선·이유식·최대한, 여아 남성미), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명).
+    /// full-name-word = 성명 전체가 낱말이거나 성명 전체 소리가 낱말(이호선·이하선·이유식·최대한, 여아 남성미, 박아지 [바가지]), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명).
+    /// 성 경계 쌍에는 소리 기준 항목도 있다(함 + 아X [하마] — <see cref="SurnameBoundaryData.BoundaryWord.BySound"/>, 같은 앞부분 맞추기로 막는다 — 2026-12-08 결정 9-3).
     /// 이름 단위 낱말 표는 경계에 걸지 않는다(검증 실측: 걸면 성명 474개·흔한 실명 49개가 빠졌다). 부모 기반(QualityRejectReason)·이중 이름 기본 목록이 직접 부른다.
     /// </summary>
     public static string? SurnameWordRejectReason(string? lastName, string name, int fixedIndex = -1, string? gender = null)

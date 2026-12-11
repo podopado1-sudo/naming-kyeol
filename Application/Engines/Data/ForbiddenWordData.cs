@@ -1,3 +1,5 @@
+using NameForm.Application.Engines.Utils;
+
 namespace NameForm.Application.Engines.Data;
 
 /// <summary>
@@ -175,17 +177,41 @@ public static class ForbiddenWordData
     /// 성과 이름의 경계에 걸친 금칙어(천 + 민수 = '천민', 피 + 눈X = '피눈', 화 + 병X = '화병')가 있는지 — 성 글자 안에만 있는 것은 세지 않는다
     /// (성 '피'·'화'·'독고'의 한 글자 금칙어는 성 탓이다). 이름 안의 금칙어는 <see cref="ContainsForbiddenWord"/> 가 맡는다.
     /// 부모 기반 엔진의 옛 private ForbiddenAcrossSurname 을 생성 경로 공용으로 옮겼다(2026-11-27 BE-4).
+    /// <para>
+    /// 2026-12-08 사용자 결정 9-3(결정-1208 '추천대로') — 소리(받침 연음 <see cref="KoreanUtils.Liaison"/>)로도 본다: 박애새 [바개새] '개새'·제갈애진 [제가래진] '가래'·
+    /// 김우식 [기무식] '무식'·김일연 [기미련] '미련'·박어지 [바거지] '거지'. 소리 글자에서는 성 경계에 걸친 자리와, 성의 받침이 넘어가 이름 첫 음절에서 시작하는 자리만 센다
+    /// (이름 안에서만 생긴 소리 — 솔이 [소리] — 와 성 안에서만 생긴 소리 — 선우 [서누] — 는 세지 않는다). 받아들인 대가(결정 문서에 적힌 것): 실명 우식(출생 74명)이 ㅁ 받침 성(dump-gen 격자 김·임·심·남·엄·함·염·감)에서
+    /// 빠진다(김 + '식' 끝 자리 1위가 김우식이었다 — 12/08 덤프 8줄). 새로 막히는 실명 조합(출생 10명 이상 × 격자 89성)은 61개 — 제갈 + 애X '가래' 30·ㅁ 받침 8성 + 우식 '무식'·+ 일연 '미련' 각 8·변 + 택X '변태' 6·설 + 산X '설사' 6·모 + 길X '모기' 3, 이중 이름 음역(132개)은 제갈 + 애슐리 하나.
+    /// 같은 소리로 이름 단위 낱말 표(이모·하마)를 통째로 대지 않는다 — 그런 쌍은 <see cref="SurnameBoundaryData"/> 의 소리 항목으로 하나씩 둔다.
+    /// </para>
     /// </summary>
     public static bool ForbiddenAcrossSurname(string? surname, string name)
     {
         if (string.IsNullOrEmpty(surname) || string.IsNullOrEmpty(name)) return false;
         var full = surname + name;
+        if (ForbiddenWordCrossing(full, surname.Length, codaMoved: false)) return true;
+        // 소리 글자(연음) — 표기와 같으면 위에서 이미 봤다
+        var heard = KoreanUtils.Liaison(full);
+        if (heard == full) return false;
+        // 성 끝 음절의 받침이 이름 첫 음절로 넘어갔는가(김우식 → 기무식). 선우 + X 처럼 성 안에서만 연음된 것(선우 → 서누)은 아니다
+        int sl = surname.Length;
+        bool codaMoved = KoreanUtils.Decompose(full[sl - 1]).final != KoreanUtils.Decompose(heard[sl - 1]).final;
+        return ForbiddenWordCrossing(heard, sl, codaMoved);
+    }
+
+    /// <summary>
+    /// <paramref name="text"/>(성 + 이름 — 표기 또는 소리) 안에서 두 글자 이상 금칙어가 성 경계에 걸치는가. <paramref name="codaMoved"/> 면 이름 첫 음절에서 시작하는 것도
+    /// 센다(성 받침이 넘어와 생긴 소리 — 김우식 [기무식]의 '무식').
+    /// </summary>
+    private static bool ForbiddenWordCrossing(string text, int surnameLength, bool codaMoved)
+    {
         foreach (var word in ForbiddenWords)
         {
             if (word.Length < 2) continue; // 한 글자 금칙어는 경계에 걸칠 수 없다(이름 안 검사가 맡는다)
-            for (int i = full.IndexOf(word, StringComparison.Ordinal); i >= 0; i = full.IndexOf(word, i + 1, StringComparison.Ordinal))
+            for (int i = text.IndexOf(word, StringComparison.Ordinal); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.Ordinal))
             {
-                if (i < surname.Length && i + word.Length > surname.Length) return true;
+                if (i < surnameLength && i + word.Length > surnameLength) return true;
+                if (codaMoved && i == surnameLength) return true;
             }
         }
         return false;
