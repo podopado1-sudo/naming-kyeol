@@ -12,6 +12,7 @@ namespace NameForm.Tests;
 /// <summary>
 /// 이름 품질 결정-1208 '추천대로' 순서 규칙(2026-12-08 — nq1209 rank 영역):
 ///  · 2-1 /smart standard 탭 1~3위·Top Pick 은 요청 성별 출생 100명 이상 먼저(순서만)
+///  · 6-3 성별 무관 요청의 2음절 순우리말·3글자 순우리말 상위 3에 성별 태그마다 첫 후보(순서만)
 /// 기대값은 검사 대상 함수를 부르지 않고 테스트 안에서 따로 센다 — 출생 통계는 NameGenderData 원자료(NameCounts), 순서는 손 표·지도 파일 순서. 입력은 지어낸 값.
 /// </summary>
 public class RankRules1209Tests
@@ -191,5 +192,157 @@ public class RankRules1209Tests
         Assert.True(names.IndexOf("원선") >= 3, $"원선 {names.IndexOf("원선") + 1}위");
         Assert.NotEqual("원선", r.TopPick.Candidate.Name);
         Assert.True(RawBirths(r.TopPick.Candidate.Name, "male") >= 100);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 6-3 — 성별 무관 순우리말·3글자 순우리말 상위 3 남녀 섞기
+    // ═══════════════════════════════════════════════════════════════
+
+    private static string[] Mix(string[] tagged, int? window = null)
+        => NoneGenderTopMix.Arrange(tagged, s => s.Split(':')[1] switch { "F" => "female", "M" => "male", _ => "neutral" }, window)
+            .Select(s => s.Split(':')[0]).ToArray();
+
+    [Fact]
+    public void NoneGenderTopMix_HandCases()
+    {
+        // 태그마다 첫 후보(여 0·중 2·남 4) → 원래 순서로 1~3위, 나머지 원래 순서
+        Assert.Equal(new[] { "a", "c", "e", "b", "d", "f" }, Mix(new[] { "a:F", "b:F", "c:N", "d:F", "e:M", "f:N" }));
+        // 남자 태그가 없으면 다음 후보로 채운다 — 순서 그대로
+        Assert.Equal(new[] { "a", "b", "c", "d" }, Mix(new[] { "a:F", "b:F", "c:N", "d:F" }));
+        // 1위는 늘 그대로(1위의 태그 첫 후보는 1위 자신)
+        Assert.Equal(new[] { "a", "c", "d", "b" }, Mix(new[] { "a:M", "b:M", "c:F", "d:N" }));
+        // 찾는 범위(3글자 큐레이션 묶음) 밖의 태그는 올리지 않는다 — 범위 3이면 d(남) 는 그대로 4위
+        Assert.Equal(new[] { "a", "b", "c", "d" }, Mix(new[] { "a:F", "b:F", "c:N", "d:M" }, 3));
+        Assert.Equal(new[] { "a", "c", "d", "b" }, Mix(new[] { "a:F", "b:F", "c:N", "d:M" }));
+        // 셋보다 짧은 목록·빈 목록
+        Assert.Equal(new[] { "a", "b" }, Mix(new[] { "a:F", "b:M" }));
+        Assert.Equal(new[] { "a" }, Mix(new[] { "a:M" }));
+        Assert.Empty(Mix(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public async Task PureKorean_None_Top3HasEachPresentTag_Grid()
+    {
+        // dump-gen 순우리말 격자(성 89 × 무관 × 톤 neutral·30개) + 흔한 성 10 × 톤 soft·strong.
+        // 결과에 보이는 태그는 모두 1~3위에 있다(태그 첫 후보가 1~3위로 오므로), 1위는 발음 점수 최고점, 4위부터는 점수 내림차순, 개수 30
+        var engine = new PureKoreanNameEngine();
+        int calls = 0, maleTop3 = 0;
+        var firsts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var cases = NameForm.Api.Tools.GenerationDump.AllSurnames.Select(s => (s, "neutral"))
+            .Concat(NameForm.Api.Tools.GenerationDump.CommonSurnames.Take(10).SelectMany(s => new[] { (s, "soft"), (s, "strong") }));
+        foreach (var (lastName, tone) in cases)
+        {
+            var list = await engine.GenerateCandidatesAsync(lastName, "none", tone, 30);
+            calls++;
+            Assert.Equal(30, list.Count);
+            var top3Tags = list.Take(3).Select(c => c.GenderFit).ToHashSet();
+            foreach (var tag in list.GroupBy(c => c.GenderFit))
+            {
+                Assert.True(top3Tags.Contains(tag.Key), $"{lastName}/{tone}: 태그 {tag.Key} 가 결과에 있는데 1~3위에 없음");
+                Assert.Equal(tag.Max(c => c.PronunciationScore), list.First(c => c.GenderFit == tag.Key).PronunciationScore); // 그 태그의 최고점
+            }
+            Assert.Equal(list.Max(c => c.PronunciationScore), list[0].PronunciationScore);
+            for (int i = 4; i < list.Count; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: {i}위 뒤 점수 순서");
+            for (int i = 1; i < 3; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: 1~3위 안 순서");
+            if (top3Tags.Contains("male")) maleTop3++;
+            firsts[list[0].Name] = firsts.GetValueOrDefault(list[0].Name) + 1;
+        }
+        _out.WriteLine($"호출 {calls} · 1~3위에 남자 태그 {maleTop3} · 1위 " + string.Join(" ", firsts.OrderByDescending(x => x.Value).Select(x => $"{x.Key}{x.Value}")));
+        Assert.Equal(calls, maleTop3); // 사전에 male genderFit 이름이 있어 무관 결과마다 든다
+    }
+
+    [Fact]
+    public async Task PureKorean_GenderRequests_ScoreOrderOnly()
+    {
+        // male·female 요청은 섞지 않는다 — 결과가 발음 점수 내림차순 그대로. 섞으면 이 순서가 깨지는 호출이 격자에 있다(문·남아, 국·여아, 김·남아·강함 …)
+        var engine = new PureKoreanNameEngine();
+        int mixWouldBreak = 0;
+        foreach (var lastName in NameForm.Api.Tools.GenerationDump.AllSurnames)
+        foreach (var g in new[] { "male", "female" })
+        foreach (var tone in new[] { "neutral", "soft", "strong" })
+        {
+            var list = await engine.GenerateCandidatesAsync(lastName, g, tone, 30);
+            for (int i = 1; i < list.Count; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}/{g}/{tone} {i}위");
+            // 섞었다면 1~3위에 올 '태그마다 첫 후보'의 점수가 4위 자리 점수보다 낮은 호출
+            var firstOfTag = list.GroupBy(c => c.GenderFit).Select(t => list.IndexOf(t.First())).Max();
+            if (firstOfTag >= 3 && list[firstOfTag].PronunciationScore < list[2].PronunciationScore) mixWouldBreak++;
+        }
+        Assert.True(mixWouldBreak > 0, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
+    }
+
+    [Fact]
+    public async Task ThreeSyllable_PureKoreanNone_Top3Mixed_CuratedFirstKept()
+    {
+        // 3글자 순우리말 무관(성 89 × 톤 3 × 30개 — neutral 이 dump-gen 격자): 큐레이션 이름이 조합 폴백보다 늘 앞(계약), 결과의 큐레이션 안에 보이는 태그는
+        // 1~3위에 있다, 1위는 큐레이션 최고점. 부드러움 톤은 큐레이션 순우리말에 남자 태그가 없어 1~3위에 남자 태그가 없다.
+        // 큐레이션 여부는 데이터 파일(three-syllable-curated.json)에서 따로 읽는다 — 반대 톤 항목은 그 요청의 큐레이션이 아니다(같은 이름이 조합 폴백으로 나올 수는 있다)
+        var engine = new ThreeSyllableEngine();
+        int calls = 0, maleTop3 = 0, curatedMaleCalls = 0;
+        foreach (var lastName in NameForm.Api.Tools.GenerationDump.AllSurnames)
+        foreach (var tone in new[] { "neutral", "soft", "strong" })
+        {
+            var curated = ThreeSyllableCuratedLoader.Entries
+                .Where(e => e.NameType == "pure-korean" && (tone == "neutral" || e.Tone == "neutral" || e.Tone == tone))
+                .Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+            var list = await engine.GenerateCandidatesAsync(lastName, "none", tone, "pure-korean", 30);
+            calls++;
+            Assert.Equal(30, list.Count);
+            int firstFallback = list.FindIndex(c => !curated.Contains(c.Name));
+            if (firstFallback >= 0)
+                Assert.DoesNotContain(list.Skip(firstFallback), c => curated.Contains(c.Name)); // 큐레이션 먼저
+            var cur = list.Where(c => curated.Contains(c.Name)).ToList();
+            Assert.True(cur.Count >= 3, $"{lastName}/{tone}: 큐레이션 {cur.Count}개");
+            var top3Tags = list.Take(3).Select(c => c.GenderTag).ToHashSet();
+            foreach (var tag in cur.GroupBy(c => c.GenderTag))
+            {
+                Assert.True(top3Tags.Contains(tag.Key), $"{lastName}/{tone}: 큐레이션 태그 {tag.Key} 가 1~3위에 없음");
+                Assert.Equal(tag.Max(c => c.PronunciationScore), cur.First(c => c.GenderTag == tag.Key).PronunciationScore); // 그 태그의 최고점
+            }
+            Assert.Equal(cur.Max(c => c.PronunciationScore), list[0].PronunciationScore);
+            for (int i = 4; i < cur.Count; i++) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{tone}: 큐레이션 {i}위 뒤 점수 순서");
+            if (cur.Any(c => c.GenderTag == "male")) curatedMaleCalls++;
+            if (list.Take(3).Any(c => c.GenderTag == "male")) maleTop3++;
+        }
+        _out.WriteLine($"호출 {calls} · 결과 큐레이션에 남자 태그 {curatedMaleCalls} · 1~3위에 남자 태그 {maleTop3}");
+        Assert.Equal(curatedMaleCalls, maleTop3);
+        Assert.Equal(NameForm.Api.Tools.GenerationDump.AllSurnames.Count() * 2, maleTop3); // neutral·strong 은 모두, soft 는 0
+    }
+
+    [Fact]
+    public async Task ThreeSyllable_HanjaMixedAndGenderRequests_NotMixed()
+    {
+        // 한자·혼합 유형의 무관 요청, 순우리말 유형의 male·female 요청은 섞지 않는다 — 큐레이션 묶음 안이 점수 내림차순 그대로
+        var curated = ThreeSyllableCuratedLoader.Entries.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var engine = new ThreeSyllableEngine();
+        foreach (var lastName in new[] { "김", "이", "박", "남궁" })
+        foreach (var (type, g) in new[] { ("hanja", "none"), ("mixed", "none"), ("pure-korean", "male"), ("pure-korean", "female") })
+        {
+            var list = await engine.GenerateCandidatesAsync(lastName, g, "neutral", type, 30);
+            var cur = list.TakeWhile(c => curated.Contains(c.Name)).ToList();
+            for (int i = 1; i < cur.Count; i++) Assert.True(cur[i - 1].PronunciationScore >= cur[i].PronunciationScore, $"{lastName}/{type}/{g} {i}위");
+        }
+    }
+
+    [Fact]
+    public async Task Smart_NoneTabs_FollowEngines()
+    {
+        // /smart 무관 — 순우리말 탭(10개)은 엔진 순서 그대로, 3글자 탭은 유형마다 5개를 받아 점수순으로 다시 세운다(MergeThreeSyllable).
+        // 그래서 3글자 탭에는 남자 태그 순우리말이 들어오지만 자리는 점수대로다
+        var (_, smart) = Services();
+        foreach (var lastName in new[] { "김", "이", "박" })
+        {
+            var r = await smart.GenerateSmartRecommendationsAsync(new SmartRecommendationRequestDto
+            {
+                LastName = lastName, BirthDate = "2025-03-02", Gender = "none", Tone = "neutral",
+            });
+            var pkTab = r.Categories.Single(c => c.Type == "pure-korean").Names;
+            Assert.Equal(new[] { "female", "male", "neutral" }, pkTab.Take(3).Select(n => n.Tags[0]).OrderBy(t => t, StringComparer.Ordinal)); // 첫 칩 = genderFit
+            var pk3 = await new ThreeSyllableEngine().GenerateCandidatesAsync(lastName, "none", "neutral", "pure-korean", 5);
+            Assert.Contains(pk3, c => c.GenderTag == "male");
+            var tab3 = r.Categories.Single(c => c.Type == "three-syllable").Names;
+            Assert.Equal(pk3.Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal),
+                tab3.Where(n => n.Tags[0] == "pure-korean").Select(n => n.Name).OrderBy(n => n, StringComparer.Ordinal));
+            for (int i = 1; i < tab3.Count; i++) Assert.True(tab3[i - 1].Score >= tab3[i].Score, $"{lastName} 3글자 탭 {i}위 뒤 점수 순서");
+        }
     }
 }

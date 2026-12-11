@@ -133,12 +133,23 @@ public class ThreeSyllableEngineTests
     [Fact]
     public async Task GenerateCandidates_OrderedByPronunciationScoreDescending()
     {
-        var candidates = await _engine.GenerateCandidatesAsync("이", "none", "neutral", "pure-korean", 20);
+        // 무관 순우리말은 1~3위에 성별 태그마다 첫 후보를 올린다(2026-12-08 결정 6-3 — RankRules1209Tests). 한자 유형은 섞지 않는다 — 점수 내림차순 그대로
+        var candidates = await _engine.GenerateCandidatesAsync("이", "none", "neutral", "hanja", 20);
 
         for (int i = 1; i < candidates.Count; i++)
         {
             Assert.True(candidates[i - 1].PronunciationScore >= candidates[i].PronunciationScore,
                 $"발음 점수 내림차순 정렬 위반: [{i-1}]={candidates[i-1].PronunciationScore} < [{i}]={candidates[i].PronunciationScore}");
+        }
+
+        // 무관 순우리말: 1위는 최고점, 1~3위 안·4위부터는 내림차순(큐레이션 먼저 계약은 RankRules1209Tests 격자가 본다)
+        var pk = await _engine.GenerateCandidatesAsync("이", "none", "neutral", "pure-korean", 20);
+        Assert.Equal(pk.Max(c => c.PronunciationScore), pk[0].PronunciationScore);
+        for (int i = 1; i < pk.Count; i++)
+        {
+            if (i == 3) continue;
+            Assert.True(pk[i - 1].PronunciationScore >= pk[i].PronunciationScore,
+                $"pure-korean none 발음 점수 내림차순 정렬 위반: [{i-1}]={pk[i-1].PronunciationScore} < [{i}]={pk[i].PronunciationScore}");
         }
     }
 

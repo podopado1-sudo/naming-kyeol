@@ -365,7 +365,18 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
             }
             preferred.Add(c);
         }
-        var top = preferred.Concat(deferred).Take(count).ToList();
+        var ordered = preferred.Concat(deferred).ToList();
+
+        // 성별 무관 요청의 순우리말 유형은 상위 3에 genderTag 마다 첫 후보를 하나씩(2026-12-08 결정 6-3 — 순서만, 점수·태그·개수 그대로).
+        // 개수로 자르기 전에 건다(/smart 3글자 탭은 유형마다 5개라 자른 뒤에는 남자 태그가 없다). 태그 첫 후보는 큐레이션 묶음 안에서만 찾는다 —
+        // 폴백이 큐레이션보다 앞서지 않게(위 '큐레이션 먼저' 계약 — 2026-12-11 격자 89성 × 톤 3 에는 폴백에만 있는 태그가 없어 지금 결과는 같다). 큐레이션에 그 태그가 없으면 원래 순서의 다음 후보로 채운다. 한자·혼합 유형과 male·female 요청은 그대로
+        if (normalizedGender == "none" && nameType.ToLower() is not ("hanja" or "mixed")) // 그 밖의 값은 위 switch 처럼 순우리말
+        {
+            int curatedCount = ordered.TakeWhile(c => curatedNames.Contains(c.Name)).Count();
+            ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderTag, curatedCount);
+        }
+
+        var top = ordered.Take(count).ToList();
 
         // 음운 특성 노트 부착 (감점 없음, Explanation 용도):
         // 상위 후보에만 생성해서 불필요한 연산 절감.

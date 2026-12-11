@@ -97,7 +97,7 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
 
         // 3. 성씨와의 발음 조화 점수 계산 및 정렬 — 사전은 이름 하나에 한 줄이라 이름으로 묶지 않는다.
         //    옛 사전은 18개 이름이 두 줄(늘봄 male·neutral)이었고 성별 거르기가 묶기보다 먼저 돌아 neutral 줄이 반대 성별 요청에도 남았다(남아 3위 아름).
-        var candidates = filtered.Select(e => new PureKoreanCandidate
+        var ordered = filtered.Select(e => new PureKoreanCandidate
         {
             Name = e.Name,
             Meaning = e.Meaning,
@@ -107,8 +107,14 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             PronunciationScore = EvaluatePronunciation(lastName, e.Name)
         })
         .OrderByDescending(c => c.PronunciationScore)
-        .Take(count)
         .ToList();
+
+        // 4. 성별 무관 요청은 상위 3에 genderFit 마다 첫 후보를 하나씩(2026-12-08 결정 6-3 — 순서만, 점수·태그·개수 그대로).
+        //    개수로 자르기 전에 건다 — 남자 genderFit 이 점수 순서 뒤에 있어도 상위 3에 든다. male·female 요청은 그대로
+        if (normalizedGender == "none")
+            ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderFit);
+
+        var candidates = ordered.Take(count).ToList();
 
         // 음운 노트(2026-12-08 결정 10-1) — 순서를 정한 뒤 붙이는 참고 안내라 점수·순서와 무관하다(3글자 엔진과 같은 성 + 이름 전체)
         foreach (var c in candidates)
