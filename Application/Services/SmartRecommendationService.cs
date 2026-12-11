@@ -387,8 +387,7 @@ public class SmartRecommendationService : ISmartRecommendationService
 
         var totalCount = orderedCategories.Sum(c => c.Names.Count);
 
-        // 7. 추천 1위 계산 — 전 카테고리 통합 최고 Score.
-        // Score가 null인 후보는 제외. 점수 동점 시 카테고리 순서, 그 다음 후보 내 순서로 결정.
+        // 7. 추천 1위 — 차례는 BuildTopPick
         var topPick = BuildTopPick(orderedCategories, gender);
 
         return new SmartRecommendationResponseDto
@@ -428,9 +427,7 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// 요청 성별(male → 남 출생, female → 여 출생, 그 밖(none) → 남녀 합)의 출생 통계(<see cref="NameForm.Application.Engines.Data.NameGenderData"/>)가 이 수 이상인
     /// 이름을 1~3위에 먼저 둔다. 12/08 덤프(64a0cf4) 남아에서 문턱 밑이라 내려가는 이름은 사실상 원선(남 40·여 25 — 상위 3 59줄·Top Pick 17회)이다.
     /// 300 은 남아 상위 3 272·여아 195줄이 움직여 고르지 않았다.
-    /// 문턱은 요청 성별 쪽 '수'만 본다. 이 문턱만 두었을 때 남아 Top Pick 218회 가운데 여자가 더 많은 이름(하주 남 111·여 161, 영주 남 443·여 687)이 75 → 90회로 늘어,
-    /// 2026-12-11 사용자 결정으로 <b>1위 자리만</b> 반대 성별이 더 많은 이름을 뺀다(<see cref="PickLead(IEnumerable{SmartNameCandidateDto}, string?)"/> — 같은 덤프 격자 90 → 0회). 2~3위는 이 문턱 그대로다.
-    /// 덤프는 날짜가 둘뿐이라 여아 몫이 보이지 않는다 — 2019~2025 고른 100날짜 11,700호출에서는 그런 1위가 남아 525(13.5%)·여아 265(6.8%)회였다 → 0회.
+    /// 문턱은 요청 성별 쪽 '수'만 본다 — 반대 성별이 더 많은 이름은 <b>1위 자리에서만</b> 따로 뺀다(<see cref="LeadStep"/>). 2~3위는 이 문턱 그대로다.
     /// </summary>
     public const long TopTierMinBirthsForRequestedGender = 100;
 
@@ -461,7 +458,7 @@ public class SmartRecommendationService : ISmartRecommendationService
            && (gender == "male" ? c.f > c.m : gender == "female" && c.m > c.f);
 
     /// <summary>
-    /// 결정 2-1 의 판정 — 반대 성별 노트가 없고 요청 성별 출생이 <see cref="TopTierMinBirthsForRequestedGender"/>명 이상. 탭 2~3위와 1위 차례(<see cref="LeadStep"/>)가 함께 쓴다.
+    /// 결정 2-1 의 판정 — 반대 성별 노트가 없고 요청 성별 출생이 <see cref="TopTierMinBirthsForRequestedGender"/>명 이상. 탭 2~3위가 쓴다(1위 차례 <see cref="LeadStep"/> 는 같은 문턱을 직접 견준다).
     /// 노트 있는 이름은 요청 성별 출생이 많아도 올리지 않는다(하은 남 179 — 노트 규칙이 먼저).
     /// </summary>
     public static bool QualifiesForTopTier(SmartNameCandidateDto candidate, string? gender)
@@ -473,7 +470,9 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// RecommendationService 가 함께 쓴다 — 셋이 갈라지지 않게). 작을수록 먼저. 차례:
     /// <para>① 반대 성별 노트 없음 → ② 1위 자격(반대 성별이 더 많지 않거나(<see cref="OppositeGenderLeads"/>) 사용자가 직접 청한 이름(IsRequested))이면서 요청 성별 출생 100명 이상 →
     /// ③ 1위 자격이면서 요청 성별 출생 10명 이상 → ④ 옛 규칙(100명 이상 → 실명 → 점수). 같은 차례 안은 점수순, 점수가 같으면 목록 차례.</para>
-    /// <para>③ 이 ④ 의 '100명 이상'보다 앞이라 남아에서 원선(남 40·여 25)이 하주(남 111·여 161)보다 먼저 1위가 된다 — 사용자 결정이 '1위에서 빼고'다(2026-12-11).
+    /// <para>②③ 의 1위 자격은 2026-12-11 사용자 결정('1위에서 빼고')이다 — 100명 문턱만 두었을 때 덤프 남아 Top Pick 218회 가운데 여자가 더 많은 이름(하주 남 111·여 161, 영주 남 443·여 687)이
+    /// 75 → 90회로 늘었다 → 0회. 덤프는 날짜가 둘뿐이라 여아 몫이 보이지 않는다 — 2019~2025 고른 100날짜 11,700호출에서는 그런 1위가 남아 525(13.5%)·여아 265(6.8%)회였다 → 0회.</para>
+    /// <para>③ 이 ④ 의 '100명 이상'보다 앞이라 남아에서 원선(남 40·여 25)이 하주보다 먼저 1위가 된다.
     /// 11,700호출에서 ③ 으로 간 것은 4회, 모두 이선(남 99·여 79)이다. 1위 자격이 있는 이름이 하나도 없으면 ④ 로 옛 1위 그대로다. 성별 무관 요청은 ②③ 이 ④ 와 같아 결과가 바뀌지 않는다.</para>
     /// <para>노트가 실명보다 먼저다(의도): 노트 없는 실명이 하나도 없고 노트 없는 실명 아닌 이름이 있으면 그 이름이 1위다(반대 성별로 기우는 실명을 핵심 추천으로 내지 않는다).
     /// 청한 이름도 노트가 있으면 지금처럼 아래다. 이중 이름 음역도 ②~④ 의 출생 수·실명 조건은 그대로 받는다.</para>
@@ -614,7 +613,7 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// 쏠림이 풀리지 않아 유형마다 <see cref="ThreeSyllablePerType"/>개를 받는다. 고를 때 유형마다 엔진 1~3위를 먼저 싣고 나머지를 점수순으로 채운다: 점수로만 고르면 무관 요청에서
     /// 순우리말 남자 태그(엔진이 1~3위로 올린 이름 — <see cref="NoneGenderTopMix"/>, 결정 6-3)가 든 탭이 178 → 95 로 준다(89성 × 톤 3, 기본 톤만 89 → 6). 1~3위를 먼저 실으면 178 그대로다.
     /// 2개 안의 이름이 모자라면(유형 하나가 실패해 14장뿐일 때) 미룬 이름으로 채운다 — 그때도 보이는 차례는 점수순이다(미룬 이름을 뒤에 이으면 순우리말·한자가 빠진 탭의
-    /// 70~77%에서 #N 이 점수 순위와 어긋났다 — 같은 날 반박 검토).
+    /// 70~71%에서 #N 이 점수 순위와 어긋난다 — 801호출 가운데 562·570).
     /// </para>
     /// </summary>
     public static List<SmartNameCandidateDto> MergeThreeSyllable(IEnumerable<List<SmartNameCandidateDto>?> parts)

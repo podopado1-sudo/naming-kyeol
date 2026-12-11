@@ -254,7 +254,7 @@ public class OrderRules1211SpecTests
                 if (!curatedNames.SequenceEqual(front.Concat(back))) problems.Add($"{at}: 큐레이션 차례 {string.Join(" ", curatedNames)} ≠ {string.Join(" ", front.Concat(back))}");
                 if (g == "none" && type == "pure-korean")
                 {
-                    // 6-3 의 1~3위가 서로 겹치지 않으면 그대로다 — 태그 첫 후보를 2개 안에서만 찾으면 206호출이 바뀌고 남자 태그 이름 점수가 최대 18.5점 떨어진다
+                    // 6-3 의 1~3위가 서로 겹치지 않으면 그대로다 — 까닭과 잰 값은 NoneGenderTopMix 요약
                     var tagFirsts = TagFirsts(before, n => file[n].Gender);
                     if (HasTriple(tagFirsts)) Interlocked.Increment(ref topSwapped); else Interlocked.Increment(ref topSame);
                     if (!HasTriple(tagFirsts) && !names.Take(3).SequenceEqual(tagFirsts)) problems.Add($"{at}: 겹치지 않는 1~3위가 바뀜 {string.Join(" ", tagFirsts)} → {string.Join(" ", names.Take(3))}");
@@ -292,7 +292,7 @@ public class OrderRules1211SpecTests
             + string.Join(" ", left.GroupBy(x => x).OrderBy(x => x.Key).Select(x => $"{x.Key.Type}(2개 안 큐레이션 {x.Key.CuratedFront}개) {x.Count()}")));
         Assert.True(problems.IsEmpty, $"{problems.Count}건: " + string.Join(" | ", problems.Take(10)));
         Assert.Equal(801 * 3, calls);
-        Assert.True(tripleBefore > 1000, $"격자가 규칙을 가르지 못함({tripleBefore})"); // 12/11 이 격자 1,837/2,403 → 345(기본 톤만이면 578/801 → 1)
+        Assert.True(tripleBefore > 1000, $"격자가 규칙을 가르지 못함({tripleBefore})"); // 12/11 따로 세운 옛 순서 1,750/2,403 → 345. 옛 엔진의 실제 출력은 1,837(옛 첫 음절 캡·1~3위 섞기까지 든 순서 — ThreeSyllableEngine 주석)
         Assert.True(topSame > 0 && topSwapped > 0, $"무관 1~3위의 두 갈래가 다 나오지 않음({topSame}·{topSwapped})"); // 12/11 262·5
     }
 
@@ -316,7 +316,7 @@ public class OrderRules1211SpecTests
     }
 
     [Theory]
-    // 점수순 태그 첫 후보 셋이 서로 겹치지 않는다('-빛' 둘) — 마루빛은 앞의 이슬빛까지 세면 '-빛' 셋째지만 그대로 3위다. 2개 안에서만 찾으면 46.9점 한별찬이 3위가 된다(2026-12-11 반박 검토)
+    // 점수순 태그 첫 후보 셋이 서로 겹치지 않는다('-빛' 둘) — 마루빛은 앞의 이슬빛까지 세면 '-빛' 셋째지만 그대로 3위다. 2개 안에서만 찾으면 점수가 훨씬 낮은 한별찬이 3위가 된다(NoneGenderTopMix 요약)
     [InlineData("신", "아라별 누리빛 마루빛")]
     [InlineData("송", "아라별 누리빛 마루빛")]
     [InlineData("석", "아라별 누리빛 마루빛")]
@@ -401,7 +401,7 @@ public class OrderRules1211SpecTests
                     for (int i = 1; i < rest.Count; i++)
                         if (rest[i - 1].Score < rest[i].Score) problems.Add($"{at}: {Types[failed]} 실패 때 {i + 1}위가 {i}위보다 점수가 높다");
                 }
-                // 엔진이 무관 1~3위로 올린 남자 태그 순우리말은 15장에도 남는다(결정 6-3 — 점수로만 고르면 178 → 95호출로 준다)
+                // 엔진이 무관 1~3위로 올린 남자 태그 순우리말은 15장에도 남는다(결정 6-3 — 점수로만 고르면 주는 호출 수는 MergeThreeSyllable 요약)
                 if (g == "none" && parts[0].Take(3).Any(c => c.GenderTag == "male"))
                 {
                     Interlocked.Increment(ref maleCalls);
@@ -435,7 +435,7 @@ public class OrderRules1211SpecTests
         Assert.Equal(new[] { "누리빛", "마루빛", "나래빛", "하늘빛" }, Run(new() { C("누리빛", 80), C("마루빛", 79), C("나래빛", 78), C("하늘빛", 77) }, null, null));
         Assert.Empty(Run(null, null, null));
 
-        // 15장까지 — 2개 안의 이름이 15개면 '-빛' 셋째(점수 99 라도)는 빠진다
+        // 15장까지 — 2개 안의 이름이 15개면 '-솔' 셋째(하늘솔 — 점수 99 라도)는 빠진다
         var many = Enumerable.Range(0, 15).Select(i => C($"{(char)('가' + i * 588)}나{(char)('각' + i * 588)}", 50 - i)).ToList();
         var lights = new List<SmartNameCandidateDto> { C("누리솔", 100), C("마루솔", 99.5), C("해오름", 99.2), C("하늘솔", 99) };
         var run = Run(lights, null, many);

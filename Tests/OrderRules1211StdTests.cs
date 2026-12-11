@@ -359,7 +359,7 @@ public class OrderRules1211StdTests
                 Assert.All(ranked.Where(c => Real(c.Name) && !names.Contains(c.Name)), c => Assert.True(names.Count(n => n[^1] == c.Name[^1]) >= 2, $"{label}: {c.Name} 이 남는데 같은 끝 음절 셋 — {string.Join(",", names)}"));
             }
             if (MaxSameLast(ranked.Take(10).Select(c => c.Name)) > 2) baseThree++;
-            // 규칙 1 은 화면의 1위를 바꾸지 않는다 — 규칙 전 상위 10 으로 세운 탭의 1위 = 실제 1위
+            // 규칙 1 은 화면의 1위를 밀어내지 않는다 — 이 격자(키워드 없음)에서는 규칙 전 상위 10 으로 세운 탭의 1위 = 실제 1위
             var before = ranked.Take(10).ToList();
             var lead = HandTab(before, gender, _ => false)[0].Name;
             Assert.True(lead == names[0], $"{label}: 규칙 전 1위 {lead} → {string.Join(",", names)}");
@@ -441,7 +441,7 @@ public class OrderRules1211StdTests
             var expected = HandTab(HandTop10(ranked, keywords, gender, AskedLead), gender, AskedLead).Select(c => c.Name).ToList();
             Assert.True(expected.SequenceEqual(names), $"{label}: {string.Join(",", names)}");
             Assert.Same(tab[0], r.TopPick!.Candidate);
-            Assert.Equal(HandTab(ranked.Take(10).ToList(), gender, AskedLead)[0].Name, names[0]); // 규칙 1 은 화면의 1위를 바꾸지 않는다
+            Assert.Equal(HandTab(ranked.Take(10).ToList(), gender, AskedLead)[0].Name, names[0]); // 규칙 1 은 화면의 1위를 밀어내지 않는다 — 이 격자에는 없지만 키워드 요청에서는 드물게 바뀐다(RankerEngine.SpreadLastSyllable 요약)
 
             // 같은 끝 음절 셋은 청한 이름이 끼었을 때만 — 청하지 않은 이름은 둘까지
             foreach (var g in names.GroupBy(n => n[^1]).Where(g => g.Count() > 2))
@@ -484,6 +484,8 @@ public class OrderRules1211StdTests
     // 남아 + Ryan → 리안(남 1,047·여 2,298, 70% 밑이라 노트는 없다) — 넣은 영어 이름의 음역도 직접 청한 이름이라 1위 자격 그대로
     [InlineData("권", "2022-08-04")]
     [InlineData("김", "2022-05-30")]
+    // 규칙 1 이 먼저 세어 지키는 이름도 이 리안이다 — 음역이 청한 이름인 줄 모르면 앞의 나안·수안이 '-안' 두 자리를 채우고, 밀지 않는 리안까지 셋이 되어 이선이 빠진다
+    [InlineData("김", "2020-01-17")]
     public async Task Smart_EnglishName_CanBeFirst_EvenIfOppositeGenderIsMore(string lastName, string birth)
     {
         var (_, smart, ranker) = Services();
@@ -499,6 +501,9 @@ public class OrderRules1211StdTests
         Assert.Equal("Ryan", ranker.Ranked.Single(c => c.Name == "리안").EnglishEquivalent);
         // 예외가 아니면 1위를 내줄 이름이 목록에 있다 — 이 입력이 예외를 가른다
         Assert.Contains(tab, n => n.GenderNote == null && !OppositeMore(n.Name, "male") && Side(n.Name, "male") >= 100);
+        // 탭 전체가 손 셈과 같다 — 상위 10 을 고를 때(규칙 1 이 지키는 1위)와 탭을 세울 때 모두 음역을 청한 이름으로 본다
+        static bool AskedLead(Candidate c) => c.EnglishEquivalent != null;
+        Assert.Equal(HandTab(HandTop10(ranker.Ranked, ranker.Keywords, "male", AskedLead), "male", AskedLead).Select(c => c.Name), tab.Select(n => n.Name));
     }
 
     [Theory]

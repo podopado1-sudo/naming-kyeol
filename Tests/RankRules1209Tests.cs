@@ -136,7 +136,7 @@ public class RankRules1209Tests
     {
         // dump-gen smart 격자의 일부(성 6 × 성별 3 × 생년월일 2 × 톤 neutral + 성별 쪽과 남녀 합이 갈리는 남아 5호출 — 성지 남 70·여 69, 조·윤은 합으로 세면 성지가 Top Pick). 기대 순서 = RecommendationService 직접 결과(RankOrder) →
         // 반대 성별 노트(GenderLeanLabel) 있는 이름 뒤로 → 노트 없고 요청 성별 출생 100명 이상(원자료)인 앞쪽 셋을 1~3위로 — 테스트 안에서 따로 짓는다.
-        // 2026-12-11 사용자 결정: 1위는 그 가운데 반대 성별이 더 많지 않은 첫 이름(박·남아 2025-03-02 — 하주 남 111·여 161 → 준하), 빠진 이름은 바로 2위부터 제 차례.
+        // 2026-12-11 사용자 결정: 1위는 그 가운데 반대 성별이 더 많지 않은 첫 이름(박·남아 2025-03-02 — 하주 남 111·여 161 → 호선 남 110·여 24), 빠진 이름은 바로 2위부터 제 차례.
         // 이 격자에는 그런 이름이 늘 있다(아래 단언) — 없을 때의 차례는 OrderRules1211StdTests
         var (rec, smart) = Services();
         int calls = 0, reordered = 0, genderSideMatters = 0, leadMoved = 0;
