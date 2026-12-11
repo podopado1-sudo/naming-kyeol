@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
 using NameForm.Application.Engines.Utils;
+using NameForm.Domain.Models;
 
 namespace NameForm.Application.Services;
 
@@ -109,6 +110,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                 AestheticScore = c.AestheticScore,
                 HarmonyScore = c.HarmonyScore,
                 GenderNote = NamingPrinciples.GenderLeanLabel(c.Name, gender),
+                // 직접 청한 이름(키워드 한자로 채점한 후보·넣은 영어 이름의 음역) — 1위에서 빼는 규칙의 예외(응답 JSON 에는 없다)
+                IsRequested = !string.IsNullOrEmpty(c.EvaluateHanja) || !string.IsNullOrEmpty(c.EnglishEquivalent),
                 Tags = BuildStandardTags(c),
                 PhonologyNotes = PhonologyNoteDto.FromNotes(KoreanUtils.DescribePhonology(lastName + c.Name)) // 2026-12-08 결정 10-1 — 성 + 이름 전체, 점수·순서 무관
             }).ToList();
@@ -118,7 +121,8 @@ public class SmartRecommendationService : ISmartRecommendationService
             names = names
                 .OrderByDescending(n => string.IsNullOrEmpty(n.GenderNote))
                 .ToList();
-            // 그 위에 1~3위는 요청 성별 출생 100명 이상 이름 먼저(2026-12-08 결정 2-1 — 순서만, 거르지 않는다)
+            // 그 위에 1위 = Top Pick 이 될 이름(반대 성별이 더 많은 이름은 1위에서 뺀다 — 2026-12-11), 2~3위는 요청 성별 출생 100명 이상 이름 먼저(2026-12-08 결정 2-1).
+            // 순서만, 거르지 않는다
             names = PromoteRequestedGenderTopTier(names, gender);
 
             AddCategory(categoryResults, lockObj, "standard", "한자 이름", "RecommendationService", names);
@@ -423,10 +427,10 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// standard 탭 상위 3·Top Pick 의 '요청 성별 출생' 문턱(2026-12-08 결정 2-1, 사용자 '추천대로' — 결정-1208.md 2-1, 근거 GENDER[0] 안 (나)).
     /// 요청 성별(male → 남 출생, female → 여 출생, 그 밖(none) → 남녀 합)의 출생 통계(<see cref="NameForm.Application.Engines.Data.NameGenderData"/>)가 이 수 이상인
     /// 이름을 1~3위에 먼저 둔다. 12/08 덤프(64a0cf4) 남아에서 문턱 밑이라 내려가는 이름은 사실상 원선(남 40·여 25 — 상위 3 59줄·Top Pick 17회)이다.
-    /// 호선(남 110)은 문턱을 넘어 남아 Top Pick 27회 그대로이고, 하주(남 111·여 161)는 원선 자리를 이어받아 53 → 65회로 는다(여러 결정을 합친 뒤 덤프 값).
-    /// ⚠️ 문턱은 요청 성별 쪽 '수'만 본다 — 반대 성별이 더 많은지는 보지 않는다. 바뀐 남아 Top Pick 22회는 원선 → 하주 13·원선 → 영주(남 443·여 687) 3·호서 → 준하 4·그 밖 2 라,
-    /// 여자가 더 많은 이름인 남아 Top Pick 은 75 → 90회(218회 중)로 늘었다(반대 성별 비율 기준을 더할지는 사용자 결정 대기).
     /// 300 은 남아 상위 3 272·여아 195줄이 움직여 고르지 않았다.
+    /// 문턱은 요청 성별 쪽 '수'만 본다. 이 문턱만 두었을 때 남아 Top Pick 218회 가운데 여자가 더 많은 이름(하주 남 111·여 161, 영주 남 443·여 687)이 75 → 90회로 늘어,
+    /// 2026-12-11 사용자 결정으로 <b>1위 자리만</b> 반대 성별이 더 많은 이름을 뺀다(<see cref="PickLead(IEnumerable{SmartNameCandidateDto}, string?)"/> — 같은 덤프 격자 90 → 0회). 2~3위는 이 문턱 그대로다.
+    /// 덤프는 날짜가 둘뿐이라 여아 몫이 보이지 않는다 — 2019~2025 고른 100날짜 11,700호출에서는 그런 1위가 남아 525(13.5%)·여아 265(6.8%)회였다 → 0회.
     /// </summary>
     public const long TopTierMinBirthsForRequestedGender = 100;
 
@@ -449,7 +453,15 @@ public class SmartRecommendationService : ISmartRecommendationService
     }
 
     /// <summary>
-    /// 결정 2-1 의 판정 — 반대 성별 노트가 없고 요청 성별 출생이 <see cref="TopTierMinBirthsForRequestedGender"/>명 이상. 탭 1~3위와 Top Pick 이 이 함수 하나를 쓴다.
+    /// 반대 성별이 더 많은 이름인가(2026-12-11 사용자 결정 2-1 보완) — 남아 요청이면 여 &gt; 남, 여아 요청이면 남 &gt; 여(출생 통계). 같은 수·통계에 없는 이름·성별 무관 요청은 아니다.
+    /// 반대 성별 노트(GenderNote — 70% 이상)보다 좁은 치우침까지 본다.
+    /// </summary>
+    public static bool OppositeGenderLeads(string name, string? gender)
+        => NameForm.Application.Engines.Data.NameGenderData.NameCounts(name, 1) is { } c
+           && (gender == "male" ? c.f > c.m : gender == "female" && c.m > c.f);
+
+    /// <summary>
+    /// 결정 2-1 의 판정 — 반대 성별 노트가 없고 요청 성별 출생이 <see cref="TopTierMinBirthsForRequestedGender"/>명 이상. 탭 2~3위와 1위 차례(<see cref="LeadStep"/>)가 함께 쓴다.
     /// 노트 있는 이름은 요청 성별 출생이 많아도 올리지 않는다(하은 남 179 — 노트 규칙이 먼저).
     /// </summary>
     public static bool QualifiesForTopTier(SmartNameCandidateDto candidate, string? gender)
@@ -457,16 +469,57 @@ public class SmartRecommendationService : ISmartRecommendationService
            && RequestedGenderBirths(candidate.Name, gender) >= TopTierMinBirthsForRequestedGender;
 
     /// <summary>
-    /// standard 탭 순서 끝 손질(결정 2-1) — 이미 정한 순서(RankerEngine.RankOrder → GenderNote 안정 정렬)에서 <see cref="QualifiesForTopTier"/> 인 앞쪽 이름
-    /// <see cref="TopTierSlots"/>개를 그 순서대로 1~3위에 두고, 나머지는 원래 순서 그대로(올린 이름만 뺀다). 거르지 않는다 — 개수·점수 그대로.
-    /// 문턱을 넘는 이름이 셋보다 적으면 있는 만큼만 올린다(없으면 순서 그대로). 4위 이하의 점수가 1~3위보다 높을 수 있다(12/01 K4 실명 먼저와 같은 성질).
+    /// standard 탭 1위이자 Top Pick 을 고르는 하나의 판정(<see cref="PromoteRequestedGenderTopTier"/>·<see cref="BuildTopPick"/>, 그리고 같은 끝 음절 규칙이 1위를 지키려고
+    /// RecommendationService 가 함께 쓴다 — 셋이 갈라지지 않게). 작을수록 먼저. 차례:
+    /// <para>① 반대 성별 노트 없음 → ② 1위 자격(반대 성별이 더 많지 않거나(<see cref="OppositeGenderLeads"/>) 사용자가 직접 청한 이름(IsRequested))이면서 요청 성별 출생 100명 이상 →
+    /// ③ 1위 자격이면서 요청 성별 출생 10명 이상 → ④ 옛 규칙(100명 이상 → 실명 → 점수). 같은 차례 안은 점수순, 점수가 같으면 목록 차례.</para>
+    /// <para>③ 이 ④ 의 '100명 이상'보다 앞이라 남아에서 원선(남 40·여 25)이 하주(남 111·여 161)보다 먼저 1위가 된다 — 사용자 결정이 '1위에서 빼고'다(2026-12-11).
+    /// 11,700호출에서 ③ 으로 간 것은 4회, 모두 이선(남 99·여 79)이다. 1위 자격이 있는 이름이 하나도 없으면 ④ 로 옛 1위 그대로다. 성별 무관 요청은 ②③ 이 ④ 와 같아 결과가 바뀌지 않는다.</para>
+    /// <para>노트가 실명보다 먼저다(의도): 노트 없는 실명이 하나도 없고 노트 없는 실명 아닌 이름이 있으면 그 이름이 1위다(반대 성별로 기우는 실명을 핵심 추천으로 내지 않는다).
+    /// 청한 이름도 노트가 있으면 지금처럼 아래다. 이중 이름 음역도 ②~④ 의 출생 수·실명 조건은 그대로 받는다.</para>
+    /// </summary>
+    private static int LeadStep(string name, string? gender, bool noted, bool requested)
+    {
+        if (noted) return IsRealName(name) ? 5 : 6; // 모두 노트가 있을 때만 닿는다(실명 → 점수)
+        bool eligible = requested || !OppositeGenderLeads(name, gender);
+        long births = RequestedGenderBirths(name, gender);
+        if (eligible && births >= TopTierMinBirthsForRequestedGender) return 0;
+        if (eligible && births >= RankerEngine.RealNameMinBirths) return 1;
+        if (births >= TopTierMinBirthsForRequestedGender) return 2;
+        return IsRealName(name) ? 3 : 4;
+    }
+
+    /// <summary>탭 후보 가운데 1위(= Top Pick) — 차례는 <see cref="LeadStep"/>, 같은 차례 안은 점수순, 점수가 같으면 목록 차례.</summary>
+    public static SmartNameCandidateDto? PickLead(IEnumerable<SmartNameCandidateDto> ordered, string? gender)
+        => ordered.Where(n => n.Score.HasValue)
+            .OrderBy(n => LeadStep(n.Name, gender, !string.IsNullOrEmpty(n.GenderNote), n.IsRequested))
+            .ThenByDescending(n => n.Score!.Value)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// 랭커 목록의 앞 10개로 탭을 세우면 1위가 될 후보 — 위와 같은 판정(노트 = 탭이 붙이는 GenderLeanLabel, 청한 이름 = <paramref name="requested"/>).
+    /// 같은 끝 음절 규칙(RankerEngine.SpreadLastSyllable)이 이 이름을 밀어내지 않게 자르기 전에 고른다(2026-12-11 — 사용자 결정 '1위는 그대로').
+    /// </summary>
+    public static Candidate? PickLead(IEnumerable<Candidate> ranked, string gender, Func<Candidate, bool> requested)
+        => ranked
+            .OrderBy(c => LeadStep(c.Name, gender, NamingPrinciples.GenderLeanLabel(c.Name, gender) != null, requested(c)))
+            .ThenByDescending(c => c.FinalScore)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// standard 탭 순서 끝 손질(결정 2-1) — 이미 정한 순서(RankerEngine.RankOrder → 같은 끝 음절 2개까지 → GenderNote 안정 정렬)에서 1위는 <see cref="PickLead(IEnumerable{SmartNameCandidateDto}, string?)"/>(= Top Pick),
+    /// 2~3위는 나머지 가운데 <see cref="QualifiesForTopTier"/> 인 앞쪽 이름, 그 뒤는 원래 순서 그대로(올린 이름만 뺀다). 거르지 않는다 — 개수·점수 그대로.
+    /// 1위에서 빠진 이름도 2위부터는 제 차례에 선다(다른 이름과 똑같이 같은 끝 음절 규칙은 받는다 — 셋째면 상위 10 밖으로 간다, 11,700호출에서 7회).
+    /// 문턱을 넘는 이름이 모자라면 있는 만큼만 올린다. 4위 이하의 점수가 1~3위보다 높을 수 있다(12/01 K4 실명 먼저와 같은 성질).
     /// POST /api/v1/recommendations(RecommendationService 직접)는 이 손질을 하지 않는다 — '상위 3·Top Pick'을 보이는 /smart standard 탭만.
     /// </summary>
     public static List<SmartNameCandidateDto> PromoteRequestedGenderTopTier(List<SmartNameCandidateDto> ordered, string? gender)
     {
+        if (PickLead(ordered, gender) is not { } lead) return ordered;
         var promoted = ordered
-            .Where(n => QualifiesForTopTier(n, gender))
-            .Take(TopTierSlots)
+            .Where(n => n != lead && QualifiesForTopTier(n, gender))
+            .Take(TopTierSlots - 1)
+            .Prepend(lead)
             .ToList();
         return promoted.Concat(ordered.Where(n => !promoted.Contains(n))).ToList();
     }
@@ -476,31 +529,17 @@ public class SmartRecommendationService : ISmartRecommendationService
     /// 카테고리마다 Score 의미·스케일이 다르므로(standard=FinalScore vs 3글자=PronunciationScore 등)
     /// 단순 점수 비교가 부적절. standard(한자 이름) 카테고리 1위를 우선 채택하고,
     /// standard가 비어있을 때만 다른 카테고리 1위로 폴백한다.
-    /// <paramref name="gender"/> = 요청 성별(정규화한 값 — male·female·none). 결정 2-1 의 '요청 성별 출생 100명 이상' 열쇠에 쓴다(생략하면 none — 남녀 합).
+    /// <paramref name="gender"/> = 요청 성별(정규화한 값 — male·female·none). 요청 성별 출생 수와 반대 성별 비교에 쓴다(생략하면 none — 남녀 합, 반대 성별 비교 없음).
     /// </summary>
     public static TopPickDto? BuildTopPick(List<NameCategoryDto> categories, string? gender = "none")
     {
-        // 1순위: standard 카테고리 최고점.
-        // 단 반대 성별로 기우는 이름(GenderNote 있음)은 TopPick에서 제외 — 1위는
-        // 요청 성별에 맞는 이름이어야 함. 전부 노트가 있으면 어쩔 수 없이 최고점 사용.
-        // 그다음 실명(출생 10명 이상 — RankerEngine.RealNameMinBirths)만(2026-12-01 이름 품질 묶음 K5): 11/30 덤프 Top Pick 654회 중 26회가 실명 0명
-        // (호지 浩知 19·호리 豪理 5·가리 婽理 2). 실명 후보가 없으면 지금처럼 최고점. standard 탭 순서(성별 노트 → 실명 우선 → 점수 — RankerEngine.RankOrder)와
-        // 같은 차례지만, 탭이 앞 줄에 두는 이중 이름 음역·부모 기반 후보도 여기서는 실명일 때만 앞선다.
-        // ⚠️ 성별 노트가 실명보다 먼저다(의도 — 탭 1위와 같은 이름): 노트 없는 실명이 하나도 없고 노트 없는 실명 아닌 이름이 있으면 그 이름이 Top Pick 이 된다
-        // (반대 성별로 기우는 실명을 핵심 추천으로 내지 않는다). 결정 K5 의 '실명 가운데 최고점'은 노트 없는 이름 안에서의 차례다.
-        // 11/30·12/01 덤프의 Top Pick 654회에서는 이 경우가 0번이었다(StandardRanking1201Tests.TopPick_AllRealNamesNoted_NoteStillWins).
-        // 2026-12-08 결정 2-1: 노트 다음 열쇠 = 요청 성별 출생 100명 이상(QualifiesForTopTier) — 실명(10명) 앞. standard 탭 1~3위 손질과 같은 판정이라
-        // 그런 이름이 하나라도 있으면 Top Pick = 탭 1위다(문턱을 넘는 이름은 모두 실명이라 탭에서도 그 안은 종합 점수순 — RankRules1209Tests 가 /smart 격자로 확인).
+        // 1순위: standard 탭의 1위 — 탭 순서 손질(PromoteRequestedGenderTopTier)과 같은 PickLead 하나로 골라 Top Pick = 탭 1위다(차례와 까닭은 PickLead).
+        // 이력: 2026-12-01 K5 실명(출생 10명 이상)만 — 11/30 덤프 Top Pick 654회 중 26회가 실명 0명(호지 浩知 19·호리 豪理 5·가리 婽理 2)이었다 ·
+        // 2026-12-08 결정 2-1 요청 성별 출생 100명 이상 먼저 · 2026-12-11 반대 성별이 더 많은 이름은 1위에서 뺀다(직접 청한 이름 예외).
         var standard = categories.FirstOrDefault(c => c.Type == "standard");
         if (standard != null)
         {
-            var scored = standard.Names.Where(n => n.Score.HasValue);
-            var topStandard = scored
-                .OrderByDescending(n => string.IsNullOrEmpty(n.GenderNote)) // 노트 없는 이름 우선
-                .ThenByDescending(n => QualifiesForTopTier(n, gender))
-                .ThenByDescending(n => IsRealName(n.Name))
-                .ThenByDescending(n => n.Score!.Value)
-                .FirstOrDefault();
+            var topStandard = PickLead(standard.Names, gender);
             if (topStandard != null)
             {
                 return new TopPickDto

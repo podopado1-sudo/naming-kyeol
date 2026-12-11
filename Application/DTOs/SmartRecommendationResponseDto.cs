@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace NameForm.Application.DTOs;
 
 public class SmartRecommendationResponseDto
@@ -9,7 +11,7 @@ public class SmartRecommendationResponseDto
     public int TotalCount { get; set; }
 
     /// <summary>
-    /// 추천 1위 — 전 카테고리 통합 중 최고점 후보.
+    /// 추천 1위 — 한자 이름(standard) 탭의 1위, 그 탭이 비면 다음 탭의 최고점 후보(SmartRecommendationService.BuildTopPick).
     /// 탭 UX에서 사용자가 전체 탭을 돌아보지 않아도 핵심 추천을 파악할 수 있도록 노출.
     /// 후보가 하나도 없으면 null.
     /// 2026-04-21 후속 2: 탭 UX.
@@ -78,6 +80,13 @@ public class SmartNameCandidateDto
     /// (예: 남아 요청에 "주로 여아 이름"). 설정되면 TopPick에서 제외되고 카드에 표시.
     /// </summary>
     public string? GenderNote { get; set; }
+
+    /// <summary>
+    /// 사용자가 직접 청한 이름인가 — standard 탭에서 '담고 싶은 의미' 키워드 한자로 채점한 후보·넣은 영어 이름의 음역(2026-12-11). 반대 성별이 더 많은 이름을
+    /// 1위에서 빼는 규칙의 예외를 서비스 안에서만 들고 다니는 값이라 응답 JSON 에 싣지 않는다.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRequested { get; set; }
 
     /// <summary>
     /// 음운 특성 노트 (감점 없음, Explanation 용도).

@@ -11,7 +11,7 @@ namespace NameForm.Tests;
 
 /// <summary>
 /// 이름 품질 결정-1208 '추천대로' 순서 규칙(2026-12-08 — nq1209 rank 영역):
-///  · 2-1 /smart standard 탭 1~3위·Top Pick 은 요청 성별 출생 100명 이상 먼저(순서만)
+///  · 2-1 /smart standard 탭 1~3위·Top Pick 은 요청 성별 출생 100명 이상 먼저(순서만). 2026-12-11 부터 1위에서는 반대 성별이 더 많은 이름을 뺀다(OrderRules1211StdTests)
 ///  · 6-3 성별 무관 요청의 2음절 순우리말·3글자 순우리말 상위 3에 성별 태그마다 첫 후보(순서만)
 ///  · 11-1 이중 이름 기본 목록(영어 이름 없음) = 관문을 지난 후보 전부에서 출생 수 내림차순 → 지도 순서 20개
 /// 기대값은 검사 대상 함수를 부르지 않고 테스트 안에서 따로 센다 — 출생 통계는 NameGenderData 원자료(NameCounts), 순서는 손 표·지도 파일 순서. 입력은 지어낸 값.
@@ -135,9 +135,11 @@ public class RankRules1209Tests
     public async Task Smart_StandardTop3AndTopPick_Grid()
     {
         // dump-gen smart 격자의 일부(성 6 × 성별 3 × 생년월일 2 × 톤 neutral + 성별 쪽과 남녀 합이 갈리는 남아 5호출 — 성지 남 70·여 69, 조·윤은 합으로 세면 성지가 Top Pick). 기대 순서 = RecommendationService 직접 결과(RankOrder) →
-        // 반대 성별 노트(GenderLeanLabel) 있는 이름 뒤로 → 노트 없고 요청 성별 출생 100명 이상(원자료)인 앞쪽 셋을 1~3위로 — 테스트 안에서 따로 짓는다
+        // 반대 성별 노트(GenderLeanLabel) 있는 이름 뒤로 → 노트 없고 요청 성별 출생 100명 이상(원자료)인 앞쪽 셋을 1~3위로 — 테스트 안에서 따로 짓는다.
+        // 2026-12-11 사용자 결정: 1위는 그 가운데 반대 성별이 더 많지 않은 첫 이름(박·남아 2025-03-02 — 하주 남 111·여 161 → 준하), 빠진 이름은 바로 2위부터 제 차례.
+        // 이 격자에는 그런 이름이 늘 있다(아래 단언) — 없을 때의 차례는 OrderRules1211StdTests
         var (rec, smart) = Services();
-        int calls = 0, reordered = 0, genderSideMatters = 0;
+        int calls = 0, reordered = 0, genderSideMatters = 0, leadMoved = 0;
         var cases = (from s in new[] { "김", "이", "박", "최", "남궁", "탁" } from g in Genders from b in new[] { "2025-03-02", "2026-01-20" } select (s, g, b, "neutral"))
             .Concat(new[] { ("이", "2026-01-20"), ("윤", "2026-01-20"), ("임", "2026-01-20"), ("조", "2025-03-14"), ("윤", "2024-10-10") }
                 .Select(x => (x.Item1, "male", x.Item2, "strong")));
@@ -154,7 +156,11 @@ public class RankRules1209Tests
             });
             var noteOrder = direct.TopCandidates.Select(c => c.Name)
                 .OrderByDescending(n => NamingPrinciples.GenderLeanLabel(n, gender) == null).ToList();
-            var top = noteOrder.Where(n => NamingPrinciples.GenderLeanLabel(n, gender) == null && RawBirths(n, gender) >= 100).Take(3).ToList();
+            var over100 = noteOrder.Where(n => NamingPrinciples.GenderLeanLabel(n, gender) == null && RawBirths(n, gender) >= 100).ToList();
+            var lead = over100.FirstOrDefault(n => gender == "none" || RawBirths(n, gender) >= RawBirths(n, gender == "male" ? "female" : "male"));
+            Assert.True(lead != null, $"{lastName}/{gender}/{birth}: 1위 자격(요청 성별 100명 이상·반대 성별이 더 많지 않음)을 갖춘 이름 없음");
+            if (lead != over100[0]) leadMoved++;
+            var top = over100.Where(n => n != lead).Take(2).Prepend(lead!).ToList();
             var expected = top.Concat(noteOrder.Where(n => !top.Contains(n))).ToList();
 
             var standard = r.Categories.Single(c => c.Type == "standard");
@@ -162,7 +168,7 @@ public class RankRules1209Tests
             calls++;
             if (!actual.SequenceEqual(noteOrder)) reordered++;
             var topByTotal = noteOrder.Where(n => NamingPrinciples.GenderLeanLabel(n, gender) == null && RawBirths(n, "none") >= 100).Take(3);
-            if (!top.SequenceEqual(topByTotal)) genderSideMatters++;
+            if (!over100.Take(3).SequenceEqual(topByTotal)) genderSideMatters++;
             Assert.Equal(expected, actual);
             // 1~3위의 문턱 이름 수 = min(3, 목록의 노트 없는 문턱 이름 수)
             int qualifying = actual.Count(n => NamingPrinciples.GenderLeanLabel(n, gender) == null && RawBirths(n, gender) >= 100);
@@ -172,8 +178,8 @@ public class RankRules1209Tests
             Assert.Equal("standard", r.TopPick!.CategoryType);
             Assert.Same(standard.Names[0], r.TopPick.Candidate);
         }
-        _out.WriteLine($"호출 {calls} · 순서가 바뀐 호출 {reordered} · 남녀 합으로 세면 1~3위가 달라지는 호출 {genderSideMatters}");
-        Assert.True(reordered > 0 && genderSideMatters > 0, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
+        _out.WriteLine($"호출 {calls} · 순서가 바뀐 호출 {reordered} · 남녀 합으로 세면 1~3위가 달라지는 호출 {genderSideMatters} · 반대 성별이 더 많아 1위에서 빠진 호출 {leadMoved}");
+        Assert.True(reordered > 0 && genderSideMatters > 0 && leadMoved > 0, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
     }
 
     [Fact]
