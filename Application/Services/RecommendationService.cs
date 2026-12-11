@@ -200,11 +200,10 @@ public class RecommendationService : IRecommendationService
         _logger.LogDebug("점수 계산 완료, 랭킹 시작: 후보수={CandidateCount}", scoredCandidates.Count);
         var keywordHanja = keywordTable.Count > 0 ? keywordTable.Values.Select(m => m.Hanja.Character).ToHashSet(StringComparer.Ordinal) : null;
         var rankedCandidates = await _rankerEngine.RankCandidatesAsync(scoredCandidates, request.PreferredFiveElement, keywordHanja);
-        // 상위 10 을 자르기 전에 같은 끝 음절 2개까지(2026-12-11 사용자 결정 2-2 — 순서만, 1위와 청한 이름은 밀어내지 않는다. 드물게 1위가 바뀌는 경우는 SpreadLastSyllable 요약). POST /recommendations 와 /smart 한자 이름 탭이 함께 받는다.
+        // 상위 10 을 자르기 전에 같은 끝 음절 2개까지(2026-12-11 사용자 결정 2-2 — 순서만, 1위 그대로·청한 이름은 밀어내지 않는다). POST /recommendations 와 /smart 한자 이름 탭이 함께 받는다.
         // /smart 탭은 이 10개를 다시 세우므로(성별 노트·출생 수) 그 탭의 1위가 될 이름을 먼저 골라 지킨다 — 청한 이름의 뜻은 탭과 같다(SmartNameCandidateDto.IsRequested)
-        var tabLead = SmartRecommendationService.PickLead(rankedCandidates.Take(10), gender,
-            c => evaluateHanjaByName.ContainsKey(c.Name) || !string.IsNullOrEmpty(c.EnglishEquivalent));
-        var topCandidates = RankerEngine.SpreadLastSyllable(rankedCandidates, keywordHanja, tabLead).Take(10).ToList();
+        var topCandidates = RankerEngine.SpreadKeepingLead(rankedCandidates, keywordHanja, top => SmartRecommendationService.PickLead(top, gender,
+            c => evaluateHanjaByName.ContainsKey(c.Name) || !string.IsNullOrEmpty(c.EnglishEquivalent))).Take(10).ToList();
 
         // 5. Recommendation 생성 및 저장
         var recommendation = new Recommendation

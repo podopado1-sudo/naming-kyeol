@@ -441,7 +441,7 @@ public class OrderRules1211StdTests
             var expected = HandTab(HandTop10(ranked, keywords, gender, AskedLead), gender, AskedLead).Select(c => c.Name).ToList();
             Assert.True(expected.SequenceEqual(names), $"{label}: {string.Join(",", names)}");
             Assert.Same(tab[0], r.TopPick!.Candidate);
-            Assert.Equal(HandTab(ranked.Take(10).ToList(), gender, AskedLead)[0].Name, names[0]); // 규칙 1 은 화면의 1위를 밀어내지 않는다 — 이 격자에는 없지만 키워드 요청에서는 드물게 바뀐다(RankerEngine.SpreadLastSyllable 요약)
+            Assert.Equal(HandTab(ranked.Take(10).ToList(), gender, AskedLead)[0].Name, names[0]); // 규칙 1 은 화면의 1위를 바꾸지 않는다
 
             // 같은 끝 음절 셋은 청한 이름이 끼었을 때만 — 청하지 않은 이름은 둘까지
             foreach (var g in names.GroupBy(n => n[^1]).Where(g => g.Count() > 2))
@@ -452,6 +452,40 @@ public class OrderRules1211StdTests
         }
         _out.WriteLine($"호출 {calls} · 예외가 없으면 청한 카드가 주는 호출 {plainLoses} · 청한 이름 때문에 셋이 넘는 끝 음절 {overTwo}");
         Assert.True(plainLoses > 0 && overTwo > 0, "격자가 예외를 가르지 못함 — 입력을 다시 고를 것");
+    }
+
+    [Theory]
+    // 키워드 자리 보장이 11위 아래로 내린 이름(진하·강민·재연·호준)이 미룬 자리로 돌아와 1위를 가져가던 입력 — 무작위 24,000호출에서 나온 여섯(마씨 둘은 같은 갈래)
+    [InlineData("표", "2022-08-04", "08:30", "strong", "희망", "Joan", "희성", "진하")]
+    [InlineData("마", "2022-08-04", "08:30", "strong", "바다", "Leo", "해준", "강민")]
+    [InlineData("문", "2025-12-31", "08:30", "neutral", "바다+숲", "Noah", "해성", "재연")]
+    [InlineData("배", "2022-08-04", "08:30", "strong", "맑음+희망", "Joan", "희성", "진하")]
+    [InlineData("우", "2025-03-02", null, "soft", "사랑+지혜+희망", "Leo", "노영", "호준")]
+    public async Task Smart_NewcomerDoesNotTakeTheLead(string lastName, string birth, string? time, string tone, string keywords, string english, string lead, string newcomer)
+    {
+        var (_, smart, ranker) = Services();
+        var request = Request(lastName, birth, "male", tone, english: english);
+        request.BirthTime = time;
+        request.PreferredMeanings = keywords.Split('+').ToList();
+        var r = await smart.GenerateSmartRecommendationsAsync(request);
+        var tab = r.Categories.Single(c => c.Type == "standard").Names;
+        _out.WriteLine(string.Join(",", tab.Select(n => $"{n.Name}{n.Score}{(n.EvaluateHanja != null ? "*" : "")}")));
+        Candidate? Pick(IEnumerable<Candidate> top) => SmartRecommendationService.PickLead(top, "male", c => Asked(c, ranker.Keywords));
+        Assert.Equal(lead, Pick(ranker.Ranked.Take(10))!.Name); // 규칙 1 이 없을 때의 화면 1위
+        Assert.Equal(lead, tab[0].Name);
+        Assert.Same(tab[0], r.TopPick!.Candidate);
+        // 이 입력이 가른다 — 1위를 지키기만 하고(밀어내지 않기) 새로 든 이름을 보지 않으면 1위가 바뀐다
+        Assert.Equal(newcomer, Pick(RankerEngine.SpreadLastSyllable(ranker.Ranked, ranker.Keywords, ranker.Ranked.First(c => c.Name == lead)).Take(10))!.Name);
+        Assert.DoesNotContain(tab, n => n.Name == newcomer);
+        // 나머지 약속은 그대로 — 10장, 실명으로 채움, 청한 카드가 남고, 청하지 않은 같은 끝 음절은 둘까지
+        Assert.Equal(10, tab.Count);
+        Assert.All(ranker.Ranked.Take(10).Where(c => Asked(c, ranker.Keywords)), c => Assert.Contains(tab, n => n.Name == c.Name));
+        Assert.All(tab, n => Assert.True(RankerEngine.IsFrontTier(ranker.Ranked.Single(c => c.Name == n.Name)) || Asked(ranker.Ranked.Single(c => c.Name == n.Name), ranker.Keywords), n.Name));
+        Assert.All(tab.Where(n => !Asked(ranker.Ranked.Single(c => c.Name == n.Name), ranker.Keywords)).GroupBy(n => n.Name[^1]), g => Assert.InRange(g.Count(), 1, 2));
+        // 상위 10 밖으로 나간 이름도 사라지지 않는다 — 바로 다음 자리
+        var all = RankerEngine.SpreadKeepingLead(ranker.Ranked, ranker.Keywords, Pick);
+        Assert.Equal(newcomer, all[10].Name);
+        Assert.Equal(ranker.Ranked.Count, all.Distinct().Count());
     }
 
     [Theory]

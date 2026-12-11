@@ -150,8 +150,7 @@ public class RankerEngine : IRankerEngine
     /// 2019~2025 고른 100날짜 11,700호출에서 상위 10 에 같은 끝 음절이 셋 이상인 호출이 43%였다('-주' 14%).
     /// <para>· <b>화면의 1위를 밀어내지 않는다</b> — 화면의 1위는 목록 첫째가 아닐 수 있다(/smart 탭은 성별 노트·출생 수로 다시 세운다). 그래서 목록 첫째와 탭 1위가 될 이름(<paramref name="tabLead"/>)을
     /// 먼저 세어 둔다. 앞에서부터만 세면 어차피 탭 아래로 갈 이름이 두 자리를 먼저 써서 1위가 상위 10 밖으로 나간다(탁·여아 2019-04-14 soft: 나하·영하가 '-하'를 채워 1위 소하가 빠졌다 —
-    /// 11,700호출에서 16회). 다만 상위 10 에 남아도 1위를 내주는 일이 드물게 있다 — '담고 싶은 의미' 요청에서 키워드 자리 보장(<see cref="ReserveKeywordSlots"/>)이 11위 아래로 내린 이름이
-    /// 미룬 자리로 돌아와 탭의 1위 차례에서 앞설 때다(표·남아 2022-08-04 08:30 strong '희망': 희성 87 → 진하 88). 키워드·영어 이름을 섞은 무작위 24,000호출에서 6회, 키워드 없는 11,700호출에서는 0회.</para>
+    /// 11,700호출에서 16회). 새로 든 이름이 1위를 가져가지도 않는다 — <see cref="SpreadKeepingLead"/> 가 본다.</para>
     /// <para>· 청한 후보(<see cref="IsRequested"/>)는 미루지 않고 세기만 한다 — 그대로 걸면 키워드 카드가 준 요청이 17%, 하나뿐인 음역 카드가 사라진 요청이 8건이었다.
     /// 그래서 청한 이름까지 합치면 셋이 넘을 수 있다.</para>
     /// <para>· 실명 먼저(K4)를 지킨다 — 앞 줄에서 미룬 이름은 뒤 줄(실명 아닌 지은 이름)보다 앞이다. 실명이 모자라면 같은 끝 음절이 셋이 되어도 지은 이름으로 채우지 않는다.</para>
@@ -186,6 +185,26 @@ public class RankerEngine : IRankerEngine
         return ranked.Where(top.Contains)
             .OrderByDescending(IsFrontTier).ThenBy(late.Contains).ThenBy(c => c, RankOrder)
             .Concat(spread.Skip(KeywordTopWindow)).ToList();
+    }
+
+    /// <summary>
+    /// <see cref="SpreadLastSyllable"/> 를 걸되 화면의 1위(<paramref name="pickLead"/> — 상위 10 에서 고르는 탭의 1위)를 그대로 둔다. 미룬 자리로 새로 든 이름이 1위를 가져가면
+    /// 그 이름을 상위 10 바로 뒤에 두고 다음 후보로 채운다. '담고 싶은 의미' 요청에서 키워드 자리 보장(<see cref="ReserveKeywordSlots"/>)이 11위 아래로 내린 이름이 돌아와
+    /// 청한 이름 앞에 서던 경우다(표·남아 2022-08-04 08:30 strong '희망': 희성 87 → 진하 88 — 키워드·영어 이름을 섞은 무작위 24,000호출에서 6회, 키워드 없는 11,700호출에서는 0회).
+    /// </summary>
+    public static List<Candidate> SpreadKeepingLead(List<Candidate> ranked, IReadOnlyCollection<string>? keywordHanja, Func<IEnumerable<Candidate>, Candidate?> pickLead)
+    {
+        var before = ranked.Take(KeywordTopWindow).ToHashSet();
+        var lead = pickLead(ranked.Take(KeywordTopWindow));
+        var held = new List<Candidate>();
+        while (true)
+        {
+            var spread = SpreadLastSyllable(ranked.Except(held).ToList(), keywordHanja, lead);
+            // 원래 상위 10 에 있던 이름은 돌려놓지 않는다 — 끝이 있고(새로 든 이름만 준다), 남는 후보가 10개 밑으로 내려가지 않는다
+            if (pickLead(spread.Take(KeywordTopWindow)) is not { } now || now == lead || before.Contains(now))
+                return spread.Take(KeywordTopWindow).Concat(held).Concat(spread.Skip(KeywordTopWindow)).ToList();
+            held.Add(now);
+        }
     }
 
     /// <summary>
