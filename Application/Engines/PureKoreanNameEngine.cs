@@ -80,6 +80,9 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         return (Keys("include"), Keys("exclude"));
     }
 
+    /// <summary>순서 손질이 세는 음절 — 첫 음절·끝 음절(<see cref="SyllableSpread"/>).</summary>
+    private static readonly Func<PureKoreanCandidate, string>[] SpreadKeys = { c => SyllableSpread.First(c.Name), c => SyllableSpread.Last(c.Name) };
+
     public async Task<List<PureKoreanCandidate>> GenerateCandidatesAsync(
         string lastName, string gender, string tone, int count)
     {
@@ -123,9 +126,12 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
         // 4. 성별 무관 요청은 상위 3에 genderFit 마다 첫 후보를 하나씩(2026-12-08 결정 6-3 — 순서만, 점수·태그·개수 그대로).
         //    개수로 자르기 전에 건다 — 남자 genderFit 이 점수 순서 뒤에 있어도 상위 3에 든다. male·female 요청은 그대로
         if (normalizedGender == "none")
-            ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderFit);
+            ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderFit, SpreadKeys);
 
-        var candidates = ordered.Take(count).ToList();
+        // 5. 같은 첫 음절·같은 끝 음절을 각각 2개까지 먼저, 나머지는 뒤로(2026-12-11 사용자 결정 — 순서만). 12/11 격자(89성 × 성별 3 × 톤 3)에서
+        //    상위 10 에 같은 첫·끝 음절이 셋 이상인 호출이 801 중 661('이-' 578·'우-' 144)이었다. 어느 이름이 앞인지는 개수와 무관하다
+        var (kept, deferred) = SyllableSpread.Split(ordered, SpreadKeys);
+        var candidates = kept.Concat(deferred).Take(count).ToList();
 
         // 음운 노트(2026-12-08 결정 10-1) — 순서를 정한 뒤 붙이는 참고 안내라 점수·순서와 무관하다(3글자 엔진과 같은 성 + 이름 전체)
         foreach (var c in candidates)
