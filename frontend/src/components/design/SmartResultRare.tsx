@@ -68,7 +68,7 @@ export interface RareSurnameAnalysis {
  * 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1(RareSurnameEngine.RankKey — 응답에 싣지 않는다)이고 화면은 응답 순서 그대로 그린다 —
  * 종합 점수가 몇 점 낮은 카드가 위에(Top Pick 포함) 올 수 있다(12/02 덤프 상위 10 에서 최대 4점).
  * 2026-12-08(사용자 결정 11-6) 부터 1~3위에는 출생 통계 30명 이상인 후보가 그 순서로 먼저다(RareSurnameEngine.TopSlotMinBirths — 순서만, 거르지 않는다) —
- * 그 뒤 같은 덤프 격자에서 그 폭은 최대 7점이다(/search 희귀 성씨 탭 6점. Top Pick 이 종합 최고점이 아닌 호출 47/174, 최고점과의 차 최대 5점).
+ * 그 뒤 같은 덤프 격자에서 그 폭은 최대 7점이다(/search 희귀 성씨 탭 5점. Top Pick 이 종합 최고점이 아닌 호출 45/174, 최고점과의 차 최대 5점).
  * 옛 응답(배포 전 서버)에는 성씨 발음 조화(harmonyScore)만 있어 종합 칸들이 undefined 다 — 그때는 발음 조화를 점수 자리에 그린다.
  */
 export interface RareUICandidate {

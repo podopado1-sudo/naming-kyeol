@@ -77,6 +77,26 @@ public class ParentKeywordRoundRobin1209Tests
         Assert.Equal(keys.OrderBy(k => k.Round).ThenBy(k => k.Band).ToList(), keys);
     }
 
+    [Theory]
+    [InlineData("하늘", "male", 2)]
+    [InlineData("하늘", "female", 4)]
+    [InlineData("은혜", "none", 4)]
+    [InlineData("순수", "female", 2)]
+    public async Task Idiom_EachRound_OneCardPerLead_BandOrderInside(string keyword, string gender, int leads)
+    {
+        // 관용구 카드(설명에 '관용구')도 같은 돌려 담기 — 위 테스트들은 관용구 카드를 빼고 본다(2026-12-11 합친 뒤 검토에서 빈 자리로 나왔다)
+        static int Band(long n) => n is >= 100 and < 2500 ? 0 : n >= 2500 ? 1 : 2;
+        var all = await KeywordOnly("김", keyword, gender);
+        var idiom = all.Where(c => c.NamingModel == ParentNamingModels.KeywordMeaning && c.Hanja is { Length: 2 }
+            && c.Description.Contains("관용구", StringComparison.Ordinal)).ToList();
+        Assert.Equal(leads, idiom.Select(c => c.Hanja![0]).Distinct().Count());
+        var used = new Dictionary<char, int>();
+        var keys = idiom.Select(c => (Round: used[c.Hanja![0]] = used.GetValueOrDefault(c.Hanja[0]) + 1, Band: Band(Births(c.Name)))).ToList();
+        Assert.True(keys.OrderBy(k => k.Round).ThenBy(k => k.Band).SequenceEqual(keys), Show(idiom));
+        var two = TwoCharCards(all);
+        if (two.Count > 0) Assert.True(all.IndexOf(two[^1]) < all.IndexOf(idiom[0]), Show(all)); // 단계 차례(두 자 → 관용구)
+    }
+
     [Fact]
     public async Task UnderCap_SameNamesAsBefore_OnlyOrderChanges()
     {
