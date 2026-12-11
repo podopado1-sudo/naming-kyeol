@@ -248,6 +248,18 @@ public class NameQualityGate1208Tests
     public void SurnameRejectReason_Decision1208(string lastName, string name, int fixedIndex, string? gender, string? expected)
         => Assert.Equal(expected, NamingPrinciples.SurnameRejectReason(lastName, name, fixedIndex: fixedIndex, gender: gender));
 
+    [Theory]
+    // 2026-12-11 합친 덤프 심사 — 생성 전용 낱말 표(출생 통계에 없는 이름). 사용자가 고른 음절이어도 거른다
+    [InlineData("음호", 0)]
+    [InlineData("수마", 1)]
+    [InlineData("우랑", 0)]
+    public void GeneratedWords_Review1211(string name, int fixedIndex)
+    {
+        Assert.Null(NameGenderData.NameCounts(name));
+        Assert.Equal("word-name", NamingPrinciples.WordNameRejectReason(name));
+        Assert.True(RequiredCharEngine.IsExcludedName("김", name, fixedIndex));
+    }
+
     [Fact]
     public void FullNameBlock_Presidents_AreTheFourteenHeldOffice()
     {
