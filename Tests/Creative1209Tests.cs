@@ -62,6 +62,7 @@ public class Creative1209Tests
     [Theory]
     [InlineData("박", "female", "달")] // 옛 여아 박 씨 1위
     [InlineData("은", "male", "빛")]   // 옛 남아 은 씨 1위 — '은빛'이 이름으로 쓰인 출생은 여 206·남 15
+    [InlineData("금", "male", "빛")]   // 옛 남아 금 씨 1위 — '금빛'은 여 46·남 10
     public async Task OppositeLeaningWord_IsNotFirst(string surname, string gender, string name)
     {
         foreach (var tone in Tones)
@@ -105,12 +106,16 @@ public class Creative1209Tests
         };
         foreach (var (word, gender) in table)
         {
-            // 두 글자 낱말은 낱말 그대로, 한가람·한마루는 이름(가람·마루)의 출생신고 — 20명 이상이고 한쪽이 90%(정수로 반올림 — 마루 448·50 = 89.96%) 이상이면 그 성별, 아니면 중성
+            // 두 글자 낱말은 낱말 그대로, 한가람·한마루는 이름(가람·마루)의 출생신고 — 20명 이상이고 한쪽이 70% 이상이면 그 성별, 아니면 중성(문채 19/27 = 70.4%, 은결 1,303/1,942 = 67.1%)
+            var name = word.Length == 2 ? word : word[1..];
             var expected = "neutral";
-            if (NameGenderData.NameCounts(word.Length == 2 ? word : word[1..], 20) is { } n)
+            if (NameGenderData.NameCounts(name, 20) is { } n)
             {
-                var malePercent = Math.Round(100.0 * n.m / (n.m + n.f));
-                expected = malePercent >= 90 ? "male" : malePercent <= 10 ? "female" : "neutral";
+                var total = n.m + n.f;
+                expected = n.m * 10 >= total * 7 ? "male" : n.f * 10 >= total * 7 ? "female" : "neutral";
+                // 다른 탭의 '주로 ○자 이름' 안내와 같은 문턱 — 그쪽 문턱이 바뀌면 이 표도 다시 매긴다
+                Assert.Equal(gender == "male", NamingPrinciples.GenderLeanLabel(name, "female") != null);
+                Assert.Equal(gender == "female", NamingPrinciples.GenderLeanLabel(name, "male") != null);
             }
             else if (byHand.TryGetValue(word, out var hand)) expected = hand;
             Assert.True(expected == gender, $"{word}: 표 {gender} · 기대 {expected}");
