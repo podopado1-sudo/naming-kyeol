@@ -7,7 +7,9 @@ namespace NameForm.Application.Engines.Data;
 /// </summary>
 public static class IdiomKeywordLoader
 {
-    private static List<IdiomEntry>? _entries;
+    // volatile — 락 밖 첫 읽기에서 다 읽은 목록만 보이게 한다(EnglishKoreanNameMap·ThreeSyllableCuratedLoader 와 같은 방식).
+    // 옛 코드는 빈 목록을 이 필드에 먼저 넣고 파일을 읽어, 시작 직후 함께 들어온 부모 키워드 요청이 관용구 0건을 받았다(2026-12-11).
+    private static volatile List<IdiomEntry>? _entries;
     private static readonly object _lock = new();
 
     public class IdiomEntry
@@ -26,49 +28,58 @@ public static class IdiomKeywordLoader
 
     public static List<IdiomEntry> GetEntries()
     {
-        if (_entries != null) return _entries;
+        var local = _entries;
+        if (local != null) return local;
 
         lock (_lock)
         {
-            if (_entries != null) return _entries;
+            // 다 읽은 목록만 단 한 번 넣는다 — 읽는 중인 상태가 밖으로 나가지 않는다
+            return _entries ??= LoadEntries();
+        }
+    }
 
-            _entries = new List<IdiomEntry>();
+    private static List<IdiomEntry> LoadEntries()
+    {
+        var paths = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "data", "idiom_keywords.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "data", "idiom_keywords.json"),
+            @"D:\MyDev\NameForm\data\idiom_keywords.json"
+        };
 
-            var paths = new[]
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path)) continue;
+            try
             {
-                Path.Combine(AppContext.BaseDirectory, "data", "idiom_keywords.json"),
-                Path.Combine(Directory.GetCurrentDirectory(), "data", "idiom_keywords.json"),
-                @"D:\MyDev\NameForm\data\idiom_keywords.json"
-            };
-
-            foreach (var path in paths)
-            {
-                if (File.Exists(path))
+                var json = File.ReadAllText(path);
+                var entries = JsonSerializer.Deserialize<List<JsonEntry>>(json);
+                if (entries != null)
                 {
-                    try
+                    return entries.Select(e => new IdiomEntry
                     {
-                        var json = File.ReadAllText(path);
-                        var entries = JsonSerializer.Deserialize<List<JsonEntry>>(json);
-                        if (entries != null)
-                        {
-                            _entries = entries.Select(e => new IdiomEntry
-                            {
-                                Idiom = e.idiom,
-                                Keywords = e.keywords,
-                                Meanings = e.meanings
-                            }).ToList();
-                        }
-                    }
-                    catch
-                    {
-                        // 파일 로드 실패 시 빈 목록
-                    }
-                    break;
+                        Idiom = e.idiom,
+                        Keywords = e.keywords,
+                        Meanings = e.meanings
+                    }).ToList();
                 }
             }
-
-            return _entries;
+            catch
+            {
+                // 파일 로드 실패 시 빈 목록
+            }
+            break;
         }
+
+        return new List<IdiomEntry>();
+    }
+
+    /// <summary>
+    /// 테스트용 — 캐시를 비워 첫 읽기를 다시 일으킨다
+    /// </summary>
+    public static void ResetCache()
+    {
+        lock (_lock) { _entries = null; }
     }
 
     /// <summary>
