@@ -327,4 +327,40 @@ public class DualNameEngineTests
             Assert.True(candidate.KoreanName.Length >= 2);
         }
     }
+
+    // ── 영한 이름 지도 동시 첫 읽기 회귀 (2026-12-11) ───────────────────
+    // 옛 버그: EnglishKoreanNameMap.GetMappings 가 빈 목록을 공유 필드에 먼저 넣고 파일을 읽어, 시작 직후 함께 들어온 이중 이름 요청이 0개를 받았다
+    // (DualName_DefaultList_SameAsEvaluateAssignedHanja 가 전체 실행에서 드물게 실패). ThreeSyllableEngineTests 의 큐레이션 로더 테스트와 같은 틀.
+
+    [Fact]
+    public async Task EnglishNameMap_ConcurrentLoadAfterReset_NeverYieldsEmptyList()
+    {
+        // 기대 개수는 로더가 아니라 파일 원문에서 센다
+        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "english_korean_names.json")));
+        var expected = file.RootElement.GetArrayLength();
+        Assert.True(expected > 0, "english_korean_names.json 이 비었다 — 이 테스트의 전제");
+        Assert.Equal(expected, EnglishKoreanNameMap.GetMappings().Count);
+
+        for (int round = 0; round < 5; round++)
+        {
+            EnglishKoreanNameMap.ResetCache();
+
+            const int threads = 32;
+            using var start = new ManualResetEventSlim(false);
+            var failures = new System.Collections.Concurrent.ConcurrentBag<string>();
+
+            var tasks = Enumerable.Range(0, threads).Select(_ => Task.Run(() =>
+            {
+                start.Wait();
+                var count = EnglishKoreanNameMap.GetMappings().Count;
+                if (count != expected) failures.Add($"count={count}");
+            })).ToArray();
+
+            start.Set();
+            await Task.WhenAll(tasks);
+
+            Assert.True(failures.IsEmpty,
+                $"라운드 {round}: 동시 로딩 중 덜 읽은 지도 관측(기대 {expected}) — {string.Join(", ", failures.Take(5))}");
+        }
+    }
 }

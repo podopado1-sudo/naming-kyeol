@@ -8,7 +8,9 @@ namespace NameForm.Application.Engines.Data;
 /// </summary>
 public static class EnglishKoreanNameMap
 {
-    private static List<DualNameMapping>? _mappings;
+    // volatile — 락 밖 첫 읽기에서 다 읽은 목록만 보이게 한다(ThreeSyllableCuratedLoader·PhonologyVowelLoader 와 같은 방식).
+    // 옛 코드는 빈 목록을 이 필드에 먼저 넣고 파일을 읽어, 시작 직후 함께 들어온 이중 이름 요청이 빈 지도(0개)를 받았다(2026-12-11).
+    private static volatile List<DualNameMapping>? _mappings;
     private static readonly object _lock = new();
 
     public class DualNameMapping
@@ -30,48 +32,60 @@ public static class EnglishKoreanNameMap
     /// </summary>
     public static List<DualNameMapping> GetMappings()
     {
-        if (_mappings != null) return _mappings;
+        var local = _mappings;
+        if (local != null) return local;
 
         lock (_lock)
         {
-            if (_mappings != null) return _mappings;
+            // 다 읽은 목록만 단 한 번 넣는다 — 읽는 중인 상태가 밖으로 나가지 않는다
+            return _mappings ??= LoadMappings();
+        }
+    }
 
-            _mappings = new List<DualNameMapping>();
+    private static List<DualNameMapping> LoadMappings()
+    {
+        var paths = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "data", "english_korean_names.json"),
+            Path.Combine(Directory.GetCurrentDirectory(), "data", "english_korean_names.json"),
+            @"D:\MyDev\NameForm\data\english_korean_names.json"
+        };
 
-            var paths = new[]
+        foreach (var path in paths)
+        {
+            if (!File.Exists(path)) continue;
+            try
             {
-                Path.Combine(AppContext.BaseDirectory, "data", "english_korean_names.json"),
-                Path.Combine(Directory.GetCurrentDirectory(), "data", "english_korean_names.json"),
-                @"D:\MyDev\NameForm\data\english_korean_names.json"
-            };
-
-            foreach (var path in paths)
-            {
-                if (File.Exists(path))
+                var json = File.ReadAllText(path);
+                var entries = JsonSerializer.Deserialize<List<JsonEntry>>(json);
+                if (entries != null)
                 {
-                    try
+                    return entries.Select(e => new DualNameMapping
                     {
-                        var json = File.ReadAllText(path);
-                        var entries = JsonSerializer.Deserialize<List<JsonEntry>>(json);
-                        if (entries != null)
-                        {
-                            _mappings = entries.Select(e => new DualNameMapping
-                            {
-                                English = e.english,
-                                Korean = e.korean,
-                                Gender = e.gender
-                            }).ToList();
-                        }
-                    }
-                    catch
-                    {
-                        // 파일 로드 실패 시 빈 목록 유지
-                    }
-                    break;
+                        English = e.english,
+                        Korean = e.korean,
+                        Gender = e.gender
+                    }).ToList();
                 }
             }
+            catch
+            {
+                // 파일 로드 실패 시 빈 목록
+            }
+            break;
+        }
 
-            return _mappings;
+        return new List<DualNameMapping>();
+    }
+
+    /// <summary>
+    /// 테스트용 캐시 무효화 — 다음 접근 때 다시 읽는다(동시 첫 읽기 회귀 테스트가 쓴다).
+    /// </summary>
+    public static void ResetCache()
+    {
+        lock (_lock)
+        {
+            _mappings = null;
         }
     }
 
