@@ -16,6 +16,7 @@ namespace NameForm.Tests;
 /// 2026-10-27: 성별 규칙 감사로 분류기(scripts/classify_gender_tone.py)를 고친 뒤(D2 — 판정은 오프라인 규칙 하나) 옛 결정을 지키는 4자
 /// (亨·衡 Male, 慧·纖 Female)와 쓰임이 반대인 子 Neutral 을 더했다(아래 PriorDecisionOrUsage_ViaOverrideFile). 옛 14자는 고친 규칙으로도
 /// 같은 값이라 중복이지만 지우지 않는다(해가 없고, D2 가 깨질 때의 안전망).
+/// 2026-12-08: 사용자 결정 6-1 로 婉 Female(첫 Neutral → Female 항목 — 아래 Wan_*).
 /// </summary>
 public class HanjaGenderOverrideTests
 {
@@ -126,6 +127,93 @@ public class HanjaGenderOverrideTests
         var ch = Cp(codepoint);
         Assert.Equal(expected, LoadOverrideFile()[ch]);
         Assert.Equal(Enum.Parse<HanjaData.GenderPreference>(expected), HanjaData.FindByCharacter(ch)!.GenderPref);
+    }
+
+    // ── 2026-12-08 사용자 결정 6-1('추천대로'): 婉(순할 완, U+5A49) → Female. 이 표의 첫 N → F 항목이다(그 전까지는 Neutral 로 되돌리거나 규칙이 바꾼 옛 결정을 지키는 값만 있었다). ──
+    // 女부 글자인데 고친 규칙은 '순할'·영문 gentle 류를 성별 근거로 세지 않아 Neutral 이었고, 土 날 남자 '완' 배정이 婉 이 되어 남아 쌍둥이 카드에
+    // 주완 周婉·시완 始婉·태완 兌婉·지완 至婉 이 나왔다(12/08 덤프 71줄 — 한 이름이 두 세트에 든 것까지 세면 77장 —·52호출). 규칙을 넓히지 않고 이 글자만 고친다(파일에는 note 칸이 없어 까닭을 여기 적는다).
+
+    /// <summary>표 전체의 개수와 Neutral 이 아닌 값 — 손으로 적은 목록(파일을 고치면 여기도 까닭과 함께 고친다)</summary>
+    [Fact]
+    public void OverrideFile_CountAndGenderedEntries_HandList()
+    {
+        var overrides = LoadOverrideFile();
+        Assert.Equal(20, overrides.Count); // 2026-10-22 4자 + 10-26 10자 + 10-27 5자 + 12-08 婉
+        var gendered = overrides.Where(kv => kv.Value != "Neutral").ToDictionary(kv => char.ConvertToUtf32(kv.Key, 0), kv => kv.Value);
+        Assert.Equal(new Dictionary<int, string>
+        {
+            [0x4EA8] = "Male",   // 亨
+            [0x8861] = "Male",   // 衡
+            [0x5A49] = "Female", // 婉
+            [0x6167] = "Female", // 慧
+            [0x7E96] = "Female", // 纖
+        }, gendered);
+    }
+
+    [Fact]
+    public void Wan_IsFemale_ViaOverrideFile()
+    {
+        Assert.Equal("Female", LoadOverrideFile()[Cp(0x5A49)]);
+        Assert.Equal(HanjaData.GenderPreference.Female, HanjaData.FindByCharacter(Cp(0x5A49))!.GenderPref);
+        // 원천(hanja_unihan.json genderPref)은 그대로 Neutral — 오버라이드로만 바꿨다
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "data", "hanja_unihan.json")));
+        Assert.Equal("Neutral", doc.RootElement.GetProperty(Cp(0x5A49)).GetProperty("genderPref").GetString());
+    }
+
+    [Theory]
+    // /evaluate·쌍둥이 배정 '완' — 바뀐 두 칸(남 土 婉 → 岏 산 뾰족할, 여 생년월일 없음 琓 → 婉)과 그대로인 칸. 18칸 격자를 읽어 손으로 적었다
+    [InlineData("male", "土", 0x5C8F)]   // 岏
+    [InlineData("female", null, 0x5A49)] // 婉
+    [InlineData("female", "土", 0x5A49)] // 婉 — 전부터
+    [InlineData("none", "土", 0x5A49)]   // 무관 요청은 그대로(결정 6-2 '하지 않기')
+    [InlineData("male", null, 0x5B8C)]   // 完
+    [InlineData("male", "金", 0x742C)]   // 琬
+    public void SelectPicks_Wan(string gender, string? yongshin, int expectedCp)
+    {
+        // 용신 → (희신 = 용신을 생하는 오행, 기신 = 용신을 극하는 오행). 土 → 火·木, 金 → 土·火
+        var (hee, gi) = yongshin switch { "土" => ("火", "木"), "金" => ("土", "火"), _ => ((string?)null, (string?)null) };
+        var picked = HanjaSelector.Select("완", gender, yongshin, hee, gi);
+        Assert.Single(picked);
+        Assert.Equal(Cp(expectedCp), picked[0]!.Character);
+    }
+
+    [Fact]
+    public async Task Twin_MaleRequest_NeverShowsWan()
+    {
+        // 남아 쌍둥이(화면과 같은 경로 — 이유 줄의 '한자 뜻'까지): 2025-03-02(용신 土)에 '완' 이름이 나오되 어느 이유 줄에도 婉 이 없다
+        HanjaData.LoadExternalData();
+        NameGenderData.LoadExternalData(); // 실명 판정(출생 통계) — 안 읽으면 쌍둥이 풀이 달라진다
+        var saju = new NameForm.Application.Services.SajuCalculationService();
+        var yongshin = new NameForm.Application.Services.YongshinCalculationService();
+        var scoring = new NameForm.Application.Services.ScoringService(
+            new AestheticEngine(), new HarmonyEngine(saju, yongshin), new RarityScoringEngine());
+        // 용신 서비스를 빼면 배정이 용신 없는 한 조합이 되어 화면과 다른 세트가 나온다
+        var twin = new NameForm.Application.Services.TwinNameService(new TwinNameEngine(saju, yongshin), scoring, new ExplanationEngine(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<NameForm.Application.Services.TwinNameService>.Instance);
+        var wanNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var lastName in new[] { "이", "박", "윤", "임", "오", "안", "배", "허" })
+        {
+            var response = await twin.GenerateTwinNamesAsync(new NameForm.Application.DTOs.TwinNameRequestDto
+                { LastName = lastName, BirthDate = "2025-03-02", Gender = "male", Tone = "neutral", ChildCount = 2 });
+            Assert.NotEmpty(response.NameSets);
+            foreach (var card in response.NameSets.SelectMany(s => s.Names))
+            {
+                Assert.DoesNotContain(card.Reasons, r => r.Contains(Cp(0x5A49), StringComparison.Ordinal));
+                if (card.Name.Contains('완')) wanNames.Add(card.Name);
+            }
+        }
+        Assert.Contains("주완", wanNames); // 전제 — '완' 이름이 하나도 안 나오면 위 단언이 빈말이다
+    }
+
+    [Theory]
+    [InlineData("채완")] [InlineData("이완")] [InlineData("리완")] [InlineData("준완")] [InlineData("진완")] [InlineData("종완")]
+    [InlineData("예완")] [InlineData("완우")] [InlineData("완준")] [InlineData("창완")] [InlineData("해완")]
+    public void SelectCombos_MaleWan_NoFemaleGlyph(string name)
+    {
+        // /name 조합에서 婉 이 빠진 남자 이름 11명(1순위 변화 0)
+        var combos = HanjaSelector.SelectCombos(name, "male", 4);
+        Assert.Equal(4, combos.Count);
+        Assert.DoesNotContain(combos, c => c.First == Cp(0x5A49) || c.Second == Cp(0x5A49));
     }
 
     /// <summary>
