@@ -129,9 +129,10 @@ public class PureKoreanNameEngine : IPureKoreanNameEngine
             ordered = NoneGenderTopMix.Arrange(ordered, c => c.GenderFit, SpreadKeys);
 
         // 5. 같은 첫 음절·같은 끝 음절을 각각 2개까지 먼저, 나머지는 뒤로(2026-12-11 사용자 결정 — 순서만). 12/11 격자(89성 × 성별 3 × 톤 3)에서
-        //    상위 10 에 같은 첫·끝 음절이 셋 이상인 호출이 801 중 661('이-' 578·'우-' 144)이었다. 어느 이름이 앞인지는 개수와 무관하다
-        var (kept, deferred) = SyllableSpread.Split(ordered, SpreadKeys);
-        var candidates = kept.Concat(deferred).Take(count).ToList();
+        //    상위 10 에 같은 첫·끝 음절이 셋 이상인 호출이 801 중 661('이-' 578·'우-' 144)이었다. 어느 이름이 앞인지는 개수와 무관하다.
+        //    10칸마다 새로 센다 — 목록 전체에서 한 번만 세면 30개 요청에서 이슬비·우람찬 등 35개가 사라지고 옹이·거울·큰돌 같은 낱말 줄이 1,664 → 3,467 로 늘었다
+        //    (10칸마다 세면 1,762 · 앞 10개는 같다 — 같은 날 실측)
+        var candidates = SyllableSpread.ByPage(ordered, SpreadKeys, count);
 
         // 음운 노트(2026-12-08 결정 10-1) — 순서를 정한 뒤 붙이는 참고 안내라 점수·순서와 무관하다(3글자 엔진과 같은 성 + 이름 전체)
         foreach (var c in candidates)

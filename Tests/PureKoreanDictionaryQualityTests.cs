@@ -332,8 +332,7 @@ public class PureKoreanDictionaryQualityTests
     [InlineData("male", "이삭")]
     [InlineData("female", "아름")]
     [InlineData("female", "구름")]
-    [InlineData("none", "이삭")]
-    [InlineData("female", "우리")] // 옛 사례는 무관 요청 — 2026-12-11 같은 첫 음절 2개까지 먼저라 이 성 격자의 무관 50개에서는 우람·우듬지 뒤로 간다(거른 것이 아니라 순서)
+    [InlineData("none", "우리")]
     public async Task Output_SameName_StillShownForMatchingGender(string gender, string name)
     {
         var engine = new PureKoreanNameEngine();

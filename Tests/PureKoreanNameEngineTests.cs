@@ -88,23 +88,23 @@ public class PureKoreanNameEngineTests
     [Fact]
     public async Task GenerateCandidatesAsync_OrderedByPronunciationScore()
     {
-        // 성별을 고른 요청은 발음 점수 내림차순 그대로
+        // 성별을 고른 요청은 열 칸마다 발음 점수 내림차순 — 같은 첫·끝 글자라 미룬 이름이 다음 칸 앞에 와 11위는 10위보다 높을 수 있다(2026-12-11 — OrderRules1211SpecTests)
         foreach (var gender in new[] { "male", "female" })
         {
             var candidates = await _engine.GenerateCandidatesAsync("이", gender, "neutral", 20);
             for (int i = 1; i < candidates.Count; i++)
             {
-                Assert.True(candidates[i - 1].PronunciationScore >= candidates[i].PronunciationScore,
+                Assert.True(i % 10 == 0 || candidates[i - 1].PronunciationScore >= candidates[i].PronunciationScore,
                     $"{gender} 발음 점수 내림차순 정렬 위반: [{i-1}]={candidates[i-1].PronunciationScore} < [{i}]={candidates[i].PronunciationScore}");
             }
         }
 
-        // 무관 요청은 1~3위에 성별 태그마다 첫 후보를 올린다(2026-12-08 결정 6-3 — RankRules1209Tests) — 1위는 최고점, 1~3위 안·4위부터는 내림차순
+        // 무관 요청은 1~3위에 성별 태그마다 첫 후보를 올린다(2026-12-08 결정 6-3 — RankRules1209Tests) — 1위는 최고점, 1~3위 안·4위부터는 열 칸마다 내림차순
         var none = await _engine.GenerateCandidatesAsync("이", "none", "neutral", 20);
         Assert.Equal(none.Max(c => c.PronunciationScore), none[0].PronunciationScore);
         for (int i = 1; i < none.Count; i++)
         {
-            if (i == 3) continue;
+            if (i == 3 || i % 10 == 0) continue;
             Assert.True(none[i - 1].PronunciationScore >= none[i].PronunciationScore,
                 $"none 발음 점수 내림차순 정렬 위반: [{i-1}]={none[i-1].PronunciationScore} < [{i}]={none[i].PronunciationScore}");
         }

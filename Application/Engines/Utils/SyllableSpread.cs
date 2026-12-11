@@ -10,6 +10,9 @@ public static class SyllableSpread
     /// <summary>같은 음절을 먼저 싣는 개수.</summary>
     public const int Cap = 2;
 
+    /// <summary><see cref="ByPage"/> 가 끊어 세는 칸 수 — 화면의 기본 개수(10개).</summary>
+    public const int PageSize = 10;
+
     /// <summary>이름의 첫 음절(한 글자).</summary>
     public static string First(string name) => string.IsNullOrEmpty(name) ? "" : name[..1];
 
@@ -52,5 +55,24 @@ public static class SyllableSpread
             kept.Add(item);
         }
         return (kept, deferred);
+    }
+
+    /// <summary>
+    /// 앞에서부터 <see cref="PageSize"/>칸씩 끊어 칸마다 새로 센 앞 <paramref name="count"/>개 — 한 칸에서 미룬 이름은 다음 칸의 후보로 돌아간다.
+    /// 긴 목록(순우리말 20·30개)에 쓴다: 목록 전체에서 한 번만 세면 2개가 찬 음절의 이름은 영영 밀려나 그 자리를 점수 낮은 이름이 채운다.
+    /// 앞 칸은 뒤 칸과 무관하게 정해지므로 요청 개수가 달라도 앞의 이름은 같다.
+    /// </summary>
+    public static List<T> ByPage<T>(IEnumerable<T> ordered, IReadOnlyList<Func<T, string>> keys, int count) where T : class
+    {
+        var rest = ordered.ToList();
+        var result = new List<T>();
+        while (rest.Count > 0 && result.Count < count)
+        {
+            var (kept, deferred) = Split(rest, keys);
+            var page = kept.Concat(deferred).Take(PageSize).ToList();
+            result.AddRange(page);
+            rest = rest.Except(page).ToList();
+        }
+        return result.Take(count).ToList();
     }
 }

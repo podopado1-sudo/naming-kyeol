@@ -252,7 +252,7 @@ public class RankRules1209Tests
     public async Task PureKorean_None_Top3HasEachPresentTag_Grid()
     {
         // dump-gen 순우리말 격자(성 89 × 무관 × 톤 neutral·30개) + 흔한 성 10 × 톤 soft·strong.
-        // 결과에 보이는 태그는 모두 1~3위에 있다(태그 첫 후보가 1~3위로 오므로), 1위는 발음 점수 최고점, 4위부터는 점수 내림차순, 개수 30.
+        // 결과에 보이는 태그는 모두 1~3위에 있다(태그 첫 후보가 1~3위로 오므로), 1위는 발음 점수 최고점, 4위부터는 열 칸마다 점수 내림차순(앞 칸에서 미룬 이름이 다음 칸 앞에 오므로 11·21위는 앞 자리보다 높을 수 있다), 개수 30.
         // 2026-12-11 같은 첫·끝 음절 2개까지(SyllableSpread)와 함께 — 태그 첫 후보는 그 태그의 최고점이되, 태그 첫 후보 셋이 모두 같은 첫(끝) 음절일 때만 셋째로 뒤로 간 이름의 다음 이름이다(OrderRules1211SpecTests)
         var engine = new PureKoreanNameEngine();
         int calls = 0, maleTop3 = 0;
@@ -271,7 +271,7 @@ public class RankRules1209Tests
                 Assert.Empty(HigherButNotThird(list.Select(c => (c.Name, (double)c.PronunciationScore)).ToList(), tag.Select(c => c.Name).ToList())); // 그 태그의 최고점(2개 안에서)
             }
             Assert.Equal(list.Max(c => c.PronunciationScore), list[0].PronunciationScore);
-            for (int i = 4; i < list.Count; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: {i}위 뒤 점수 순서");
+            for (int i = 4; i < list.Count; i++) Assert.True(i % 10 == 0 || list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: {i}위 뒤 점수 순서");
             for (int i = 1; i < 3; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}: 1~3위 안 순서");
             if (top3Tags.Contains("male")) maleTop3++;
             firsts[list[0].Name] = firsts.GetValueOrDefault(list[0].Name) + 1;
@@ -283,7 +283,7 @@ public class RankRules1209Tests
     [Fact]
     public async Task PureKorean_GenderRequests_ScoreOrderOnly()
     {
-        // male·female 요청은 섞지 않는다 — 결과가 발음 점수 내림차순 그대로. 섞으면 이 순서가 깨지는 호출이 격자에 있다(문·남아, 국·여아, 김·남아·강함 …)
+        // male·female 요청은 섞지 않는다 — 결과가 열 칸마다 발음 점수 내림차순(2026-12-11 같은 글자 미루기가 열 칸 단위 — 11·21위만 앞 자리보다 높을 수 있다). 섞으면 이 순서가 깨지는 호출이 격자에 있다(문·남아, 국·여아, 김·남아·강함 …)
         var engine = new PureKoreanNameEngine();
         int mixWouldBreak = 0;
         foreach (var lastName in NameForm.Api.Tools.GenerationDump.AllSurnames)
@@ -291,7 +291,7 @@ public class RankRules1209Tests
         foreach (var tone in new[] { "neutral", "soft", "strong" })
         {
             var list = await engine.GenerateCandidatesAsync(lastName, g, tone, 30);
-            for (int i = 1; i < list.Count; i++) Assert.True(list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}/{g}/{tone} {i}위");
+            for (int i = 1; i < list.Count; i++) Assert.True(i % 10 == 0 || list[i - 1].PronunciationScore >= list[i].PronunciationScore, $"{lastName}/{g}/{tone} {i}위");
             // 섞었다면 1~3위에 올 '태그마다 첫 후보'의 점수가 4위 자리 점수보다 낮은 호출
             var firstOfTag = list.GroupBy(c => c.GenderFit).Select(t => list.IndexOf(t.First())).Max();
             if (firstOfTag >= 3 && list[firstOfTag].PronunciationScore < list[2].PronunciationScore) mixWouldBreak++;

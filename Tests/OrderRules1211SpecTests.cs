@@ -66,15 +66,31 @@ public class OrderRules1211SpecTests
 
     /// <summary>새 규칙의 기대 순서 — 규칙 전 순서에서 2개씩 먼저. 무관이면 6-3 의 1~3위를 먼저 세고, 그 셋이 모두 같은 첫(끝) 음절일 때만 2개에 들지 못하는 이름을
     /// 앞에서부터 같은 태그의 2개 안 첫 이름으로 바꾼다(풀리면 멈춤).</summary>
-    private static (List<string> Front, List<string> Back) Expected(IReadOnlyList<string> before, Func<string, string>? tag)
+    private static (List<string> Front, List<string> Back) Expected(IReadOnlyList<string> before, Func<string, string>? tag) => TwoEach(Mixed(before, tag));
+
+    /// <summary>규칙 전 순서에 무관 1~3위만 손댄 차례(무관이 아니면 그대로).</summary>
+    private static IReadOnlyList<string> Mixed(IReadOnlyList<string> before, Func<string, string>? tag)
     {
-        if (tag == null) return TwoEach(before);
+        if (tag == null) return before;
         var front = TwoEach(before).Front;
         var top = TagFirsts(before, tag);
         foreach (var n in top.Where(n => !front.Contains(n)).ToList())
             if (HasTriple(top) && front.FirstOrDefault(x => tag(x) == tag(n) && !top.Contains(x)) is { } next)
                 top[top.IndexOf(n)] = next;
-        return TwoEach(before.Where(top.Contains).Concat(before.Where(n => !top.Contains(n))));
+        return before.Where(top.Contains).Concat(before.Where(n => !top.Contains(n))).ToList();
+    }
+
+    /// <summary>2음절 순우리말의 기대 목록 — 열 칸씩 끊어 칸마다 다시 2개씩 먼저(앞 칸에서 못 실린 이름은 다음 칸의 후보로 남는다).</summary>
+    private static List<string> TenByTen(IReadOnlyList<string> order, int count)
+    {
+        var left = order.ToList();
+        var list = new List<string>();
+        while (list.Count < count && left.Count > 0)
+        {
+            var (front, back) = TwoEach(left);
+            foreach (var n in front.Concat(back).Take(10).ToList()) { list.Add(n); left.Remove(n); }
+        }
+        return list.Take(count).ToList();
     }
 
     private static async Task ForEachSurname(Func<string, Task> run)
@@ -131,6 +147,20 @@ public class OrderRules1211SpecTests
         Assert.Equal(("별", "별"), (SyllableSpread.First("별"), SyllableSpread.Last("별")));
     }
 
+    [Fact]
+    public void SyllableSpread_ByPage_HandCase()
+    {
+        // 첫 칸(10개)에서 '이-' 셋째·넷째(이룸·이랑)를 미루고, 둘째 칸에서 다시 세어 맨 앞에 싣는다 — 목록 전체에서 한 번만 세면 이룸·이랑은 맨 끝(마루 뒤)이다
+        var order = new[] { "이슬", "이든", "이룸", "이랑", "하늘", "노을", "라온", "새벽", "우람", "으뜸", "다올", "가람", "보람", "나래", "마루" };
+        Assert.Equal(new[] { "이슬", "이든", "하늘", "노을", "라온", "새벽", "우람", "으뜸", "다올", "가람" }, SyllableSpread.ByPage(order, Both, 10));
+        Assert.Equal(new[] { "이슬", "이든", "하늘", "노을", "라온", "새벽", "우람", "으뜸", "다올", "가람", "이룸", "이랑", "보람", "나래", "마루" }, SyllableSpread.ByPage(order, Both, 20));
+        Assert.Equal(SyllableSpread.ByPage(order, Both, 20).Take(12), SyllableSpread.ByPage(order, Both, 12));
+
+        // 2개 안의 이름이 칸을 못 채우면 미룬 이름으로 채운다 — 개수는 줄지 않는다
+        Assert.Equal(new[] { "이슬", "이든", "이룸", "이랑" }, SyllableSpread.ByPage(new[] { "이슬", "이든", "이룸", "이랑" }, Both, 10));
+        Assert.Empty(SyllableSpread.ByPage(Array.Empty<string>(), Both, 10));
+    }
+
     // ── 2음절 순우리말 ──────────────────────────────────────────────────────────
 
     [Fact]
@@ -157,22 +187,22 @@ public class OrderRules1211SpecTests
                     var inTone = passing.Where(e => t == "neutral" || e.ToneFit == t || e.ToneFit == "neutral").ToList();
                     if (inTone.Count < 50) problems.Add($"{at}: 톤에 맞는 이름 {inTone.Count}개 — 엔진이 톤을 푸는 조건이라 기대 순서를 다시 세워야 한다");
                     var before = inTone.Select(e => e.Name).OrderByDescending(n => scores[n]).ToList(); // 안정 정렬 — 같은 점수는 사전 차례
-                    var (front, back) = Expected(before, g == "none" ? n => genderFit[n] : null);
+                    var expected = TenByTen(Mixed(before, g == "none" ? n => genderFit[n] : null), 50);
                     Interlocked.Increment(ref calls);
                     if (HasTriple(before.Take(10))) Interlocked.Increment(ref tripleBefore);
                     var tagFirsts = g == "none" ? TagFirsts(before, n => genderFit[n]) : null;
                     if (tagFirsts != null) Interlocked.Increment(ref HasTriple(tagFirsts) ? ref topSwapped : ref topSame);
 
-                    foreach (var count in new[] { 10, 20, 50 }) // 세 요청이 같은 기대 목록의 앞 N개 — 개수에 따라 앞이 바뀌지 않는다
+                    foreach (var count in new[] { 10, 20, 30, 50 }) // 네 요청이 같은 기대 목록의 앞 N개 — 개수에 따라 앞이 바뀌지 않는다
                     {
                         var list = await engine.GenerateCandidatesAsync(s, g, t, count);
                         var names = list.Select(c => c.Name).ToList();
                         if (names.Count != count) problems.Add($"{at}: {count}개 요청에 {names.Count}개");
                         if (names[0] != before[0]) problems.Add($"{at}: 1위 {before[0]} → {names[0]}");
-                        if (HasTriple(names.Take(10))) problems.Add($"{at}: 상위 10 {string.Join(" ", names.Take(10))}");
+                        foreach (var page in names.Take(30).Chunk(10).Where(HasTriple)) problems.Add($"{at}: 열 칸에 셋 {string.Join(" ", page)}"); // 화면이 고르는 개수는 30까지
                         if (tagFirsts != null && !HasTriple(tagFirsts) && !names.Take(3).SequenceEqual(tagFirsts)) problems.Add($"{at}: 겹치지 않는 1~3위가 바뀜 {string.Join(" ", tagFirsts)} → {string.Join(" ", names.Take(3))}");
                         if (tagFirsts != null && !names.Take(3).Select(n => genderFit[n]).Order().SequenceEqual(tagFirsts.Select(n => genderFit[n]).Order())) problems.Add($"{at}: 1~3위 태그 구성이 바뀜");
-                        if (!names.SequenceEqual(front.Concat(back).Take(count))) problems.Add($"{at}: {count}개 차례 {string.Join(" ", names)} ≠ {string.Join(" ", front.Concat(back).Take(count))}");
+                        if (!names.SequenceEqual(expected.Take(count))) problems.Add($"{at}: {count}개 차례 {string.Join(" ", names)} ≠ {string.Join(" ", expected.Take(count))}");
                         foreach (var c in list.Where(c => c.PronunciationScore != scores[c.Name])) problems.Add($"{at}: {c.Name} 점수 {scores[c.Name]} → {c.PronunciationScore}");
                     }
                 }

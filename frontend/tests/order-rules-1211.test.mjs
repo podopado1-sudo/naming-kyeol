@@ -121,7 +121,7 @@ test("추천 화면 파일에 후보를 줄 세우는 코드가 없다(/search �
 // ------------------------------------------------------------ 안내 한 줄
 const TAIL = ", 점수가 더 높은 이름이 아래에 있을 수 있어요";
 const STATS = `출생신고 통계도 함께 보고 순서를 정해서${TAIL}`;
-const MIX = `앞쪽 이름은 성별을 섞어 놓아서${TAIL}`;
+const SPREAD = `비슷한 이름이 몰리지 않게 섞어 놓아서${TAIL}`;
 const CURATED = `사전에 모아 둔 이름을 먼저 놓고 비슷한 이름이 몰리지 않게 해서${TAIL}`;
 const MIX_SPREAD = `앞쪽 이름은 성별을 섞고 비슷한 이름이 몰리지 않게 해서${TAIL}`;
 const PURE = ["순우리말", "3글자"];
@@ -134,7 +134,8 @@ test("순서 안내 — 위 카드보다 점수가 높은 카드가 아래에 �
   for (const [type, gender, tags, text] of [
     ["standard", "male", [], STATS],
     ["standard", "none", [], STATS],
-    ["pure-korean", "none", [], MIX],
+    ["pure-korean", "none", [], MIX_SPREAD],
+    ["pure-korean", "female", [], SPREAD],
     ["three-syllable", "none", PURE, MIX_SPREAD],
     ["three-syllable", "none", MIXED, CURATED],
     ["three-syllable", "female", PURE, CURATED],
@@ -154,9 +155,9 @@ test("순서 안내 — 위 카드보다 점수가 높은 카드가 아래에 �
 
 test("순서 안내의 까닭 — 성별 섞기는 성별 무관 요청의 순우리말·3글자 '순우리말' 유형에만 적는다", () => {
   const up = [80, 79, 70, 78];
-  // 순우리말: 무관 요청의 1~3위 섞기만이 까닭이다(미룬 이름은 30개 안에 들지 않는다). 성별을 고른 요청에는 문장이 없다
-  for (const g of ["none", undefined, ""]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), MIX, String(g));
-  for (const g of ["male", "female"]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), null, g);
+  // 순우리말: 무관은 1~3위 섞기(4위에서 뒤집힘)와 같은 글자 미루기(11·21위)가 함께, 성별을 고른 요청은 미루기만이 까닭이다
+  for (const g of ["none", undefined, ""]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), MIX_SPREAD, String(g));
+  for (const g of ["male", "female"]) assert.equal(scoreOrderNote(catOf("pure-korean", up), g), SPREAD, g);
   // 3글자: 섞는 것은 무관 + 순우리말 유형뿐
   for (const g of ["none", undefined]) assert.equal(scoreOrderNote(catOf("three-syllable", up, PURE), g), MIX_SPREAD, String(g));
   for (const g of ["male", "female"]) assert.equal(scoreOrderNote(catOf("three-syllable", up, PURE), g), CURATED, g);
@@ -176,7 +177,7 @@ test("순서 안내 — 카드에 보이는 정수 점수로 본다(79.4 → 79.
   const cat = (scores) =>
     mapResponse({ lastName: "김", topPick: null, categories: [{ type: "pure-korean", label: "", engineUsed: "", names: scores.map((s, i) => card(`이름${i}`, s)) }] }).categories[0];
   assert.equal(scoreOrderNote(cat([79.4, 79.1, 79.4]), "none"), null);
-  assert.equal(scoreOrderNote(cat([79.4, 78.4, 78.6]), "none"), MIX);
+  assert.equal(scoreOrderNote(cat([79.4, 78.4, 78.6]), "none"), MIX_SPREAD);
 });
 
 test("순서 안내 — 단독 화면 응답이 그대로 이어진다: 3글자는 유형 칩으로, 성별은 페이지가 넘긴 요청 값으로 가른다", () => {
@@ -196,7 +197,7 @@ test("순서 안내 — 단독 화면 응답이 그대로 이어진다: 3글자�
 });
 
 test("순서 안내 — 짧고 사실만: 내부 문턱 숫자·순위 자랑·길흉·사람 검수 낱말이 없다", () => {
-  for (const text of [STATS, MIX, CURATED, MIX_SPREAD]) {
+  for (const text of [STATS, SPREAD, CURATED, MIX_SPREAD]) {
     assert.ok([...text].length <= 70, `${[...text].length}자: ${text}`);
     assert.doesNotMatch(text, /\d|최고|1위|가장|검수|전문가|길한|흉|운이/, text);
   }
@@ -224,12 +225,12 @@ test("한자 이름 문장의 근거 — 탭 순서가 성별 노트와 요청 �
 test("순우리말·3글자 문장의 근거 — 성별 무관 1~3위 섞기, 사전 이름 먼저, 같은 글자 미루기", () => {
   const pure = cs("Engines/PureKoreanNameEngine.cs");
   assert.match(pure, /if \(normalizedGender == "none"\)\s*ordered = NoneGenderTopMix\.Arrange\(ordered, c => c\.GenderFit\b/);
+  assert.match(pure, /var candidates = SyllableSpread\.ByPage\(ordered, SpreadKeys, count\);/);
   const three = cs("Engines/ThreeSyllableEngine.cs");
   // 섞기는 무관 + 순우리말 유형만 — lib/order-note 의 mixesGenders 와 같은 조건
   assert.match(three, /if \(normalizedGender == "none" && nameType\.ToLower\(\) is not \("hanja" or "mixed"\)\)[^;]*(?:;\s*)?[^;]*\bNoneGenderTopMix\.Arrange\(\w+, c => c\.GenderTag\b/);
-  // 앞 갈래는 같은 묶음의 규칙 2 가 들어오기 전 코드, 뒤 갈래는 들어온 뒤 코드다
-  assert.match(three, /\.OrderByDescending\(c => curatedNames\.Contains\(c\.Name\)\)\s*\.ThenByDescending|\bcurated\w*(?:\.Concat\(curated\w*\))*\.Concat\(fallback\w*\)/);
-  assert.match(three, />= MaxFallbackPerFirstSyllable\)|\bSyllableSpread\.Split\(curated\b/);
+  assert.match(three, /\bcurated\w*(?:\.Concat\(curated\w*\))*\.Concat\(fallback\w*\)/);
+  assert.match(three, /\bSyllableSpread\.Split\(curated\b/);
 });
 
 // ------------------------------------------------------------ 거짓이 되는 문장
