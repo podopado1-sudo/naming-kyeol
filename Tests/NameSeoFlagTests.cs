@@ -240,6 +240,85 @@ public class NameSeoFlagTests
         Assert.Equal(comboDoc.RootElement.GetProperty(combo).GetString(), seoDoc.RootElement.GetProperty("names").GetProperty(name).GetProperty("mean").GetString());
     }
 
+    // ── 2026-12-11 검토 지적: 결정 7·6-1·11-3 으로 조합·뜻이 바뀐 쪽에서, 새로 들어오거나 올라온 문장이 같은 쪽 다른 문장과 비유나 머리를 되풀이하던 12쪽
+    // (이주·리주 '구슬처럼' 두 칸, 가야 '들판처럼·들 같은·들처럼·들녘처럼' 네 칸 등 11쪽과 예석의 같은 머리 '명예를')과 1순위로 올라온 리오 理娛. 이 쪽들만 본다 —
+    // 다른 쪽에는 전부터 있던 겹침(지오 '오동나무처럼' 두 칸 등)이 남아 있다. ──
+
+    /// <summary>같은 사물을 가리키는 비유 낱말 — 사람이 적은 묶음</summary>
+    private static readonly Dictionary<string, string> SimileSynonyms1211 = new(StringComparer.Ordinal)
+    {
+        ["들판"] = "들", ["들녘"] = "들", ["오동나무"] = "오동", ["태산"] = "산",
+    };
+
+    /// <summary>문장 안의 비유 낱말 — 'N처럼'·'N 같은'·'N 닮은'의 N</summary>
+    private static List<string> SimileNouns1211(string sentence)
+    {
+        var words = sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var nouns = new List<string>();
+        for (int i = 0; i < words.Length; i++)
+        {
+            string? noun = words[i].EndsWith("처럼", StringComparison.Ordinal) ? words[i][..^2]
+                : i > 0 && words[i] is "같은" or "닮은" ? words[i - 1].TrimEnd('을', '를')
+                : null;
+            if (noun != null) nouns.Add(SimileSynonyms1211.GetValueOrDefault(noun, noun));
+        }
+        return nouns;
+    }
+
+    [Fact]
+    public void SimileNouns1211_ReadsHandSamples()
+    {
+        // 고치기 전 이주·가야 문장 — 아래 검사가 실제로 잡는 꼴인지(빈 목록이면 늘 통과한다)
+        Assert.Equal(["구슬"], SimileNouns1211("마음을 잘 다스려 구슬처럼 맑은"));
+        Assert.Equal(["구슬"], SimileNouns1211("빛나는 구슬처럼 영롱한"));
+        Assert.Equal(["들"], SimileNouns1211("노랫소리 울려 퍼지는 너른 들 같은"));
+        Assert.Equal(["들"], SimileNouns1211("아리따움이 들녘처럼 펼쳐진"));
+        Assert.Empty(SimileNouns1211("너른 들에 노랫소리가 울려 퍼지는"));
+    }
+
+    [Theory]
+    [InlineData("리오")] [InlineData("이주")] [InlineData("리주")] [InlineData("가야")] [InlineData("경오")] [InlineData("대오")] [InlineData("마야")]
+    [InlineData("사야")] [InlineData("완우")] [InlineData("유야")] [InlineData("인오")] [InlineData("주율")] [InlineData("예석")]
+    public void ChangedPages_1211_NoRepeatedSimileOrHead(string name)
+    {
+        using var seoDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var rec = seoDoc.RootElement.GetProperty("names").GetProperty(name);
+        var comboMeans = seoDoc.RootElement.GetProperty("comboMeans");
+        // 화면에 함께 보이는 문장 — 조합 뜻 네 칸 + 대표 뜻(1순위 조합 뜻과 같은 문장이면 한 번만)
+        var sentences = rec.GetProperty("combos").EnumerateArray()
+            .Select(c => comboMeans.GetProperty(c[0].GetString()! + c[1].GetString()!).GetString()!).ToList();
+        Assert.Equal(4, sentences.Count);
+        var mean = rec.GetProperty("mean").GetString()!;
+        if (!sentences.Contains(mean)) sentences.Add(mean);
+
+        var repeated = sentences.SelectMany(s => SimileNouns1211(s).Distinct().Select(n => (Noun: n, Sentence: s)))
+            .GroupBy(x => x.Noun).Where(g => g.Count() > 1)
+            .Select(g => $"'{g.Key}' 비유: {string.Join(" | ", g.Select(x => x.Sentence))}").ToList();
+        Assert.True(repeated.Count == 0, $"{name} — {string.Join(" / ", repeated)}");
+        var heads = sentences.GroupBy(s => s.Split(' ')[0]).Where(g => g.Count() > 1).Select(g => string.Join(" | ", g)).ToList();
+        Assert.True(heads.Count == 0, $"{name} 같은 머리 — {string.Join(" / ", heads)}");
+    }
+
+    [Fact]
+    public void Rio_TopCombo_1211_NoUnsupportedGloss()
+    {
+        // 五 가 약자가 되어 1순위로 올라온 理娛(다스릴 리 + 즐길 오)의 옛 문장 '이치를 깨닫고 즐기는 삶' — '깨닫'은 같은 쪽 悟(깨달을 오)의 훈이고 '이치'는 理 의 훈이 아니다
+        using var seoDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var top = seoDoc.RootElement.GetProperty("names").GetProperty("리오").GetProperty("combos")[0];
+        Assert.Equal(("\u7406", "\u5A1B"), (top[0].GetString(), top[1].GetString())); // 理 娛
+        using var comboDoc = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "data", "combo-meanings.json")));
+        foreach (var text in new[]
+                 {
+                     comboDoc.RootElement.GetProperty("\u7406\u5A1B").GetString()!,
+                     seoDoc.RootElement.GetProperty("comboMeans").GetProperty("\u7406\u5A1B").GetString()!,
+                 })
+        {
+            Assert.All(new[] { "깨닫", "깨달", "깨우", "이치" }, w => Assert.DoesNotContain(w, text, StringComparison.Ordinal));
+            Assert.Contains("다스", text, StringComparison.Ordinal); // 理
+            Assert.Contains("즐", text, StringComparison.Ordinal);   // 娛
+        }
+    }
+
     private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string thisFile = "")
     {
         foreach (var start in new[] { Path.GetDirectoryName(thisFile), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
