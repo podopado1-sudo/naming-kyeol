@@ -875,7 +875,9 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
         Ctx ctx, List<ParentBasedNameCandidate> list, int cap, string label, HashSet<string> tokens,
         List<WordMatch> matched, List<HanjaData.HanjaInfo> pool, bool claim)
     {
-        // 1) 키워드 뜻 한자 두 자 — 둘째 글자는 본음 꼴 먼저(林 → 림), 실명이 아니면 첫 자리 꼴
+        // 1) 키워드 뜻 한자 두 자 — 둘째 글자는 본음 꼴 먼저(林 → 림), 실명이 아니면 첫 자리 꼴.
+        //    모은 뒤 첫 한자별로 돌려 담는다(AddByLeadRoundRobin — 2026-12-08 결정 5-1)
+        var twoChar = new List<HanjaPairCard>();
         foreach (var a in matched)
         foreach (var b in matched)
         {
@@ -886,14 +888,17 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
             var c = Make(ParentNamingModels.KeywordMeaning, name,
                 $"키워드 '{label}'의 뜻을 담은 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
             c.Hanja = a.Hanja.Character + b.Hanja.Character;
-            AddPartner(ctx, list, cap, c, claim);
+            twoChar.Add(new HanjaPairCard(a.Hanja.Character, b.Hanja.Character, c));
         }
+        AddByLeadRoundRobin(ctx, list, cap, twoChar, claim);
 
         // 2) 관용구 — 낱말 단위로 고른다(로더의 FindByKeyword 는 한 글자 키워드 부분 일치라 '알수없는키워드'의 '수'가 '맑은 물'을 끌어왔다):
         //    키워드 낱말이 관용구의 낱말(조사 '의' 뗌)이거나 관용구 뜻 낱말과 같을 때만
         var idioms = IdiomKeywordLoader.GetEntries()
             .Where(e => tokens.Overlaps(KeywordTokens(e.Idiom)) || e.Meanings.Any(tokens.Contains))
             .Take(5);
+        //    단계 차례(두 자 → 관용구 → 한 자 + 짝)는 그대로 — 관용구 카드는 1)을 다 담은 뒤에 관용구끼리 돌려 담는다
+        var idiomCards = new List<HanjaPairCard>();
         foreach (var entry in idioms)
         {
             var idiomHanja = MatchHanjaByWords(pool, entry.Meanings);
@@ -907,9 +912,10 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
                 var c = Make(ParentNamingModels.KeywordMeaning, name,
                     $"키워드 '{label}'{KoreanUtils.GwaWa(label)} 이어지는 관용구 '{entry.Idiom}'에서 뜻을 딴 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
                 c.Hanja = a.Hanja.Character + b.Hanja.Character;
-                AddPartner(ctx, list, cap, c, claim);
+                idiomCards.Add(new HanjaPairCard(a.Hanja.Character, b.Hanja.Character, c));
             }
         }
+        AddByLeadRoundRobin(ctx, list, cap, idiomCards, claim);
 
         // 3) 키워드 뜻 한자 한 자 + 실명 짝 글자 — 짝 글자는 소리만 인용하고 후보 Hanja 는 비운다(짝 글자 한자는 풀이하지 않는다)
         foreach (var a in matched.Take(6))
@@ -920,6 +926,54 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
                     ? $"{lead} '{used}'에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 더한 이름"
                     : $"{lead} '{used}'{KoreanUtils.EulReul(used)} 끝 글자로 두고 앞에 '{p.Syllable}'{KoreanUtils.EulReul(p.Syllable)} 둔 이름",
                 backAnchor: a.Back, claim: claim);
+        }
+    }
+
+    /// <summary>두 글자 모두 뜻 한자에서 온 카드(키워드 두 자·관용구) — 첫 한자·둘째 한자와 카드.</summary>
+    private sealed record HanjaPairCard(string Lead, string Tail, ParentBasedNameCandidate Card);
+
+    /// <summary>
+    /// 키워드 두 자·관용구 카드를 첫 한자별로 돌려 담는다(2026-12-08 결정 5-1). 차례마다 첫 한자 하나당 한 장, 같은 차례 안은 실명 빈도 구간 순
+    /// (<see cref="RealNamePartners.BandRank"/> — [100, 2500) → 2500명 이상 → 20~99명), 그다음 첫 한자가 나온 순서.
+    /// 옛 코드는 이중 고리 순서 그대로 담아 첫 뜻 한자의 짝이 모두 먼저 왔다 — '빛' 남아 10장 중 8장이 明(명빈·명호·명현 …), 여아 첫 카드가 빈희(20명).
+    /// 첫 한자마다 내는 한 장은 남은 짝 가운데 빈도 구간이 앞선 것 → 지금까지 덜 쓴 둘째 한자 → 만든 순서로 고른다 — 만든 순서로만 고르면
+    /// 첫 차례가 모두 같은 짝(彬)이라 '빛' 남아 10장이 명빈·호빈·찬빈 … 모두 '-빈'이 됐다(한 글자 독점이 첫 자리에서 끝 자리로 옮겨 갈 뿐).
+    /// 거르기·선점은 <see cref="AddPartner"/> 그대로이고, 담기지 않을 카드(거르기·이미 담은 이름)와 반대 성별 예비로 갈 카드는 차례를 쓰지 않는다.
+    /// 새로 거르는 카드는 없다 — 상한에 닿지 않으면 담기는 이름은 같고 순서만, 상한에 닿으면(뜻 한자가 많은 '빛') 어느 카드가 남는지도 바뀐다.
+    /// </summary>
+    private static void AddByLeadRoundRobin(Ctx ctx, List<ParentBasedNameCandidate> list, int cap, List<HanjaPairCard> cards, bool claim)
+    {
+        var names = new HashSet<string>(list.Select(c => c.Name), StringComparer.Ordinal);
+        var leads = new List<List<(HanjaPairCard Pair, int Band)>>();
+        foreach (var pair in cards)
+        {
+            var name = pair.Card.Name;
+            if (!ctx.Accept(name)) continue;
+            if (ctx.LeansOpposite(name))
+            {
+                AddPartner(ctx, list, cap, pair.Card, claim); // 반대 성별 예비 목록으로(list 는 늘지 않는다)
+                continue;
+            }
+            if (!names.Add(name)) continue; // 같은 이름(다른 관용구가 또 만든 카드·이미 담은 이름)은 먼저 나온 것만
+            var births = NameGenderData.NameCounts(name) is { } n ? n.m + n.f : 0;
+            var own = leads.FirstOrDefault(l => l[0].Pair.Lead == pair.Lead);
+            if (own == null) leads.Add(own = new List<(HanjaPairCard, int)>());
+            own.Add((pair, RealNamePartners.BandRank(births)));
+        }
+
+        var tailUse = new Dictionary<string, int>(StringComparer.Ordinal);
+        while (leads.Count > 0 && list.Count < cap)
+        {
+            var round = new List<(HanjaPairCard Pair, int Band)>();
+            foreach (var own in leads)
+            {
+                var pick = own.OrderBy(x => x.Band).ThenBy(x => tailUse.GetValueOrDefault(x.Pair.Tail)).First();
+                own.Remove(pick);
+                tailUse[pick.Pair.Tail] = tailUse.GetValueOrDefault(pick.Pair.Tail) + 1;
+                round.Add(pick);
+            }
+            foreach (var (pair, _) in round.OrderBy(x => x.Band)) AddPartner(ctx, list, cap, pair.Card, claim);
+            leads.RemoveAll(own => own.Count == 0);
         }
     }
 

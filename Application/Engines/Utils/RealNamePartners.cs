@@ -27,6 +27,12 @@ public static class RealNamePartners
     private const long BandLow = 100;
     private const long BandHigh = 2500;
 
+    /// <summary>
+    /// 빈도 구간 차례 — [100, 2500) 0 → 2500명 이상 10 → 그 밖(20~99명) 20. 짝 글자 고르기(<see cref="Find"/>)와
+    /// 부모 엔진 키워드 두 자·관용구 카드의 같은 차례 안 순서(2026-12-08 결정 5-1)가 같은 구간을 쓴다.
+    /// </summary>
+    public static int BandRank(long total) => total >= BandLow && total < BandHigh ? 0 : total >= BandHigh ? 10 : 20;
+
     private static readonly Lazy<Dictionary<(char Anchor, bool AnchorFirst), List<(string Name, long Total)>>> Index = new(BuildIndex);
 
     private static Dictionary<(char, bool), List<(string Name, long Total)>> BuildIndex()
@@ -77,7 +83,7 @@ public static class RealNamePartners
             int rank = 0;
             if (AestheticEngine.IsTrendyName(name)) rank += 1000;
             if ((tone == "soft" || tone == "strong") && !SameTone(h, tone)) rank += 100;
-            rank += total >= BandLow && total < BandHigh ? 0 : total >= BandHigh ? 10 : 20;
+            rank += BandRank(total);
             picked.Add((new Partner(name, syllable, h, HanjaData.GlossForReading(h.Meaning, syllable), total), rank));
         }
 
