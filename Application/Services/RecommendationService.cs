@@ -198,10 +198,10 @@ public class RecommendationService : IRecommendationService
 
         // 4. 랭킹 및 최종 점수 계산
         _logger.LogDebug("점수 계산 완료, 랭킹 시작: 후보수={CandidateCount}", scoredCandidates.Count);
-        var rankedCandidates = await _rankerEngine.RankCandidatesAsync(
-            scoredCandidates, request.PreferredFiveElement,
-            keywordTable.Count > 0 ? keywordTable.Values.Select(m => m.Hanja.Character).ToHashSet(StringComparer.Ordinal) : null);
-        var topCandidates = rankedCandidates.Take(10).ToList();
+        var keywordHanja = keywordTable.Count > 0 ? keywordTable.Values.Select(m => m.Hanja.Character).ToHashSet(StringComparer.Ordinal) : null;
+        var rankedCandidates = await _rankerEngine.RankCandidatesAsync(scoredCandidates, request.PreferredFiveElement, keywordHanja);
+        // 상위 10 을 자르기 전에 같은 끝 음절 2개까지(2026-12-11 사용자 결정 2-2 — 순서만, 청한 이름은 밀지 않는다). POST /recommendations 와 /smart 한자 이름 탭이 함께 받는다
+        var topCandidates = RankerEngine.SpreadLastSyllable(rankedCandidates, keywordHanja).Take(10).ToList();
 
         // 5. Recommendation 생성 및 저장
         var recommendation = new Recommendation

@@ -12,6 +12,7 @@ namespace NameForm.Application.Engines;
 ///   - 음령오행(초성 오행) 일치: +5점
 ///   - 둘 다 일치: +13점 (상한 100)
 /// 순위는 실명 우선(<see cref="RankOrder"/> — 2026-12-01 K4): 실명(출생 10명 이상)·사용자가 청한 갈래 후보가 앞 줄, 그 안은 점수순. 점수는 바꾸지 않는다.
+/// 추천 응답은 그 목록에 같은 끝 음절 2개까지(<see cref="SpreadLastSyllable"/> — 2026-12-11)를 건 뒤 상위 10 을 싣는다(RecommendationService).
 /// </summary>
 public class RankerEngine : IRankerEngine
 {
@@ -132,6 +133,45 @@ public class RankerEngine : IRankerEngine
         var newTop = top.Except(demote).Concat(promote).OrderBy(c => c, order).ToList();
         var newRest = rest.Except(promote).Concat(demote).OrderBy(c => c, order).ToList();
         return newTop.Concat(newRest).ToList();
+    }
+
+    /// <summary>
+    /// 사용자가 직접 청한 후보인가 — 카드 배정 한자에 '담고 싶은 의미' 키워드 한자가 있거나(<see cref="HasKeywordHanja"/>), 넣은 영어 이름의 음역(EnglishEquivalent)이거나,
+    /// 부모 기반(NamingModel)이다. 뒤 둘은 <see cref="IsFrontTier"/> 가 실명과 같은 앞 줄에 두는 갈래와 같다.
+    /// </summary>
+    public static bool IsRequested(Candidate c, IReadOnlyCollection<string>? keywordHanja)
+        => (keywordHanja is { Count: > 0 } && HasKeywordHanja(c, keywordHanja))
+           || !string.IsNullOrEmpty(c.EnglishEquivalent)
+           || !string.IsNullOrEmpty(c.NamingModel);
+
+    /// <summary>
+    /// 상위 10 에 같은 끝 음절을 2개까지(2026-12-11 사용자 결정 — 결정-1208.md 2-2). 랭킹 끝(<see cref="RankCandidatesAsync"/> — 키워드 자리 보장 뒤) 목록을 앞에서부터 보며
+    /// 같은 끝 음절 셋째부터 뒤로 미룬다(<see cref="SyllableSpread"/>). 순서만 바꾼다 — 개수·점수·1위 그대로.
+    /// 2019~2025 고른 100날짜 11,700호출에서 상위 10 에 같은 끝 음절이 셋 이상인 호출이 43%였다('-주' 14%).
+    /// <para>· 청한 후보(<see cref="IsRequested"/>)는 미루지 않고 세기만 한다 — 그대로 걸면 키워드 카드가 준 요청이 17%, 하나뿐인 음역 카드가 사라진 요청이 8건이었다.
+    /// 그래서 청한 이름까지 합치면 셋이 넘을 수 있다.</para>
+    /// <para>· 실명 먼저(K4)를 지킨다 — 앞 줄에서 미룬 이름은 뒤 줄(실명 아닌 지은 이름)보다 앞이다. 실명이 모자라면 같은 끝 음절이 셋이 되어도 지은 이름으로 채우지 않는다.</para>
+    /// <para>· 키워드 자리 보장으로 상위 10 에 올라온 실명 아닌 키워드 후보는 그 자리를 지키고, 상위 10 안은 다시 앞 줄 → 점수순으로 세운다(<see cref="ReserveKeywordSlots"/> 와 같은 꼴 —
+    /// 안 하면 점수 하한으로 올린 카드가 새로 든 더 높은 점수의 실명보다 앞에 선다).</para>
+    /// </summary>
+    public static List<Candidate> SpreadLastSyllable(List<Candidate> ranked, IReadOnlyCollection<string>? keywordHanja = null)
+    {
+        bool Requested(Candidate c) => IsRequested(c, keywordHanja);
+        var keys = new Func<Candidate, string>[] { c => SyllableSpread.Last(c.Name) };
+        var counter = new SyllableSpread.Counter();
+
+        // 앞 줄 + 이미 상위 10 자리를 받은 청한 후보 / 나머지(실명 아닌 지은 이름) — 끝 음절은 이어서 센다
+        var lead = ranked.Where((c, i) => IsFrontTier(c) || (i < KeywordTopWindow && Requested(c))).ToList();
+        var (kept, deferred) = SyllableSpread.Split(lead, keys, counter, Requested);
+        var (backKept, backDeferred) = SyllableSpread.Split(ranked.Except(lead), keys, counter, Requested);
+        var spread = kept.Concat(deferred).Concat(backKept).Concat(backDeferred).ToList();
+        if (keywordHanja is not { Count: > 0 }) return spread; // 키워드가 없으면 이미 앞 줄 → 점수순이다
+
+        var top = spread.Take(KeywordTopWindow).ToHashSet();
+        var late = deferred.Concat(backDeferred).ToHashSet();
+        return ranked.Where(top.Contains)
+            .OrderByDescending(IsFrontTier).ThenBy(late.Contains).ThenBy(c => c, RankOrder)
+            .Concat(spread.Skip(KeywordTopWindow)).ToList();
     }
 
     /// <summary>
