@@ -13,6 +13,7 @@ namespace NameForm.Tests;
 /// 이름 품질 결정-1208 '추천대로' 순서 규칙(2026-12-08 — nq1209 rank 영역):
 ///  · 2-1 /smart standard 탭 1~3위·Top Pick 은 요청 성별 출생 100명 이상 먼저(순서만)
 ///  · 6-3 성별 무관 요청의 2음절 순우리말·3글자 순우리말 상위 3에 성별 태그마다 첫 후보(순서만)
+///  · 11-1 이중 이름 기본 목록(영어 이름 없음) = 관문을 지난 후보 전부에서 출생 수 내림차순 → 지도 순서 20개
 /// 기대값은 검사 대상 함수를 부르지 않고 테스트 안에서 따로 센다 — 출생 통계는 NameGenderData 원자료(NameCounts), 순서는 손 표·지도 파일 순서. 입력은 지어낸 값.
 /// </summary>
 public class RankRules1209Tests
@@ -344,5 +345,73 @@ public class RankRules1209Tests
                 tab3.Where(n => n.Tags[0] == "pure-korean").Select(n => n.Name).OrderBy(n => n, StringComparer.Ordinal));
             for (int i = 1; i < tab3.Count; i++) Assert.True(tab3[i - 1].Score >= tab3[i].Score, $"{lastName} 3글자 탭 {i}위 뒤 점수 순서");
         }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 11-1 — 이중 이름 기본 목록은 출생 수 내림차순 → 지도 순서
+    // ═══════════════════════════════════════════════════════════════
+
+    [Theory]
+    [InlineData("김")]
+    [InlineData("이")]
+    [InlineData("남궁")]
+    [InlineData("피")]
+    public async Task DualDefaultList_BirthsDesc_ThenMapOrder(string lastName)
+    {
+        var engine = new DualNameEngine(_saju, _yongshin);
+        var birth = new DateTime(2025, 3, 2);
+        // 지도 순서 = data/english_korean_names.json 의 (항목, 한글 표기) 순서
+        var mapOrder = new Dictionary<(string, string), int>();
+        foreach (var m in EnglishKoreanNameMap.GetMappings())
+            foreach (var ko in m.Korean) mapOrder.TryAdd((m.English, ko), mapOrder.Count);
+        static long Births(string ko) => NameGenderData.NameCounts(ko, 20) is { } c ? c.m + c.f : 0;
+
+        foreach (var gender in Genders)
+        {
+            // 관문을 지나는 후보 전부(기대 집합): 그 성별의 지도 항목 × 한글 표기, 성 + 이름 3~5음절, 기본 목록 관문 통과, 영어 이름을 넣으면 그 표기의 후보가 나옴
+            var passing = new List<(string English, string Korean)>();
+            foreach (var m in EnglishKoreanNameMap.GetByGender(gender))
+            {
+                var made = (await engine.GenerateDualNamesAsync(lastName, m.English, birth, gender, "neutral")).Select(c => c.KoreanName).ToHashSet(StringComparer.Ordinal);
+                foreach (var ko in m.Korean)
+                {
+                    int len = lastName.Length + ko.Length;
+                    if (len < 3 || len > 5) continue;
+                    if (DualNameEngine.DefaultListRejectReason(lastName, ko, gender) != null) continue;
+                    if (made.Contains(ko)) passing.Add((m.English, ko));
+                }
+            }
+            var expected = passing
+                .OrderByDescending(p => Births(p.Korean))
+                .ThenBy(p => mapOrder[(p.English, p.Korean)])
+                .Take(20)
+                .Select(p => $"{p.English} {p.Korean}")
+                .ToList();
+            var actual = (await engine.GenerateDualNamesAsync(lastName, null, birth, gender, "neutral"))
+                .Select(c => $"{c.EnglishEquivalent} {c.KoreanName}").ToList();
+            _out.WriteLine($"{lastName}/{gender} 통과 {passing.Count}: {string.Join(" · ", actual)}");
+            Assert.Equal(expected, actual);
+            // 통계 없는 음역은 통계 있는 이름 뒤(20명 미만 0)
+            var births = actual.Select(a => Births(a.Split(' ')[1])).ToList();
+            for (int i = 1; i < births.Count; i++) Assert.True(births[i - 1] >= births[i]);
+        }
+    }
+
+    [Fact]
+    public async Task DualDefaultList_DecisionHandCases()
+    {
+        // 결정 문서 11-1: 남아 1~3위 이안·시안·리안, 여아 유나·하나·한나, 무관은 남녀가 섞인다(유진·유나·이안·하나 …)
+        // 원자료: 이안 8,720 · 시안 3,825 · 리안 3,345 / 유나 13,189 · 하나 4,126 · 한나 3,215 / 필립 571 · 피터 14(20명 미만 → 0)
+        Assert.True(NameGenderData.NameCounts("이안", 20) is { } ian && ian.m + ian.f == 8720);
+        Assert.True(NameGenderData.NameCounts("유나", 20) is { } yuna && yuna.m + yuna.f == 13189);
+        Assert.Null(NameGenderData.NameCounts("피터", 20));
+        var engine = new DualNameEngine(_saju, _yongshin);
+        var birth = new DateTime(2025, 3, 2);
+        async Task<string[]> Top3(string g) => (await engine.GenerateDualNamesAsync("김", null, birth, g, "neutral")).Take(3).Select(c => c.KoreanName).ToArray();
+        Assert.Equal(new[] { "이안", "시안", "리안" }, await Top3("male"));
+        Assert.Equal(new[] { "유나", "하나", "한나" }, await Top3("female"));
+        Assert.Equal(new[] { "유진", "유나", "이안" }, await Top3("none"));
+        var male = (await engine.GenerateDualNamesAsync("김", null, birth, "male", "neutral")).Select(c => c.KoreanName).ToList();
+        Assert.True(male.IndexOf("피터") > male.IndexOf("필립"), "통계 없는 피터는 필립 뒤");
     }
 }

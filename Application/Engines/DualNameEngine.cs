@@ -76,7 +76,9 @@ public class DualNameEngine : IDualNameEngine
         }
         else
         {
-            // 성별 기반으로 잘 맞는 이중 이름 추천
+            // 성별 기반으로 잘 맞는 이중 이름 추천 — 관문을 지난 후보를 모두 모은 뒤 출생 수 내림차순 → 지도 순서로 20개(2026-12-08 결정 11-1).
+            // 옛 코드는 지도 파일 순서 앞 20개에서 멈춰 남아 1~3위가 필립·요한·피터, 여아 10개 중 6개가 3~4글자, 무관은 남자 이름 14/20 이었다
+            var passed = new List<(DualNameCandidate Candidate, long Births)>(); // 지도 순서
             var mappings = EnglishKoreanNameMap.GetByGender(normalizedGender);
             foreach (var mapping in mappings)
             {
@@ -90,17 +92,32 @@ public class DualNameEngine : IDualNameEngine
 
                     var candidate = CreateCandidate(koreanName, mapping.English, normalizedGender, yongshin);
                     if (candidate != null)
-                    {
-                        candidates.Add(candidate);
-                        if (candidates.Count >= 20) break;
-                    }
+                        passed.Add((candidate, DefaultListBirths(koreanName)));
                 }
-                if (candidates.Count >= 20) break;
             }
+            candidates = passed
+                .OrderByDescending(p => p.Births) // 안정 정렬 — 같은 값은 지도 순서 그대로
+                .Take(DefaultListSize)
+                .Select(p => p.Candidate)
+                .ToList();
         }
 
         return await Task.FromResult(candidates);
     }
+
+    /// <summary>영어 이름을 넣지 않은 기본 목록의 개수(옛 값 그대로).</summary>
+    private const int DefaultListSize = 20;
+
+    /// <summary>기본 목록 순서에 세는 출생 통계의 문턱 — 이보다 적으면 0(통계 없는 음역과 같은 자리).</summary>
+    private const long DefaultListMinBirths = 20;
+
+    /// <summary>
+    /// 기본 목록 순서 열쇠(2026-12-08 결정 11-1, 사용자 '추천대로' — 결정-1208.md 11-1, 근거 DUAL[2]) — 그 한글 표기의 출생 수(남녀 합, 2008~2019 출생신고 통계),
+    /// <see cref="DefaultListMinBirths"/>명 미만이거나 통계에 없으면 0. 같은 값은 지도 파일 순서. 거르기가 아니라 순서라 통계 없는 음역(소피아·올리비아·피터)도
+    /// 자리가 남으면 뒤에 들어온다. 성별 무관 목록은 남녀 합으로 세어 유진·유나·이안·하나 … 처럼 남녀가 섞인다.
+    /// </summary>
+    private static long DefaultListBirths(string koreanName)
+        => NameGenderData.NameCounts(koreanName, DefaultListMinBirths) is { } c ? c.m + c.f : 0;
 
     /// <summary>
     /// 낱말 표에 들어 있어도 이중 이름에서는 거르지 않는 음역 — 그 영어 이름의 유일한 표준 음역이다(조지 = George — '조지다' 속어로 부정 표에 있다).

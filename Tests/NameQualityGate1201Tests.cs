@@ -554,9 +554,10 @@ public class NameQualityGate1201Tests
     [Theory]
     // 프런트 frontend/tests/fix1127-dual.test.mjs 의 SERVER_KIM_DEFAULT 와 같은 목록 — 그 테스트가 서버 자료로 기본 목록을 다시 세어(defaultDualList) 화면 머리 문장을 확인한다.
     // 엔진(DefaultListRejectReason·지도)을 바꾸면 이 목록과 프런트 시뮬레이션을 함께 고칠 것(2026-12-01 반박 검토 — 단열 삭제가 프런트 테스트를 깨뜨렸다)
-    [InlineData("none", "Philip 필립|John 요한|Peter 피터|Noah 노아|Ryan 라이언|Ryan 리안|Ian 이안|Sean 시안|Nathan 나단|Eugene 유진|Aaron 아론|Isaac 아이작|Isaac 이삭|Liam 리암|Sophia 소피아|Olivia 올리비아|Hannah 한나|Sarah 사라|Naomi 나오미|Maria 마리아")]
-    [InlineData("male", "Philip 필립|John 요한|Peter 피터|Noah 노아|Ryan 라이언|Ryan 리안|Ian 이안|Sean 시안|Nathan 나단|Aaron 아론|Isaac 아이작|Isaac 이삭|Liam 리암|Adam 아담|Anthony 안토니|George 조지|Jonathan 조나단|Jonathan 요나단|Matthew 마태")]
-    [InlineData("female", "Sophia 소피아|Olivia 올리비아|Hannah 한나|Sarah 사라|Naomi 나오미|Maria 마리아|Julia 줄리아|Diana 다이아나|Luna 루나|Nina 니나|Rosa 로사|Yuna 유나|Hana 하나|Rina 리나|Sera 세라|Nara 나라|Sora 소라|Irene 아이린|Irene 이린|Vivian 비비안")]
+    // 2026-12-08 결정 11-1: 관문을 지난 후보 전부에서 출생 수(남녀 합, 20명 미만 0) 내림차순 → 지도 순서로 20개(옛 목록은 지도 순서 앞 20개 — 필립·요한·피터 …)
+    [InlineData("none", "Eugene 유진|Yuna 유나|Ian 이안|Hana 하나|Sean 시안|Ryan 리안|Hannah 한나|John 요한|Rina 리나|Noah 노아|Nara 나라|Isaac 이삭|Harry 해리|Sera 세라|Dana 다나|Sarah 사라|Aaron 아론|Luna 루나|Philip 필립|Zoe 조이")]
+    [InlineData("male", "Ian 이안|Sean 시안|Ryan 리안|John 요한|Noah 노아|Isaac 이삭|Aaron 아론|Philip 필립|Nathan 나단|Liam 리암|Adam 아담|Peter 피터|Ryan 라이언|Isaac 아이작|Anthony 안토니|George 조지|Jonathan 조나단|Jonathan 요나단|Matthew 마태")]
+    [InlineData("female", "Yuna 유나|Hana 하나|Hannah 한나|Rina 리나|Nara 나라|Sera 세라|Dana 다나|Sarah 사라|Luna 루나|Zoe 조이|Ruby 루비|Sora 소라|Irene 이린|Rosa 로사|Nina 니나|Sophia 소피아|Olivia 올리비아|Naomi 나오미|Maria 마리아|Julia 줄리아")]
     public async Task DualDefaultList_Kim_MatchesFrontendSimulation(string gender, string expected)
     {
         var engine = new DualNameEngine(_saju, _yongshin);

@@ -195,47 +195,91 @@ function koreanMakesCandidate(ko) {
 }
 
 /**
+ * 기본 목록 순서 열쇠 — DualNameEngine.DefaultListBirths: 출생 통계(남녀 합)가 20명 이상이면 그 수, 아니면(통계 없는 음역 포함) 0
+ */
+function defaultListBirths(ko) {
+  const c = GENDER_NAMES[ko];
+  return c && c.m + c.f >= 20 ? c.m + c.f : 0;
+}
+
+/**
  * 영어 이름을 비웠을 때 DualNameEngine 기본 분기가 내는 [영어 이름, 한글 표기] 목록.
  * EnglishKoreanNameMap.GetByGender — 'none' 이면 지도 전체(파일 순서), 아니면 그 성별 + gender 'none' 항목. 한글 표기마다
- * 성 + 이름 3~5음절만, 기본 목록 관문(defaultListRejected)을 지난 것만 CreateCandidate, 20개에서 멈춘다.
+ * 성 + 이름 3~5음절만, 기본 목록 관문(defaultListRejected)을 지난 것만 CreateCandidate 해 모두 모은 뒤
+ * 출생 수(defaultListBirths) 내림차순 → 지도 순서로 20개(2026-12-08 결정 11-1 — 옛 엔진은 지도 순서 앞 20개에서 멈췄다).
  * 성씨(길이·성 경계·성명)와 성별이 결과를 가른다(용신은 후보 유무를 바꾸지 않는다 — 위 주석)
  */
 function defaultDualList(surname, gender) {
   const mappings = gender === "none" ? MAP : MAP.filter((m) => m.gender === gender || m.gender === "none");
-  const out = [];
+  const passed = [];
   for (const m of mappings) {
     for (const ko of m.korean) {
       const total = surname.length + ko.length;
       if (total < 3 || total > 5) continue;
       if (defaultListRejected(surname, ko, gender)) continue;
       if (koreanMakesCandidate(ko)) {
-        out.push({ english: m.english, korean: ko, gender: m.gender });
-        if (out.length >= 20) return out;
+        passed.push({ english: m.english, korean: ko, gender: m.gender, births: defaultListBirths(ko), order: passed.length });
       }
     }
   }
-  return out;
+  return passed
+    .sort((a, b) => b.births - a.births || a.order - b.order)
+    .slice(0, 20)
+    .map(({ english, korean, gender: g }) => ({ english, korean, gender: g }));
 }
 const DEFAULT_CASES = ["김", "남궁"].flatMap((surname) => ["none", "male", "female"].map((g) => [surname, g]));
 
 /**
- * 서버가 실제로 준 기본 목록(성 김·2025-03-02·영어 이름 비움 — dump-gen 이중 이름 격자, 2026-12-01 gate 갈래 재덤프 · 김·이·박·최·허 같음).
- * 백엔드 NameQualityGate1201Tests.DualDefaultList_Kim_MatchesFrontendSimulation 이 같은 목록을 엔진으로 고정한다 — 엔진을 고치면 둘을 함께 고칠 것
+ * 서버가 실제로 준 기본 목록(성 김·2025-03-02·영어 이름 비움 — dump-gen 이중 이름 격자, 2026-12-08 결정 11-1 재덤프 · 김·이·박·최·허 같음).
+ * 백엔드 NameQualityGate1201Tests.DualDefaultList_Kim_MatchesFrontendSimulation 이 같은 목록을 엔진으로 고정한다 — 엔진을 고치면 둘을 함께 고칠 것.
+ * 결정 11-1 전(지도 순서 앞 20개)은 남아 필립·요한·피터 …, 여아 소피아·올리비아·한나 …, 무관 필립·요한·피터 …(남 14·여 6)였다
  */
 const SERVER_KIM_DEFAULT = {
   none: [
-    "Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언", "Ryan 리안", "Ian 이안", "Sean 시안", "Nathan 나단", "Eugene 유진",
-    "Aaron 아론", "Isaac 아이작", "Isaac 이삭", "Liam 리암", "Sophia 소피아", "Olivia 올리비아", "Hannah 한나", "Sarah 사라", "Naomi 나오미", "Maria 마리아",
+    "Eugene 유진", "Yuna 유나", "Ian 이안", "Hana 하나", "Sean 시안", "Ryan 리안", "Hannah 한나", "John 요한", "Rina 리나", "Noah 노아",
+    "Nara 나라", "Isaac 이삭", "Harry 해리", "Sera 세라", "Dana 다나", "Sarah 사라", "Aaron 아론", "Luna 루나", "Philip 필립", "Zoe 조이",
   ],
   male: [
-    "Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언", "Ryan 리안", "Ian 이안", "Sean 시안", "Nathan 나단", "Aaron 아론",
-    "Isaac 아이작", "Isaac 이삭", "Liam 리암", "Adam 아담", "Anthony 안토니", "George 조지", "Jonathan 조나단", "Jonathan 요나단", "Matthew 마태",
+    "Ian 이안", "Sean 시안", "Ryan 리안", "John 요한", "Noah 노아", "Isaac 이삭", "Aaron 아론", "Philip 필립", "Nathan 나단", "Liam 리암",
+    "Adam 아담", "Peter 피터", "Ryan 라이언", "Isaac 아이작", "Anthony 안토니", "George 조지", "Jonathan 조나단", "Jonathan 요나단", "Matthew 마태",
   ],
   female: [
-    "Sophia 소피아", "Olivia 올리비아", "Hannah 한나", "Sarah 사라", "Naomi 나오미", "Maria 마리아", "Julia 줄리아", "Diana 다이아나", "Luna 루나", "Nina 니나",
-    "Rosa 로사", "Yuna 유나", "Hana 하나", "Rina 리나", "Sera 세라", "Nara 나라", "Sora 소라", "Irene 아이린", "Irene 이린", "Vivian 비비안",
+    "Yuna 유나", "Hana 하나", "Hannah 한나", "Rina 리나", "Nara 나라", "Sera 세라", "Dana 다나", "Sarah 사라", "Luna 루나", "Zoe 조이",
+    "Ruby 루비", "Sora 소라", "Irene 이린", "Rosa 로사", "Nina 니나", "Sophia 소피아", "Olivia 올리비아", "Naomi 나오미", "Maria 마리아", "Julia 줄리아",
   ],
 };
+
+test("기본 목록은 출생 수 내림차순 → 지도 순서(2026-12-08 결정 11-1) — 통계 없는 음역은 뒤, 같은 값은 지도 순서", () => {
+  // 기대 순서를 시뮬레이션의 정렬과 따로 센다 — 목록의 이웃한 두 카드마다 출생 수(name-gender-stats.json 원자료, 20명 미만은 0)가 늘지 않고,
+  // 같은 값이면 지도 파일(english_korean_names.json)에서 먼저 나온 표기가 앞이다
+  const mapOrder = new Map();
+  MAP.forEach((m, i) => m.korean.forEach((ko, j) => mapOrder.set(`${m.english} ${ko}`, i * 100 + j)));
+  const births = (ko) => {
+    const c = GENDER_NAMES[ko];
+    return c && c.m + c.f >= 20 ? c.m + c.f : 0;
+  };
+  for (const [gender, list] of Object.entries(SERVER_KIM_DEFAULT)) {
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i];
+      const ba = births(a.split(" ")[1]), bb = births(b.split(" ")[1]);
+      assert.ok(ba >= bb, `김·${gender}: ${a}(${ba}) → ${b}(${bb}) 출생 수가 늘었다`);
+      if (ba === bb) assert.ok(mapOrder.get(a) < mapOrder.get(b), `김·${gender}: 같은 출생 수 ${a} · ${b} 는 지도 순서`);
+    }
+  }
+  // 결정 문서의 손 사례 — 남아 1~3위 이안·시안·리안, 여아 유나·하나·한나, 무관은 남녀가 섞인다(영어 이름 성별 남 10·여 10)
+  assert.deepEqual(SERVER_KIM_DEFAULT.male.slice(0, 3), ["Ian 이안", "Sean 시안", "Ryan 리안"]);
+  assert.deepEqual(SERVER_KIM_DEFAULT.female.slice(0, 3), ["Yuna 유나", "Hana 하나", "Hannah 한나"]);
+  const noneGenders = defaultDualList("김", "none").map((c) => c.gender);
+  assert.equal(noneGenders.filter((g) => g === "male").length, 10);
+  assert.equal(noneGenders.filter((g) => g === "female").length, 10);
+  // 통계 없는 음역(피터·라이언·소피아 — 20명 미만)은 통계 있는 이름 뒤
+  for (const [gender, list] of Object.entries(SERVER_KIM_DEFAULT)) {
+    const firstZero = list.findIndex((x) => births(x.split(" ")[1]) === 0);
+    if (firstZero >= 0) assert.ok(list.slice(firstZero).every((x) => births(x.split(" ")[1]) === 0), `김·${gender}: 0 뒤에 통계 있는 이름`);
+  }
+  assert.equal(births("피터"), 0, "피터 — 남 14명(20명 미만)");
+  assert.ok(births("이안") > births("필립"), "이안이 필립보다 많다");
+});
 
 test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 — 성 김 성별 셋 전체, 거른 표기", () => {
   for (const [gender, expected] of Object.entries(SERVER_KIM_DEFAULT)) {
@@ -396,21 +440,26 @@ test("영어 이름을 비우면 첫 후보의 영어 이름으로 채우지 않
 });
 
 test("영어 이름을 비운 결과의 머리 문장은 참이다 — 같은 영어 이름이 한글 표기마다 두 장 나올 때만 그 예를 든다", () => {
-  // 기본 목록은 한글 표기마다 카드를 따로 낸다 — 지금 데이터에서는 성 김·남궁 × 성별 셋 모두 겹치는 영어 이름이 있다
-  // (김 무관·남: Ryan 라이언·리안, Isaac 아이작·이삭 / 여: Irene 아이린·이린 — 2026-12-01 로자가 기본 목록 관문에서 빠지기 전에는 Rosa 로사·로자).
-  // 그래서 '카드마다 영어 이름이 달라요'는 거짓이었다
+  // 기본 목록은 한글 표기마다 카드를 따로 낸다 — 같은 영어 이름이 두 장 나오는 목록도, 아닌 목록도 있다(2026-12-08 결정 11-1 출생 수 순서 뒤:
+  // 남아는 성 김·남궁 모두 Ryan 리안·라이언·Isaac 이삭·아이작, 남궁 여아는 Irene 이린·아이린 — 김 여아·무관 목록에는 겹침이 없다.
+  // 지도 순서 앞 20개이던 때는 여섯 목록 모두 겹쳤다). 그래서 '카드마다 영어 이름이 달라요'는 거짓이었고, 머리 문장은 겹침이 보일 때만 예를 든다(아래 spellingRepeat)
+  const repeats = new Map();
   for (const [surname, gender] of DEFAULT_CASES) {
     const list = defaultDualList(surname, gender);
     assert.ok(list.length > 0, `성 ${surname}·${gender}: 기본 목록이 비지 않는다`);
     const counts = new Map();
     for (const c of list) counts.set(c.english, (counts.get(c.english) ?? 0) + 1);
-    assert.ok([...counts.values()].some((n) => n > 1), `성 ${surname}·${gender}: 같은 영어 이름이 두 장 이상`);
+    repeats.set(`${surname}·${gender}`, [...counts.values()].some((n) => n > 1));
   }
-  // 버그 재현(성 김·2025-03-02·성별 무관·영어 이름 비움)에서 서버가 준 첫 카드와 같다 — 시뮬레이션이 엔진과 어긋나지 않았는지
-  // (2026-11-27 운영은 Philip 필립 · Daniel 단열 · John 요한 … — 단열은 2026-12-01 지도에서 지웠다)
+  assert.deepEqual(Object.fromEntries(repeats), {
+    "김·none": false, "김·male": true, "김·female": false,
+    "남궁·none": false, "남궁·male": true, "남궁·female": true,
+  });
+  // 서버가 준 첫 카드와 같다 — 시뮬레이션이 엔진과 어긋나지 않았는지(성 김·2025-03-02·성별 무관·영어 이름 비움 — 2026-12-08 결정 11-1 뒤.
+  // 2026-11-27 운영은 Philip 필립 · Daniel 단열 · John 요한 … 이었고 단열은 2026-12-01 지도에서 지웠다)
   assert.deepEqual(
     defaultDualList("김", "none").slice(0, 5).map((c) => `${c.english} ${c.korean}`),
-    ["Philip 필립", "John 요한", "Peter 피터", "Noah 노아", "Ryan 라이언"]
+    ["Eugene 유진", "Yuna 유나", "Ian 이안", "Hana 하나", "Sean 시안"]
   );
   assert.ok(!RESULT_CODE.includes("카드마다 영어 이름이 달라요"), "옛 거짓 문장");
   assert.match(RESULT_CODE, /영어 이름을 모았어요\. 카드마다 영어 이름을 함께 적었어요\./);
@@ -424,7 +473,8 @@ test("영어 이름을 비운 결과의 머리 문장은 참이다 — 같은 �
 });
 
 test("영어 이름 0건 안내의 '칸을 비워 두면 …'은 성별 무관이면 '성별에 맞는'이라고 하지 않는다", () => {
-  // 비운 기본 목록: 성별을 고르면 그 성별 영어 이름만, 무관이면 지도 전체(남녀가 섞인다 — 성 김 지금 남자 14·여자 6, 2026-12-01 단열이 빠지기 전 16·4)
+  // 비운 기본 목록: 성별을 고르면 그 성별 영어 이름만, 무관이면 지도 전체(남녀가 섞인다 — 성 김 지금 남자 10·여자 10(2026-12-08 결정 11-1 출생 수 순서 뒤),
+  // 지도 순서 앞 20개이던 때 14·6, 2026-12-01 단열이 빠지기 전 16·4)
   for (const surname of ["김", "남궁"]) {
     const none = new Set(defaultDualList(surname, "none").map((c) => c.gender));
     assert.ok(none.has("male") && none.has("female"), `성 ${surname}·무관: 남녀가 섞인 목록`);

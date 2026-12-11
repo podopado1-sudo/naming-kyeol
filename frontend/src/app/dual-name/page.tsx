@@ -106,7 +106,7 @@ function shownEnglishName(typed: string, candidates: DualNameCandidate[]): strin
 
 /**
  * 영어 이름으로 0건일 때 '칸을 비워 두면 …' 뒤 문장 — 비운 기본 목록(백엔드 EnglishKoreanNameMap.GetByGender)은 성별을 고르면 그 성별
- * 영어 이름만 담지만, '무관'이면 지도 전체를 파일 순서로 읽어(지금 남자 16·여자 4) 성별에 맞춘 목록이 아니다.
+ * 영어 이름만 담지만, '무관'이면 지도 전체에서 출생 수 순으로 골라(2026-12-08 결정 11-1 — 성 김 남자 10·여자 10) 성별에 맞춘 목록이 아니다.
  * 결과 머리 제목도 '무관'이면 '성별에 맞춘'을 뺀다(DualResult)
  */
 function blankEnglishSuggestion(gender: SubmittedQuery["gender"]): string {
