@@ -74,7 +74,7 @@ public class RareSurnameCandidateDto
 
     /// <summary>
     /// 종합 점수 0~100 — /evaluate 와 같은 값(미학 0.7 + 출생 정보 조화 0.3). 후보 순서의 기준이 아니다 — 순서는 RareSurnameEngine.RankKey
-    /// (종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02 — 응답에 싣지 않는다)라 종합이 몇 점 낮은 후보가 앞에 올 수 있다
+    /// (종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02 — 응답에 싣지 않는다)이고 1~3위는 출생 통계 30명 이상인 후보 먼저(2026-12-08)라 종합이 몇 점 낮은 후보가 앞에 올 수 있다
     /// </summary>
     public int FinalScore { get; set; }
 

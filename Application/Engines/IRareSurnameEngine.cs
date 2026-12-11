@@ -14,6 +14,7 @@ public interface IRareSurnameEngine
     /// /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤 반영, <see cref="RareSurnameCandidate.FinalScore"/>, 2026-11-27)를 매기고,
     /// <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 <see cref="RareSurnameEngine.SurnameFitScore"/> × 0.1, 2026-12-02) 순으로 준다 —
     /// FinalScore 값은 /evaluate 그대로이고 순서의 기준이 아니다(종합이 몇 점 낮은 후보가 앞에 올 수 있다).
+    /// 1~3위에는 출생 통계 <see cref="RareSurnameEngine.TopSlotMinBirths"/>명 이상인 후보를 그 열쇠 순으로 먼저 놓는다(2026-12-08 결정 11-6 — 거르지 않는다).
     /// </summary>
     /// <param name="lastName">성씨</param>
     /// <param name="birthDate">생년월일 — 종합 점수의 출생 정보 조화(사주·오행)와 음절 한자 배정(용신)에 쓴다</param>
@@ -54,7 +55,8 @@ public class RareSurnameAnalysis
     public string PhoneticAnalysis { get; set; } = string.Empty;
 
     /// <summary>
-    /// 추천 이름 후보 목록 — <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02) 내림차순.
+    /// 추천 이름 후보 목록 — <see cref="RareSurnameEngine.RankKey"/>(종합 × 0.9 + 성씨 맞닿음 × 0.1, 2026-12-02) 내림차순이되,
+    /// 1~3위에는 출생 통계 <see cref="RareSurnameEngine.TopSlotMinBirths"/>명 이상인 후보가 먼저다(2026-12-08 결정 11-6 — 1~3위 안·4위부터가 각각 내림차순).
     /// 종합 점수(<see cref="RareSurnameCandidate.FinalScore"/>) 내림차순이 아니다
     /// </summary>
     public List<RareSurnameCandidate> Candidates { get; set; } = new();

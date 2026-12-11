@@ -62,7 +62,7 @@ const BIRTH_DATE_MISSING = "생년월일을 입력해 주세요.";
 /**
  * 출생일 칸 아래 안내 — 엔진이 출생일을 실제로 쓴다(2026-11-27 사용자 결정 — rare-surname-birthdate-unused). 옛 엔진은 출생일을 받기만 하고
  * 읽지 않아 '(필수)'로 막으면서도 날짜가 달라도 같은 10개를 냈다. 지금은 후보에 '이 이름 평가하기'와 같은 종합 점수(출생 정보 조화 30% 포함)를
- * 매기고 그 점수에 성씨 맞닿음 점수를 조금 섞어(종합 × 0.9 + 성씨 맞닿음 × 0.1 — RareSurnameEngine.RankKey, 2026-12-02) 줄 세우며, 카드의 기본 한자도
+ * 매기고 그 점수에 성씨 맞닿음 점수를 조금 섞어(종합 × 0.9 + 성씨 맞닿음 × 0.1 — RareSurnameEngine.RankKey, 2026-12-02) 줄 세우며(1~3위는 출생 통계 30명 이상 먼저 — 2026-12-08), 카드의 기본 한자도
  * 그 계산이 고른 글자다. 시각은 넣으면 같은 계산에 들어간다
  */
 const BIRTH_DATE_HINT = "사주 조화를 계산해 종합 점수와 카드 한자에 반영해요(시각을 넣으면 시각까지).";
@@ -191,6 +191,7 @@ function buildRareResultData(
   // 후보 변환 — backend의 RareSurnameCandidate에서 RareUICandidate로. 숫자는 응답 값만 쓴다(2026-10-28 — 옛 어댑터가 순위로 미학 70~92·
   // 희귀도 90/75를 지어내 별 75~90개가 찍혔다). 2026-11-27 서버는 /evaluate 와 같은 종합 점수(finalScore — 미학·출생 정보 조화)를 싣고,
   // 2026-12-02 부터는 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1 순서로 준다(응답 순서 그대로 — 화면에서 다시 줄 세우지 않는다. 종합이 몇 점 — 12/02 덤프 상위 10 에서 최대 4점 — 낮은 카드가 위에 올 수 있다).
+  // 2026-12-08(사용자 결정 11-6) 부터 1~3위에는 출생신고 통계(2008~2019) 30명 이상인 후보를 그 순서로 먼저 놓는다(거르지 않는다 — RareSurnameEngine.TopSlotMinBirths)
   // 옛 응답에는 성씨 발음 조화(harmonyScore)만 있어 종합 칸이 비고, 화면은 발음 조화를 점수 자리에 그린다
   const uiCandidates: RareUICandidate[] = (response.candidates as RareSurnameCandidateV2[]).map((c) => {
     const name = c.name || c.fullName.slice(response.lastName.length);
@@ -253,6 +254,8 @@ function buildRareResultData(
       ...(avgFinal != null
         ? [
             "이렇게 고른 후보에 출생일로 계산한 사주 조화와 미학 점수를 합친 종합 점수(‘이 이름 평가하기’와 같은 점수)를 매기고, 그 점수에 성씨와 이어지는 소리(첫소리 연결·음령오행·모음 소리)를 조금 더해 줄 세웠어요.",
+            // 2026-12-08 결정 11-6 — 서버 TopSlotMinBirths(30)·TopSlotCount(3). 30명 미만 이름도 빼지 않고 4위부터 그대로 나온다
+            "1~3위에는 출생신고 통계(2008~2019년)에 30명 이상 있는 이름을 먼저 놓았어요. 그래서 종합 점수가 더 높은 이름이 그 아래에 있을 수 있어요.",
           ]
         : []),
     ],
@@ -318,7 +321,7 @@ function buildRareResultData(
     label: response.isRareSurname ? "희귀 성씨" : "성씨 맞춤",
     description:
       avgFinal != null
-        ? "성씨와의 발음 조화로 후보를 고르고, 출생일을 반영한 종합 점수에 성씨와 이어지는 소리를 조금 더해 줄 세웠어요."
+        ? "성씨와의 발음 조화로 후보를 고르고, 출생일을 반영한 종합 점수에 성씨와 이어지는 소리를 조금 더해 줄 세웠어요. 1~3위에는 출생신고가 30명 이상인 이름을 먼저 놓았어요."
         : "성씨와의 발음 조화를 우선해 골랐어요.",
     engineUsed: "RareSurnameEngine",
     totalInCategory: uiCandidates.length,
@@ -438,7 +441,8 @@ export default function RareSurnamePage() {
           복성과 희귀 성씨를 위한 작명
         </h1>
         <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
-          성씨와 이어지는 소리로 두 글자 이름을 고르고, 출생일을 반영한 종합 점수에 그 소리를 조금 더해 줄 세워 보여 드릴게요
+          성씨와 이어지는 소리로 두 글자 이름을 고르고, 출생일을 반영한 종합 점수에 그 소리를 조금 더해 줄 세워 보여 드릴게요.
+          1~3위에는 출생신고가 30명 이상인 이름을 먼저 놓아요
         </p>
       </header>
 

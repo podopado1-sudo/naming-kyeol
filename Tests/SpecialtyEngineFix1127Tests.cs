@@ -66,10 +66,13 @@ public class SpecialtyEngineFix1127Tests
     {
         // 2026-12-02 사용자 결정 1('추천대로' — 재정렬에 성씨 발음 조화를 섞는다): 순서 = 종합 점수 × 0.9 + 성씨 맞닿음 점수 × 0.1
         // (옛 순서는 종합 점수, 동점은 발음 조화). 성씨 맞닿음 점수의 손 계산 대조는 RareSurnameRankBlend1202Tests
+        // 2026-12-08 결정 11-6 뒤로는 1~3위(출생 통계 30명 이상 먼저)와 4위부터가 각각 이 순서다 — 3위와 4위 사이는 비교하지 않는다(자리 규칙은 RareSurnameRank1208Tests)
         var result = await new RareSurnameEngine().AnalyzeAndRecommendAsync("탁", Birth, "none", "neutral", 20);
         double Key(RareSurnameCandidate c) => c.FinalScore * 0.9 + RareSurnameEngine.SurnameFitScore("탁", c.Name) * 0.1;
+        Assert.Equal(20, result.Candidates.Count);
         for (int i = 1; i < result.Candidates.Count; i++)
         {
+            if (i == 3) continue;
             var (a, b) = (result.Candidates[i - 1], result.Candidates[i]);
             Assert.True(Key(a) > Key(b)
                         || (Key(a) == Key(b) && (a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore))),
@@ -136,11 +139,12 @@ public class SpecialtyEngineFix1127Tests
         // 2026-12-08 사용자 결정 10-3(성씨 ↔ 이름 첫 글자 음령오행을 정방향만 세기) 뒤 다시 잰 값 — 8개 이상 쌍 수(괄호 = 편-범·용-옹 두 쌍을 뺀 수):
         //   바꾸기 전(64a0cf4)  2(1) · 2(0) · 1(0) · 2(1) · 2(2) · 5(4)
         //   10-3                0(0) · 5(3) · 1(0) · 3(1, 용-옹 같은 10개) · 4(3) · 7(5)
+        //   + 11-6(1~3위 출생 30) 0(0) · 4(2) · 1(0) · 3(1, 용-옹 같은 10개) · 1(1) · 7(5)
         // 옛 규칙은 역방향을 상극 0.2·상생 0.85 로 따로 매겨 ㅂ·ㅍ 성의 'ㅇ·ㅎ'(土克水 역방향)을 낮추고 'ㅅ·ㅈ'(金生水 역방향)을 올렸는데, 이제 둘 다 '그 밖' 0.5 라
         // 종합이 높은 ㅇ 첫소리 이름이 水 성 여섯의 상위 10 에 함께 들어온다(첫소리 ㅇ 29.5 → 42.5%). 여성·강함 두 조합이 옛 기준을 넘어 기준을 둘로 나눴다:
         // ① 편-범·용-옹은 성씨 맞닿음 점수가 엔진이 내는 모든 첫 글자에서 같아(Rare_SameFitSurnamePairs_AreOnlyTwo) 이 채점으로는 갈리지 않는다 — 세지 않는다(같은 10개는 바꾸기 전에도 54조합
         //    (출생일 6 × 성별·톤 9) 중 8번 났고 지금도 8번이다 — 이 표에 없던 조합이었다). ② 나머지 64쌍은 같은 10개 금지 그대로, 8개 이상 쌍 5 이하(옛 기준 = 66쌍에서 6 이하).
-        // 54조합 전체의 8개 이상 쌍은 153 → 175, 66쌍 평균 겹침은 4.01 → 3.94
+        // 54조합 전체의 8개 이상 쌍은 153 → 175 → 159(11-6 뒤), 66쌍 평균 겹침은 4.01 → 3.94 → 3.86
         string[] surnames = { "봉", "편", "빈", "반", "범", "필", "용", "왕", "옹", "김", "금", "감" };
         var sameSound = new HashSet<(string, string)> { ("편", "범"), ("용", "옹") };
         var birthDate = DateTime.ParseExact(birth, "yyyy-MM-dd", CultureInfo.InvariantCulture);

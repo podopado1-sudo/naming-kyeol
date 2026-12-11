@@ -96,11 +96,14 @@ public class RareSurnameEngineTests
         // 2026-11-27: 순서 기준이 발음 조화(HarmonyScore)에서 종합 점수(FinalScore — /evaluate 와 같은 ScoringService, 출생일 반영)로 바뀌었다
         // (사용자 결정: 희귀 성씨 추천에 출생일을 실제로 쓴다 — rare-surname-birthdate-unused). 발음 조화는 후보를 넓게 고르는 1단계 기준.
         // 2026-12-02(사용자 결정 1 — 섞기): 순서 열쇠 = 종합 점수 × 0.9 + 성씨 맞닿음 점수(발음 조화의 성씨 쪽 세 항목) × 0.1, 동점은 종합 점수 → 발음 조화
+        // 2026-12-08(사용자 결정 11-6): 1~3위는 출생 통계 30명 이상인 이름 먼저 — 1~3위 안·4위부터가 각각 열쇠 내림차순(3위와 4위 사이는 비교하지 않는다)
         var result = await _engine.AnalyzeAndRecommendAsync("탁", DateTime.Now, "none", "neutral", 20);
         double Key(RareSurnameCandidate c) => c.FinalScore * 0.9 + RareSurnameEngine.SurnameFitScore("탁", c.Name) * 0.1;
 
+        Assert.Equal(20, result.Candidates.Count);
         for (int i = 1; i < result.Candidates.Count; i++)
         {
+            if (i == 3) continue;
             var (a, b) = (result.Candidates[i - 1], result.Candidates[i]);
             Assert.True(Key(a) > Key(b)
                         || (Key(a) == Key(b) && (a.FinalScore > b.FinalScore || (a.FinalScore == b.FinalScore && a.HarmonyScore >= b.HarmonyScore))),

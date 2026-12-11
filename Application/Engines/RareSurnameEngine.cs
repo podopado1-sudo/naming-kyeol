@@ -73,6 +73,17 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// </summary>
     public static int ShortlistSize(int count) => Math.Max(count * 4, 120);
 
+    /// <summary>
+    /// 1~3위 자리(<see cref="TopSlotCount"/>)에 먼저 앉히는 이름의 출생 통계 문턱 — 남녀 합 30명 이상(<see cref="NameGenderData.NameCounts"/> — 2008~2019 출생신고, 10명 미만 이름은 통계에 없다).
+    /// 2026-12-08 사용자 결정 11-6('추천대로'): 순서 열쇠(<see cref="RankKey"/>)는 그대로 두고 앞쪽 후보(<see cref="ShortlistSize"/>) 안에서 문턱을 넘는 후보를 열쇠 순으로 1~3위에 먼저 앉힌다.
+    /// 거르지 않는다 — 모자라면 있는 만큼만 앉히고, 결과 개수와 카드 점수(종합·미학·출생 정보 조화)는 그대로라 1위 종합이 4위 아래보다 몇 점 낮을 수 있다.
+    /// 옛 순서는 1~3위에 실명이 거의 없는 이름을 자주 올렸다(12/08 덤프 남아 1~3위 174칸 중 72칸이 30명 미만 — 우지 16·건리 16·형지 28명, 예용은 통계에 없음)
+    /// </summary>
+    public const int TopSlotMinBirths = 30;
+
+    /// <summary>출생 통계 문턱(<see cref="TopSlotMinBirths"/>)을 넘는 이름을 먼저 앉히는 앞 자리 수 — 1~3위(2026-12-08 결정 11-6)</summary>
+    public const int TopSlotCount = 3;
+
     private readonly IScoringService _scoring;
 
     /// <param name="scoringService">
@@ -91,6 +102,7 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// 세 단계 — ① 성씨와의 발음 조화(<see cref="ScoreCandidateCore"/>)로 첫 음절이 고루 퍼지게 <see cref="ShortlistSize"/> 개를 고르고,
     /// ② 그 후보를 /evaluate 와 같은 종합 점수(ScoringService — 출생일·시각·성별·톤)로 매긴 뒤, ③ 종합 점수에 성씨 맞닿음 점수를 조금 섞은 열쇠
     /// (<see cref="RankKey"/> — 종합 × 0.9 + <see cref="SurnameFitScore"/> × 0.1, 2026-12-02)로 같은 다양성 규칙을 다시 돌려 <paramref name="count"/> 개를 남긴다.
+    /// 그때 1~3위에는 출생 통계 <see cref="TopSlotMinBirths"/>명 이상인 후보를 열쇠 순으로 먼저 앉힌다(2026-12-08 결정 11-6 — <see cref="PickTopSlots"/>).
     /// 카드의 종합 점수 값은 /evaluate 그대로이고 순서만 열쇠를 따른다 — 그래서 종합 점수가 몇 점 낮은 이름이 위에 올 수 있다
     /// (12/02 덤프 174호출의 상위 10 에서 최대 4점, 1위가 종합 최고점이 아닌 호출 26).
     /// 옛 구현은 birthDate 를 받기만 하고 읽지 않아(화면은 '(필수)'로 막았다) 날짜가 달라도 같은 10개였고, 발음 조화가 상한에 몰려
@@ -122,11 +134,7 @@ public class RareSurnameEngine : IRareSurnameEngine
         var rawCandidates = GenerateNameCandidates(lastName, normalizedGender, normalizedTone);
 
         // ① 발음 조화 점수 계산 및 정렬 — 한자 옵션은 최종 선발분에만 붙인다 (후보 수천 개 × 사전 조회 회피)
-        var scored = rawCandidates
-            .Select(name => ScoreCandidateCore(lastName, name))
-            .OrderByDescending(c => c.HarmonyScore)
-            .ToList();
-        var shortlist = PickDiverse(scored, ShortlistSize(count), c => c.HarmonyScore);
+        var shortlist = BuildShortlist(lastName, rawCandidates, count);
 
         // ② 종합 점수 — /evaluate(같은 이름·생년월일·시각·성별·톤)와 같은 값. 배정 한자도 그 채점이 쓴 것(카드에 보이는 한자)
         var assigned = new Dictionary<RareSurnameCandidate, IReadOnlyList<HanjaData.HanjaInfo?>>();
@@ -148,11 +156,13 @@ public class RareSurnameEngine : IRareSurnameEngine
             .ThenByDescending(c => c.FinalScore)
             .ThenByDescending(c => c.HarmonyScore)
             .ToList();
-        var scoredCandidates = PickDiverse(byRank, count, Key)
+        // 1~3위는 출생 통계 30명 이상인 후보 먼저(2026-12-08 결정 11-6), 4위부터는 나머지를 같은 열쇠·같은 다양성 규칙으로
+        var topSlots = PickTopSlots(byRank, Math.Min(TopSlotCount, count));
+        var rest = PickDiverse(byRank.Except(topSlots).ToList(), count - topSlots.Count, Key, topSlots)
             .OrderByDescending(Key)
             .ThenByDescending(c => c.FinalScore)
-            .ThenByDescending(c => c.HarmonyScore)
-            .ToList();
+            .ThenByDescending(c => c.HarmonyScore);
+        var scoredCandidates = topSlots.Concat(rest).ToList();
 
         var topCache = new Dictionary<string, List<HanjaData.HanjaInfo>>();
         foreach (var candidate in scoredCandidates)
@@ -257,9 +267,12 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// 다양성 보정 추출 — 같은 첫 글자가 결과를 도배하지 않도록 라운드-로빈.
     /// 첫 글자별 그룹(그룹 안 순서 = <paramref name="ordered"/> 순서) → 그룹 1위의 <paramref name="key"/> 순 → 한 바퀴에 그룹마다 하나씩.
     /// 둘째 글자는 <see cref="MaxPerSecondSyllable"/> 캡 — 캡에 걸린 후보는 버리고 그 그룹의 다음 후보로 넘어가므로 첫음절 다양성(그룹당 1개씩)은 그대로다.
+    /// <paramref name="seated"/> = 이미 앞 자리에 앉힌 후보(<see cref="PickTopSlots"/> — <paramref name="ordered"/> 에는 없다): 둘째 글자 캡에 세고, 그 첫 글자 그룹은 앉힌 수만큼 바퀴를 거른다
+    /// (첫 바퀴 몫을 쓴 것 — 앉힌 우진 뒤에 우지가 또 나오지 않는다).
     /// </summary>
     private static List<RareSurnameCandidate> PickDiverse(
-        List<RareSurnameCandidate> ordered, int take, Func<RareSurnameCandidate, double> key)
+        List<RareSurnameCandidate> ordered, int take, Func<RareSurnameCandidate, double> key,
+        IReadOnlyList<RareSurnameCandidate> seated)
     {
         var groups = ordered
             .GroupBy(c => c.Name.Length > 0 ? c.Name[0] : default(char))
@@ -270,11 +283,22 @@ public class RareSurnameEngine : IRareSurnameEngine
         var picked = new List<RareSurnameCandidate>();
         var indices = new int[groups.Count];
         var secondSyllableCounts = new Dictionary<char, int>();
-        while (picked.Count < take)
+        foreach (var s in seated)
+        {
+            var second = s.Name.Length > 1 ? s.Name[1] : default(char);
+            secondSyllableCounts[second] = secondSyllableCounts.GetValueOrDefault(second) + 1;
+        }
+        var skipRounds = groups.Select(g => seated.Count(s => s.Name[0] == g[0].Name[0])).ToArray();
+        for (int round = 0; picked.Count < take; round++)
         {
             bool added = false;
             for (int g = 0; g < groups.Count && picked.Count < take; g++)
             {
+                if (round < skipRounds[g])
+                {
+                    added = true; // 거른 바퀴 — 다음 바퀴에 이 그룹이 낸다
+                    continue;
+                }
                 while (indices[g] < groups[g].Count)
                 {
                     var cand = groups[g][indices[g]++];
@@ -290,6 +314,36 @@ public class RareSurnameEngine : IRareSurnameEngine
         }
         return picked;
     }
+
+    /// <summary>① 앞쪽 후보 — 발음 조화(<see cref="ScoreCandidateCore"/>) 순으로 첫 음절이 고루 퍼지게 <see cref="ShortlistSize"/> 개</summary>
+    private static List<RareSurnameCandidate> BuildShortlist(string lastName, List<string> rawCandidates, int count)
+    {
+        var scored = rawCandidates
+            .Select(name => ScoreCandidateCore(lastName, name))
+            .OrderByDescending(c => c.HarmonyScore)
+            .ToList();
+        return PickDiverse(scored, ShortlistSize(count), c => c.HarmonyScore, Array.Empty<RareSurnameCandidate>());
+    }
+
+    /// <summary>
+    /// 1~3위 자리(2026-12-08 결정 11-6) — 열쇠 순(<paramref name="byRank"/>)으로 출생 통계(남녀 합) <see cref="TopSlotMinBirths"/>명 이상인 후보를 <paramref name="slots"/> 개까지.
+    /// 첫 음절은 겹치지 않게 고른다(라운드-로빈 첫 바퀴와 같은 규칙 — 결과의 첫 음절은 전부터 서로 달랐다). 그렇게 모자라면 겹쳐도 채우고, 그래도 모자라면 있는 만큼만
+    /// </summary>
+    public static List<RareSurnameCandidate> PickTopSlots(List<RareSurnameCandidate> byRank, int slots)
+    {
+        var known = byRank.Where(c => NameGenderData.NameCounts(c.Name, TopSlotMinBirths) != null).ToList();
+        var top = known.DistinctBy(c => c.Name[0]).Take(slots).ToList();
+        top.AddRange(known.Except(top).Take(slots - top.Count).ToList());
+        return top.OrderBy(byRank.IndexOf).ToList();
+    }
+
+    /// <summary>
+    /// ① 앞쪽 후보의 이름 — 종합 점수를 매기기 전이라 출생일과 무관하다. 테스트가 1~3위 자리(결정 11-6)를 따로 셀 때 쓰는 후보 풀이다
+    /// (성별·톤은 <see cref="AnalyzeAndRecommendAsync"/> 와 같이 정규화)
+    /// </summary>
+    public static IReadOnlyList<string> ShortlistNames(string lastName, string gender, string tone, int count)
+        => BuildShortlist(lastName, GenerateNameCandidates(lastName, ScoringService.NormalizeGender(gender), ScoringService.NormalizeTone(tone)), count)
+            .Select(c => c.Name).ToList();
 
     /// <summary>
     /// 성씨 희귀도 레벨 판별
