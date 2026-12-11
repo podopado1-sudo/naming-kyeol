@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using NameForm.Application.DTOs;
 using NameForm.Application.Engines;
@@ -11,8 +12,9 @@ using Xunit.Abstractions;
 namespace NameForm.Tests;
 
 /// <summary>
-/// 추천 순서 규칙(2026-12-11 사용자 결정) 가운데 한자 이름(standard):
+/// 추천 순서 규칙(2026-12-11 사용자 결정) 가운데 한자 이름(standard) 둘:
 ///  · 규칙 1 — 상위 10 에 같은 끝 음절 2개까지(RankerEngine.SpreadLastSyllable — 순서만, 청한 이름은 밀지 않고, 실명 먼저 유지)
+///  · 규칙 3 — 1위(= Top Pick)에서 반대 성별이 더 많은 이름 빼기(SmartRecommendationService.PickLead — 청한 이름 예외, 2위부터는 제 차례)
 /// 기대값은 검사 대상 함수를 쓰지 않고 손 표와 테스트 안의 손 셈으로 짓는다 — 출생 수는 NameGenderData 원자료. 규칙 전 순서는 랭커가 낸 목록(CapturingRanker)이다. 입력은 지어낸 값.
 /// </summary>
 public class OrderRules1211StdTests
@@ -30,6 +32,10 @@ public class OrderRules1211StdTests
 
     private static (long M, long F) Raw(string name) => NameGenderData.NameCounts(name, 1) ?? (0, 0);
     private static bool Real(string name) => Raw(name).M + Raw(name).F >= 10;
+    private static long Side(string name, string gender) => gender == "male" ? Raw(name).M : gender == "female" ? Raw(name).F : Raw(name).M + Raw(name).F;
+    private static bool OppositeMore(string name, string gender)
+        => (gender == "male" && Raw(name).F > Raw(name).M) || (gender == "female" && Raw(name).M > Raw(name).F);
+    private static int MaxSameLast(IEnumerable<string> names) => names.GroupBy(n => n[^1]).Max(g => g.Count());
 
     // ═══════════════════════════════════════════════════════════════
     // 규칙 1 — 손 목록
@@ -111,7 +117,81 @@ public class OrderRules1211StdTests
     }
 
     // ═══════════════════════════════════════════════════════════════
-    // 실제 요청 — 손 셈과 대조
+    // 규칙 3 — 손 목록
+    // ═══════════════════════════════════════════════════════════════
+
+    private static SmartNameCandidateDto N(string name, double score, string? note = null, bool requested = false)
+        => new() { Name = name, FullName = "김" + name, Score = score, GenderNote = note, IsRequested = requested };
+
+    /// <summary>탭 순서를 세우고, 그 탭으로 고른 Top Pick 이 탭 1위이며 손질 전 목록으로 골라도 같은 이름인지 함께 본다.</summary>
+    private static string[] Tab(string gender, params SmartNameCandidateDto[] list)
+    {
+        static List<NameCategoryDto> Standard(List<SmartNameCandidateDto> names) => new() { new NameCategoryDto { Type = "standard", Label = "한자 이름", Names = names } };
+        var tab = SmartRecommendationService.PromoteRequestedGenderTopTier(list.ToList(), gender);
+        Assert.Equal(list.Length, tab.Count);
+        Assert.Equal(list.ToHashSet(), tab.ToHashSet());
+        Assert.Same(tab[0], SmartRecommendationService.BuildTopPick(Standard(tab), gender)!.Candidate);
+        Assert.Same(tab[0], SmartRecommendationService.BuildTopPick(Standard(list.ToList()), gender)!.Candidate);
+        return tab.Select(n => n.Name).ToArray();
+    }
+
+    [Fact]
+    public void Lead_OppositeGenderMajority_MovesOffFirst_Only()
+    {
+        // 원자료(2008~2019 출생신고): 하주 남 111·여 161, 영주 남 443·여 687, 태유 남 497·여 125, 호선 남 110·여 24, 원선 남 40·여 25
+        Assert.Equal(new[] { (111L, 161L), (443L, 687L), (497L, 125L), (110L, 24L), (40L, 25L) }, new[] { "하주", "영주", "태유", "호선", "원선" }.Select(Raw));
+        // 1위만 바뀐다 — 내려간 하주·영주는 바로 2위부터 원래 차례(옛 순서는 하주 영주 태유 호선)
+        Assert.Equal(new[] { "태유", "하주", "영주", "호선" }, Tab("male", N("하주", 90), N("영주", 89), N("태유", 88), N("호선", 87)));
+        // 여아 요청이면 하주·영주가 요청 성별 쪽 — 그대로. 무관도 그대로
+        Assert.Equal(new[] { "하주", "영주", "태유", "호선" }, Tab("female", N("하주", 90), N("영주", 89), N("태유", 88), N("호선", 87)));
+        Assert.Equal(new[] { "하주", "영주", "태유", "호선" }, Tab("none", N("하주", 90), N("영주", 89), N("태유", 88), N("호선", 87)));
+        // 여아 쪽 거울 — 선진(남 188·여 133)은 문턱을 넘어도 1위에서 빠진다
+        Assert.Equal((188L, 133L), Raw("선진"));
+        Assert.Equal(new[] { "하주", "선진", "영주" }, Tab("female", N("선진", 90), N("하주", 89), N("영주", 88)));
+    }
+
+    [Fact]
+    public void Lead_FallbackSteps()
+    {
+        // 셋째 갈래: 100명은 안 되지만 남자가 더 많은 실명(원선 남 40·여 25)이 여자가 더 많은 100명 이상 이름(하주·영주)보다 1위에서는 먼저. 2~3위는 100명 이상 먼저 그대로
+        Assert.Equal(new[] { "원선", "하주", "영주", "한리" }, Tab("male", N("하주", 90), N("영주", 89), N("한리", 88), N("원선", 80)));
+        // 통계에 없는 이름(한리)은 '반대 성별이 더 많은 이름'이 아니지만 실명도 아니라 100명 이상 이름 뒤 — 대안이 없으면 옛 1위 그대로
+        Assert.Null(NameGenderData.NameCounts("한리", 1));
+        Assert.Equal(new[] { "하주", "영주", "한리" }, Tab("male", N("하주", 90), N("영주", 89), N("한리", 88)));
+        // 요청 성별 출생이 10명이 안 되는 이름은 셋째 갈래가 아니다 — 상주 남 8·여 2
+        Assert.Equal((8L, 2L), Raw("상주"));
+        Assert.Equal(new[] { "하주", "상주" }, Tab("male", N("하주", 90), N("상주", 89)));
+        // 동수는 해당 없음 — 규연 남 599·여 599 는 남아·여아 모두 1위 그대로
+        Assert.Equal((599L, 599L), Raw("규연"));
+        Assert.Equal(new[] { "규연", "태유" }, Tab("male", N("규연", 90), N("태유", 89)));
+        Assert.Equal(new[] { "규연", "하주" }, Tab("female", N("규연", 90), N("하주", 89)));
+        // 모두 반대 성별이 더 많으면 옛 규칙(100명 이상 → 실명 → 점수)
+        Assert.Equal(new[] { "하주", "온주" }, Tab("male", N("온주", 95), N("하주", 90))); // 온주 남 13·여 17
+        Assert.Equal((13L, 17L), Raw("온주"));
+    }
+
+    [Fact]
+    public void Lead_RequestedName_IsExempt_ButNoteStillWins()
+    {
+        // 직접 청한 이름은 여자가 더 많아도 1위 자격 그대로
+        Assert.Equal(new[] { "하주", "영주", "태유" }, Tab("male", N("하주", 90, requested: true), N("영주", 89), N("태유", 88)));
+        // 청한 이름이 더 낮으면 점수순 — 자격만 줄 뿐 올려 주지 않는다
+        Assert.Equal(new[] { "태유", "영주", "하주" }, Tab("male", N("영주", 89), N("태유", 88), N("하주", 80, requested: true)));
+        // 반대 성별 노트(70% 이상)가 있으면 청한 이름도 지금처럼 아래 — 하은 남 179(노트)
+        Assert.Equal(new[] { "태유", "하은" }, Tab("male", N("하은", 95, "주로 여자 이름", requested: true), N("태유", 80)));
+        Assert.Equal(new[] { "원선", "하은" }, Tab("male", N("하은", 95, "주로 여자 이름", requested: true), N("원선", 70)));
+    }
+
+    [Fact]
+    public void RequestedFlag_IsNotInJson()
+    {
+        var json = JsonSerializer.Serialize(N("하주", 90, requested: true), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.Contains("\"name\":\"하주\"", System.Text.RegularExpressions.Regex.Unescape(json));
+        Assert.DoesNotContain("requested", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    // 실제 /smart — 손 셈과 대조
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>랭커가 낸 목록(규칙 1 을 걸기 전 순서)과 키워드 한자를 붙잡아 둔다 — 그 앞 10개가 규칙을 끈 상위 10 이다.</summary>
@@ -130,7 +210,7 @@ public class OrderRules1211StdTests
         }
     }
 
-    private (RecommendationService Rec, CapturingRanker Ranker) Services()
+    private (RecommendationService Rec, SmartRecommendationService Smart, CapturingRanker Ranker) Services()
     {
         var ranker = new CapturingRanker();
         var pool = new NamePoolEngine(_saju);
@@ -138,7 +218,10 @@ public class OrderRules1211StdTests
         var parent = new ParentBasedNamingEngine(pool, new NameReversalEngine());
         var rec = new RecommendationService(new InMemoryRecommendationRepository(), pool, scoring, ranker, new ExplanationEngine(),
             parent, new DualNameEngine(_saju, _yongshin), NullLogger<RecommendationService>.Instance);
-        return (rec, ranker);
+        var twin = new TwinNameService(new TwinNameEngine(_saju), scoring, new ExplanationEngine(), NullLogger<TwinNameService>.Instance);
+        var smart = new SmartRecommendationService(rec, new PureKoreanNameEngine(), new CreativeNamingEngine(), new ThreeSyllableEngine(),
+            new RareSurnameEngine(), parent, twin, new RequiredCharEngine(_saju), new DualNameEngine(_saju, _yongshin));
+        return (rec, smart, ranker);
     }
 
     private static bool Asked(Candidate c, IReadOnlyCollection<string> keywords)
@@ -170,11 +253,169 @@ public class OrderRules1211StdTests
             : top.OrderBy(c => Front(c) ? 0 : 1).ThenBy(c => late.Contains(c) ? 1 : 0).ThenByDescending(c => c.FinalScore).ThenByDescending(c => c.AestheticScore).ThenBy(c => index[c]).ToList();
     }
 
+    /// <summary>탭 순서 손 셈 — 노트 없는 이름 먼저 → 1위(조건을 앞에서부터 보아 처음으로 비지 않은 묶음의 최고점) → 2~3위 요청 성별 100명 이상 → 나머지.
+    /// <paramref name="dropOpposite"/> = false 면 규칙 3 을 끈 옛 1위.</summary>
+    private static List<Candidate> HandTab(List<Candidate> top, string gender, Func<Candidate, bool> asked, bool dropOpposite = true)
+    {
+        bool NoNote(Candidate c) => NamingPrinciples.GenderLeanLabel(c.Name, gender) == null;
+        var list = top.Where(NoNote).Concat(top.Where(c => !NoNote(c))).ToList();
+        var open = list.Where(NoNote).ToList();
+        bool Fits(Candidate c) => asked(c) || !OppositeMore(c.Name, gender);
+        var pools = new[]
+        {
+            dropOpposite ? open.Where(c => Fits(c) && Side(c.Name, gender) >= 100) : open.Where(c => Side(c.Name, gender) >= 100),
+            dropOpposite ? open.Where(c => Fits(c) && Side(c.Name, gender) >= 10) : open.Where(c => false),
+            open.Where(c => Side(c.Name, gender) >= 100), open.Where(c => Real(c.Name)), open, list.Where(c => Real(c.Name)), list,
+        };
+        var pool = pools.Select(p => p.ToList()).First(p => p.Count > 0);
+        var lead = pool.First(c => c.FinalScore == pool.Max(x => x.FinalScore));
+        var next = open.Where(c => c != lead && Side(c.Name, gender) >= 100).Take(2).ToList();
+        return new[] { lead }.Concat(next).Concat(list.Where(c => c != lead && !next.Contains(c))).ToList();
+    }
+
+    private static SmartRecommendationRequestDto Request(string lastName, string birth, string gender, string tone = "neutral", string? keyword = null, string? english = null) => new()
+    {
+        LastName = lastName, BirthDate = birth, Gender = gender, Tone = tone,
+        PreferredMeanings = keyword == null ? null : new List<string> { keyword }, PreferredEnglishName = english,
+        IncludePureKorean = false, IncludeCreative = false, IncludeThreeSyllable = false,
+    };
+
+    [Fact]
+    public async Task Smart_Standard_Grid_MatchesHandOrder()
+    {
+        var (_, smart, ranker) = Services();
+        int calls = 0, baseThree = 0, leadMoved = 0, oldOpposite = 0, third = 0, shortage = 0;
+        var cases = (from s in new[] { "김", "이", "박", "정", "탁", "남궁" }
+                     from g in new[] { "male", "female", "none" }
+                     from b in new[] { "2025-03-02", "2026-01-20", "2019-01-01", "2021-05-02", "2023-11-20" }
+                     select (s, g, b, "neutral"))
+            .Concat(from g in new[] { "male", "female", "none" } from t in new[] { "soft", "strong" } from b in new[] { "2025-03-02", "2020-08-20" } select ("최", g, b, t));
+        foreach (var (lastName, gender, birth, tone) in cases)
+        {
+            var label = $"{lastName}/{gender}/{birth}/{tone}";
+            var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, gender, tone));
+            var tab = r.Categories.Single(c => c.Type == "standard").Names;
+            var names = tab.Select(n => n.Name).ToList();
+            var ranked = ranker.Ranked;
+            calls++;
+
+            Assert.Equal(10, names.Count);
+            Assert.Same(tab[0], r.TopPick!.Candidate);
+            var top = HandTop10(ranked, ranker.Keywords);
+            Assert.True(HandTab(top, gender, _ => false).Select(c => c.Name).SequenceEqual(names), $"{label}: {string.Join(",", names)}");
+            // 카드 점수는 랭커가 매긴 값 그대로
+            Assert.All(tab, n => Assert.Equal(ranked.Single(c => c.Name == n.Name).FinalScore, n.Score));
+
+            // 규칙 1 — 같은 끝 음절 셋은 남은 실명이 모두 이미 둘씩 실린 끝 음절뿐일 때(실명 부족)만
+            if (MaxSameLast(names) > 2)
+            {
+                shortage++;
+                Assert.All(ranked.Where(c => Real(c.Name) && !names.Contains(c.Name)), c => Assert.True(names.Count(n => n[^1] == c.Name[^1]) >= 2, $"{label}: {c.Name} 이 남는데 같은 끝 음절 셋 — {string.Join(",", names)}"));
+            }
+            if (MaxSameLast(ranked.Take(10).Select(c => c.Name)) > 2) baseThree++;
+            // 규칙 전 상위 10 의 첫째·둘째는 모두 남는다(빠지는 것은 셋째부터)
+            Assert.All(ranked.Take(10).GroupBy(c => c.Name[^1]).SelectMany(g => g.Take(2)), c => Assert.Contains(c.Name, names));
+
+            // 규칙 3 — 남아·여아 1위가 반대 성별 우세면 대안(노트 없고 요청 성별이 적지 않은 실명)이 목록에 하나도 없어야 한다
+            var oldLead = HandTab(top, gender, _ => false, dropOpposite: false)[0].Name;
+            if (OppositeMore(oldLead, gender)) oldOpposite++;
+            if (OppositeMore(names[0], gender))
+                Assert.DoesNotContain(tab, n => n.GenderNote == null && !OppositeMore(n.Name, gender) && Side(n.Name, gender) >= 10);
+            if (gender == "none") Assert.Equal(oldLead, names[0]); // 무관은 규칙 3 의 영향이 없다
+            if (oldLead != names[0])
+            {
+                leadMoved++;
+                Assert.True(OppositeMore(oldLead, gender), label);
+                Assert.InRange(names.IndexOf(oldLead), 1, 2); // 1위에서 빠진 100명 이상 이름은 바로 아래
+            }
+            if (gender != "none" && Side(names[0], gender) < 100) third++;
+        }
+        _out.WriteLine($"호출 {calls} · 규칙 전 같은 끝 음절 셋 이상 {baseThree} · 실명 부족 {shortage} · 옛 1위 반대 성별 우세 {oldOpposite} · 1위 바뀜 {leadMoved} · 1위가 100명 미만 {third}");
+        Assert.True(baseThree > 10 && oldOpposite > 5 && leadMoved == oldOpposite, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
+    }
+
+    [Fact]
+    public async Task Smart_KeywordRequests_KeepEveryRequestedCard()
+    {
+        var (_, smart, ranker) = Services();
+        int calls = 0, plainLoses = 0, overTwo = 0;
+        foreach (var lastName in new[] { "김", "이", "박" })
+        foreach (var gender in new[] { "male", "female", "none" })
+        foreach (var birth in new[] { "2019-01-01", "2021-05-02", "2025-03-02" })
+        foreach (var keyword in new[] { "바다", "빛", "용기", "지혜" })
+        {
+            var label = $"{lastName}/{gender}/{birth}/{keyword}";
+            var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, gender, keyword: keyword));
+            var tab = r.Categories.Single(c => c.Type == "standard").Names;
+            var names = tab.Select(n => n.Name).ToList();
+            var (ranked, keywords) = (ranker.Ranked, ranker.Keywords);
+            calls++;
+            Assert.NotEmpty(keywords);
+
+            // 규칙을 끈 상위 10 의 청한 카드는 모두 남는다
+            var askedBefore = ranked.Take(10).Where(c => Asked(c, keywords)).Select(c => c.Name).ToList();
+            Assert.All(askedBefore, n => Assert.True(names.Contains(n), $"{label}: 청한 {n} 이 빠짐 — {string.Join(",", names)}"));
+            if (HandTop10(ranked, keywords, exemptAsked: false).Count(c => Asked(c, keywords)) < askedBefore.Count) plainLoses++;
+
+            // 1위 예외는 키워드 한자로 채점한 후보(EvaluateHanja)
+            var byName = tab.ToDictionary(n => n.Name);
+            var expected = HandTab(HandTop10(ranked, keywords), gender, c => byName.TryGetValue(c.Name, out var n) && n.EvaluateHanja != null).Select(c => c.Name).ToList();
+            Assert.True(expected.SequenceEqual(names), $"{label}: {string.Join(",", names)}");
+            Assert.Same(tab[0], r.TopPick!.Candidate);
+
+            // 같은 끝 음절 셋은 청한 이름이 끼었을 때만 — 청하지 않은 이름은 둘까지
+            foreach (var g in names.GroupBy(n => n[^1]).Where(g => g.Count() > 2))
+            {
+                overTwo++;
+                Assert.InRange(g.Count(n => !Asked(ranked.Single(c => c.Name == n), keywords)), 0, 2);
+            }
+        }
+        _out.WriteLine($"호출 {calls} · 예외가 없으면 청한 카드가 주는 호출 {plainLoses} · 청한 이름 때문에 셋이 넘는 끝 음절 {overTwo}");
+        Assert.True(plainLoses > 0 && overTwo > 0, "격자가 예외를 가르지 못함 — 입력을 다시 고를 것");
+    }
+
+    [Theory]
+    // 남아 + '맑음' → 키워드 한자로 채점한 영주(남 443·여 687)가 노트 없는 100명 이상 이름 가운데 1위 자격이 있는 최고점이다(하주 남 111·여 161 은 점수가 더 높아도 자격이 없다)
+    [InlineData("김", "2025-03-22")]
+    [InlineData("박", "2025-03-22")]
+    public async Task Smart_RequestedName_CanBeFirst_EvenIfOppositeGenderIsMore(string lastName, string birth)
+    {
+        var (_, smart, _) = Services();
+        var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, "male", keyword: "맑음"));
+        var tab = r.Categories.Single(c => c.Type == "standard").Names;
+        _out.WriteLine(string.Join(",", tab.Select(n => $"{n.Name}{n.Score}{(n.EvaluateHanja != null ? "*" : "")}")));
+        Assert.Equal("영주", tab[0].Name);
+        Assert.Same(tab[0], r.TopPick!.Candidate);
+        Assert.NotNull(tab[0].EvaluateHanja);
+        Assert.True(OppositeMore("영주", "male"));
+        // 예외가 아니면 1위를 내줄 이름이 목록에 있다 — 이 입력이 예외를 가른다
+        Assert.Contains(tab, n => n.GenderNote == null && !OppositeMore(n.Name, "male") && Side(n.Name, "male") >= 100);
+        // 키워드로 채점하지 않은 하주는 예외가 아니다 — 점수가 더 높아도 1위는 아니고, 바로 2위에 선다
+        Assert.Equal("하주", tab[1].Name);
+        Assert.Null(tab[1].EvaluateHanja);
+        Assert.True(tab[1].Score > tab[0].Score);
+    }
+
+    [Theory]
+    // 예외 없이 걸면 하나뿐인 음역 카드가 상위 10 에서 사라지는 요청(해리·루나)
+    [InlineData("박", "male", "2019-01-01", "Harry", "해리")]
+    [InlineData("박", "female", "2021-05-02", "Luna", "루나")]
+    public async Task Smart_EnglishName_TransliterationCardStays(string lastName, string gender, string birth, string english, string korean)
+    {
+        var (_, smart, ranker) = Services();
+        var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, gender, english: english));
+        var tab = r.Categories.Single(c => c.Type == "standard").Names;
+        Assert.Contains(ranker.Ranked.Take(10), c => c.Name == korean && c.EnglishEquivalent == english);
+        Assert.DoesNotContain(HandTop10(ranker.Ranked, ranker.Keywords, exemptAsked: false), c => c.Name == korean); // 예외가 없으면 빠지는 입력
+        Assert.Contains(tab, n => n.Name == korean);
+        Assert.Same(tab[0], r.TopPick!.Candidate);
+    }
+
     [Fact]
     public async Task Recommendations_ParentCards_Stay()
     {
         // POST /api/v1/recommendations 는 부모 기반 후보를 같은 랭킹에 합친다(/smart 는 넘기지 않는다) — 이 경로도 규칙 1 을 받는다
-        var (rec, ranker) = Services();
+        var (rec, _, ranker) = Services();
         int plainLoses = 0;
         foreach (var gender in new[] { "male", "female", "none" })
         foreach (var birth in new[] { "2019-01-01", "2021-05-02", "2023-09-01", "2025-12-31" })

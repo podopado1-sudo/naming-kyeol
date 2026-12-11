@@ -426,6 +426,7 @@ public class SmartRecommendationServiceTests
     /// 탭 UX 회귀: TopPick 은 standard(한자 이름) 카테고리에서 고른다 — 반대 성별 노트가 없고 요청 성별 출생이 100명 이상인 이름 가운데 최고점
     /// (2026-12-08 결정 2-1). 그런 이름이 없으면 옛 규칙(노트 없음 → 실명(출생 10명 이상) → 점수). 출생 수는 원자료(NameCounts)로 따로 센다.
     /// 옛 단언 'TopPick 점수 = standard 최고점'은 결정 2-1 뒤 덤프 654호출 중 남아 25·여아 10·무관 1호출에서 어긋난다(여아 10은 노트 있는 이름이 더 높은 호출로 전에도 그랬다).
+    /// 2026-12-11 사용자 결정: 그 앞에 '반대 성별이 더 많지 않은 이름'을 둔다 — 박·남아의 1위가 하주(남 111·여 161) 83점 → 준하(남 1,723·여 27) 80점.
     /// 김·무관은 옛 단언도 우연히 통과하던 입력이고, 박·남아(실제 사주 — 가짜 사주에서는 갈리는 입력을 찾지 못했다)는 문턱 밑 원선(남 40)이 최고점이라 규칙을 가른다.
     /// </summary>
     [Theory]
@@ -452,10 +453,13 @@ public class SmartRecommendationServiceTests
         long Requested(string name) => gender switch { "male" => Births(name).m, "female" => Births(name).f, _ => Births(name).m + Births(name).f };
         bool NoNote(SmartNameCandidateDto n) => string.IsNullOrEmpty(n.GenderNote);
         bool RealName(SmartNameCandidateDto n) => Births(n.Name).m + Births(n.Name).f >= 10;
+        bool OppositeMore(SmartNameCandidateDto n) => (gender == "male" && Births(n.Name).f > Births(n.Name).m) || (gender == "female" && Births(n.Name).m > Births(n.Name).f);
 
         // 앞 조건부터 보아 처음으로 비지 않은 묶음의 최고점이 TopPick
         var expectedPool = new[]
             {
+                scored.Where(n => NoNote(n) && !OppositeMore(n) && Requested(n.Name) >= 100),
+                scored.Where(n => NoNote(n) && !OppositeMore(n) && Requested(n.Name) >= 10),
                 scored.Where(n => NoNote(n) && Requested(n.Name) >= 100),
                 scored.Where(n => NoNote(n) && RealName(n)),
                 scored.Where(NoNote),
