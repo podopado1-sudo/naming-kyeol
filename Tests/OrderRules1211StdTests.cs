@@ -13,7 +13,7 @@ namespace NameForm.Tests;
 
 /// <summary>
 /// 추천 순서 규칙(2026-12-11 사용자 결정) 가운데 한자 이름(standard) 둘:
-///  · 규칙 1 — 상위 10 에 같은 끝 음절 2개까지(RankerEngine.SpreadLastSyllable — 순서만, 청한 이름은 밀지 않고, 실명 먼저 유지)
+///  · 규칙 1 — 상위 10 에 같은 끝 음절 2개까지(RankerEngine.SpreadLastSyllable — 순서만, 1위와 청한 이름은 밀지 않고, 실명 먼저 유지)
 ///  · 규칙 3 — 1위(= Top Pick)에서 반대 성별이 더 많은 이름 빼기(SmartRecommendationService.PickLead — 청한 이름 예외, 2위부터는 제 차례)
 /// 기대값은 검사 대상 함수를 쓰지 않고 손 표와 테스트 안의 손 셈으로 짓는다 — 출생 수는 NameGenderData 원자료. 규칙 전 순서는 랭커가 낸 목록(CapturingRanker)이다. 입력은 지어낸 값.
 /// </summary>
@@ -46,10 +46,13 @@ public class OrderRules1211StdTests
         Name = name, FinalScore = score, AestheticScore = score, SyllableHanja = new List<string?> { hanja, null }, EnglishEquivalent = english, NamingModel = model,
     };
 
-    private static string[] Spread(IReadOnlyCollection<string>? keywordHanja, params Candidate[] ranked)
+    private static string[] Spread(IReadOnlyCollection<string>? keywordHanja, params Candidate[] ranked) => SpreadWith(null, keywordHanja, ranked);
+
+    /// <summary><paramref name="tabLead"/> = /smart 탭의 1위가 될 이름(null 이면 주지 않는다).</summary>
+    private static string[] SpreadWith(string? tabLead, IReadOnlyCollection<string>? keywordHanja, params Candidate[] ranked)
     {
-        var result = RankerEngine.SpreadLastSyllable(ranked.ToList(), keywordHanja);
-        // 어느 목록이든: 거르지 않고 점수도 그대로(같은 후보 객체), 1위 그대로
+        var result = RankerEngine.SpreadLastSyllable(ranked.ToList(), keywordHanja, ranked.SingleOrDefault(c => c.Name == tabLead));
+        // 어느 목록이든: 거르지 않고 점수도 그대로(같은 후보 객체), 목록 1위 그대로
         Assert.Equal(ranked.Length, result.Count);
         Assert.Equal(ranked.Select(c => (c.Name, c.FinalScore)).OrderBy(x => x.Name, StringComparer.Ordinal), result.Select(c => (c.Name, c.FinalScore)).OrderBy(x => x.Name, StringComparer.Ordinal));
         Assert.Same(ranked[0], result[0]);
@@ -67,6 +70,20 @@ public class OrderRules1211StdTests
         Assert.Equal(new[] { "영주", "태유", "예주", "호성", "호선", "호정" },
             Spread(null, C("영주", 90), C("태유", 89), C("예주", 88), C("호성", 87), C("호선", 86), C("호정", 85)));
         Assert.Empty(RankerEngine.SpreadLastSyllable(new List<Candidate>()));
+    }
+
+    [Fact]
+    public void Spread_TabLead_IsCountedFirst_SoItStays()
+    {
+        // 탭 1위가 될 희주(앞의 영주·예주는 남아 탭에서 노트·출생 수로 내려가는 이름이라 치자)를 먼저 센다 — 희주가 남고 예주가 밀린다. '2개까지'는 그대로
+        Assert.Equal(new[] { "영주", "희주", "태유", "호성", "예주", "윤주" },
+            SpreadWith("희주", null, C("영주", 90), C("예주", 89), C("희주", 88), C("윤주", 87), C("태유", 86), C("호성", 85)));
+        // 목록 첫째와 탭 1위가 같은 이름이거나 끝 음절이 다르면 지키지 않을 때와 같다
+        Assert.Equal(new[] { "영주", "예주", "태유", "호성", "희주" }, SpreadWith("영주", null, C("영주", 90), C("예주", 89), C("희주", 88), C("태유", 86), C("호성", 85)));
+        Assert.Equal(new[] { "영주", "예주", "태유", "호성", "희주" }, SpreadWith("태유", null, C("영주", 90), C("예주", 89), C("희주", 88), C("태유", 86), C("호성", 85)));
+        // 탭 1위가 지은 이름(가주 — 노트 없는 실명이 하나도 없을 때)이어도 실명 줄이 먼저다 — 지은 이름 가운데에서만 밀리지 않는다
+        Assert.Equal(new[] { "영주", "예주", "희주", "가주", "호지" }, SpreadWith("가주", null, C("영주", 90), C("예주", 89), C("희주", 88), C("가주", 94), C("호지", 93)));
+        Assert.Equal(new[] { "영주", "예주", "희주", "호지", "가주" }, SpreadWith(null, null, C("영주", 90), C("예주", 89), C("희주", 88), C("가주", 94), C("호지", 93)));
     }
 
     [Fact]
@@ -112,8 +129,12 @@ public class OrderRules1211StdTests
         };
         Assert.All(ranked.Where(c => c.Name is not ("해잔" or "한리")), c => Assert.True(Real(c.Name), c.Name));
         Assert.Equal(new[] { "영주", "예주", "태유", "호성", "준하", "은재", "지우", "서준", "해선", "해잔", "민서", "희주", "윤주", "한리" }, Spread(sea, ranked));
-        // 실명이 하나도 없을 때도 1위는 그대로(Spread 가 함께 단언)
+        // 실명이 하나도 없고 자리를 받은 키워드 후보 둘이 목록 1위와 같은 끝 음절이어도 1위는 그대로(Spread 가 함께 단언) — 키워드 후보를 먼저 세면 한리가 맨 뒤로 갔다
+        Assert.All(new[] { "뷁리", "쀍리" }, n => Assert.Null(NameGenderData.NameCounts(n, 1)));
         Assert.Equal(new[] { "한리", "해잔", "호지" }, Spread(sea, C("한리", 99), C("해잔", 82, "海"), C("호지", 80)));
+        Assert.Equal(new[] { "한리", "뷁리", "쀍리", "호지" }, Spread(sea, C("한리", 99), C("뷁리", 82, "海"), C("쀍리", 81, "海"), C("호지", 80)));
+        // 탭 1위(호지)를 따로 주어도 목록 1위는 함께 지킨다
+        Assert.Equal(new[] { "한리", "뷁리", "쀍리", "호지" }, SpreadWith("호지", sea, C("한리", 99), C("뷁리", 82, "海"), C("쀍리", 81, "海"), C("호지", 80)));
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -183,6 +204,23 @@ public class OrderRules1211StdTests
     }
 
     [Fact]
+    public void Lead_FromRankedCandidates_IsTheTabLead()
+    {
+        // 자르기 전 랭커 목록에서 고르는 1위(규칙 1 이 지키는 이름)와 탭의 1위가 같은 판정이다 — 노트·점수·청한 이름·출생 수
+        void Same(string expected, string gender, string[] asked, params (string Name, int Score)[] list)
+        {
+            Assert.Equal(expected, SmartRecommendationService.PickLead(list.Select(x => C(x.Name, x.Score)), gender, c => asked.Contains(c.Name))!.Name);
+            Assert.Equal(expected, Tab(gender, list.Select(x => N(x.Name, x.Score, NamingPrinciples.GenderLeanLabel(x.Name, gender), asked.Contains(x.Name))).ToArray())[0]);
+        }
+        Assert.NotNull(NamingPrinciples.GenderLeanLabel("하은", "male"));
+        Same("태유", "male", Array.Empty<string>(), ("하은", 95), ("하주", 90), ("호선", 87), ("태유", 88)); // 노트 있는 하은·여자가 더 많은 하주는 아니고, 남은 둘은 점수순
+        Same("하주", "male", new[] { "하은", "하주" }, ("하은", 95), ("하주", 90), ("호선", 87), ("태유", 88)); // 청한 하주는 자격이 있고, 청한 하은은 노트 때문에 아니다
+        Same("원선", "male", Array.Empty<string>(), ("하주", 90), ("한리", 89), ("원선", 80)); // 셋째 갈래
+        Same("하은", "none", Array.Empty<string>(), ("하은", 95), ("하주", 90), ("태유", 88));
+        Assert.Null(SmartRecommendationService.PickLead(Array.Empty<Candidate>(), "male", _ => false));
+    }
+
+    [Fact]
     public void RequestedFlag_IsNotInJson()
     {
         var json = JsonSerializer.Serialize(N("하주", 90, requested: true), new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -229,18 +267,24 @@ public class OrderRules1211StdTests
            || (c.SyllableHanja?.Any(h => h != null && keywords.Contains(h)) ?? false);
 
     /// <summary>규칙 1 손 셈 — 실명·음역·부모 이름과 이미 상위 10 에 든 청한 이름을 먼저, 그 안에서 같은 끝 음절 셋째부터 뒤로(청한 이름은 빼고), 지은 이름은 맨 뒤.
+    /// 목록 첫째와 규칙 전 상위 10 으로 세운 탭의 1위(<see cref="HandTab"/> — <paramref name="askedLead"/> 는 1위 예외인 청한 이름)는 미리 한 자리씩 맡아 둔다.
     /// 키워드가 있으면 뽑힌 10개를 실명 → 미루지 않은 것 → 점수 → 미학 → 원래 차례로 다시 세운다.</summary>
-    private static List<Candidate> HandTop10(List<Candidate> ranked, IReadOnlyCollection<string> keywords, bool exemptAsked = true)
+    private static List<Candidate> HandTop10(List<Candidate> ranked, IReadOnlyCollection<string> keywords, string gender, Func<Candidate, bool> askedLead,
+        bool exemptAsked = true, bool holdLead = true)
     {
         bool Front(Candidate c) => Real(c.Name) || !string.IsNullOrEmpty(c.EnglishEquivalent) || !string.IsNullOrEmpty(c.NamingModel);
+        var held = new HashSet<Candidate> { ranked[0] };
+        if (holdLead) held.Add(HandTab(ranked.Take(10).ToList(), gender, askedLead)[0]);
         var index = ranked.Select((c, i) => (c, i)).ToDictionary(x => x.c, x => x.i);
         var seen = new Dictionary<char, int>();
         var late = new HashSet<Candidate>();
         var order = new List<Candidate>();
         foreach (var group in ranked.GroupBy(c => Front(c) || (index[c] < 10 && Asked(c, keywords)) ? 0 : 1).OrderBy(g => g.Key))
         {
+            foreach (var c in group.Where(held.Contains)) seen[c.Name[^1]] = seen.GetValueOrDefault(c.Name[^1]) + 1;
             foreach (var c in group)
             {
+                if (held.Contains(c)) { order.Add(c); continue; }
                 int n = seen.GetValueOrDefault(c.Name[^1]);
                 if (n >= 2 && !(exemptAsked && Asked(c, keywords))) { late.Add(c); continue; }
                 seen[c.Name[^1]] = n + 1;
@@ -284,12 +328,14 @@ public class OrderRules1211StdTests
     public async Task Smart_Standard_Grid_MatchesHandOrder()
     {
         var (_, smart, ranker) = Services();
-        int calls = 0, baseThree = 0, leadMoved = 0, oldOpposite = 0, third = 0, shortage = 0;
+        int calls = 0, baseThree = 0, leadMoved = 0, oldOpposite = 0, oldLeadGone = 0, heldMatters = 0, third = 0, shortage = 0;
         var cases = (from s in new[] { "김", "이", "박", "정", "탁", "남궁" }
                      from g in new[] { "male", "female", "none" }
                      from b in new[] { "2025-03-02", "2026-01-20", "2019-01-01", "2021-05-02", "2023-11-20" }
                      select (s, g, b, "neutral"))
-            .Concat(from g in new[] { "male", "female", "none" } from t in new[] { "soft", "strong" } from b in new[] { "2025-03-02", "2020-08-20" } select ("최", g, b, t));
+            .Concat(from g in new[] { "male", "female", "none" } from t in new[] { "soft", "strong" } from b in new[] { "2025-03-02", "2020-08-20" } select ("최", g, b, t))
+            // 박 2025-12-31: 1위에서 내려간 은재가 '-재' 셋째라 상위 10 밖 · 김 2020-07-22: 셋째 갈래(1위 이선 남 99·여 79)
+            .Concat(new[] { ("박", "male", "2025-12-31", "neutral"), ("김", "male", "2020-07-22", "soft") });
         foreach (var (lastName, gender, birth, tone) in cases)
         {
             var label = $"{lastName}/{gender}/{birth}/{tone}";
@@ -301,7 +347,7 @@ public class OrderRules1211StdTests
 
             Assert.Equal(10, names.Count);
             Assert.Same(tab[0], r.TopPick!.Candidate);
-            var top = HandTop10(ranked, ranker.Keywords);
+            var top = HandTop10(ranked, ranker.Keywords, gender, _ => false);
             Assert.True(HandTab(top, gender, _ => false).Select(c => c.Name).SequenceEqual(names), $"{label}: {string.Join(",", names)}");
             // 카드 점수는 랭커가 매긴 값 그대로
             Assert.All(tab, n => Assert.Equal(ranked.Single(c => c.Name == n.Name).FinalScore, n.Score));
@@ -313,11 +359,16 @@ public class OrderRules1211StdTests
                 Assert.All(ranked.Where(c => Real(c.Name) && !names.Contains(c.Name)), c => Assert.True(names.Count(n => n[^1] == c.Name[^1]) >= 2, $"{label}: {c.Name} 이 남는데 같은 끝 음절 셋 — {string.Join(",", names)}"));
             }
             if (MaxSameLast(ranked.Take(10).Select(c => c.Name)) > 2) baseThree++;
-            // 규칙 전 상위 10 의 첫째·둘째는 모두 남는다(빠지는 것은 셋째부터)
-            Assert.All(ranked.Take(10).GroupBy(c => c.Name[^1]).SelectMany(g => g.Take(2)), c => Assert.Contains(c.Name, names));
+            // 규칙 1 은 화면의 1위를 바꾸지 않는다 — 규칙 전 상위 10 으로 세운 탭의 1위 = 실제 1위
+            var before = ranked.Take(10).ToList();
+            var lead = HandTab(before, gender, _ => false)[0].Name;
+            Assert.True(lead == names[0], $"{label}: 규칙 전 1위 {lead} → {string.Join(",", names)}");
+            if (HandTop10(ranked, ranker.Keywords, gender, _ => false, holdLead: false).All(c => c.Name != lead)) heldMatters++;
+            // 규칙 전 상위 10 의 끝 음절마다 둘은 남는다(1위와 목록 첫째를 먼저 세고, 그다음은 앞에서부터)
+            Assert.All(before.GroupBy(c => c.Name[^1]).SelectMany(g => g.OrderByDescending(c => c.Name == lead || c == ranked[0]).Take(2)), c => Assert.Contains(c.Name, names));
 
             // 규칙 3 — 남아·여아 1위가 반대 성별 우세면 대안(노트 없고 요청 성별이 적지 않은 실명)이 목록에 하나도 없어야 한다
-            var oldLead = HandTab(top, gender, _ => false, dropOpposite: false)[0].Name;
+            var oldLead = HandTab(before, gender, _ => false, dropOpposite: false)[0].Name;
             if (OppositeMore(oldLead, gender)) oldOpposite++;
             if (OppositeMore(names[0], gender))
                 Assert.DoesNotContain(tab, n => n.GenderNote == null && !OppositeMore(n.Name, gender) && Side(n.Name, gender) >= 10);
@@ -326,12 +377,40 @@ public class OrderRules1211StdTests
             {
                 leadMoved++;
                 Assert.True(OppositeMore(oldLead, gender), label);
-                Assert.InRange(names.IndexOf(oldLead), 1, 2); // 1위에서 빠진 100명 이상 이름은 바로 아래
+                if (names.Contains(oldLead)) Assert.InRange(names.IndexOf(oldLead), 1, 2); // 1위에서 빠진 100명 이상 이름은 바로 아래
+                else
+                {
+                    oldLeadGone++; // 이제 1위가 아니므로 다른 이름처럼 규칙 1 을 받는다 — 같은 끝 음절이 이미 둘일 때만 빠진다
+                    Assert.Equal(2, names.Count(n => n[^1] == oldLead[^1]));
+                }
             }
             if (gender != "none" && Side(names[0], gender) < 100) third++;
         }
-        _out.WriteLine($"호출 {calls} · 규칙 전 같은 끝 음절 셋 이상 {baseThree} · 실명 부족 {shortage} · 옛 1위 반대 성별 우세 {oldOpposite} · 1위 바뀜 {leadMoved} · 1위가 100명 미만 {third}");
-        Assert.True(baseThree > 10 && oldOpposite > 5 && leadMoved == oldOpposite, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
+        _out.WriteLine($"호출 {calls} · 규칙 전 같은 끝 음절 셋 이상 {baseThree} · 실명 부족 {shortage} · 옛 1위 반대 성별 우세 {oldOpposite} · 1위 바뀜 {leadMoved}(그 이름이 상위 10 밖 {oldLeadGone}) · 1위를 지키지 않으면 1위가 빠지는 호출 {heldMatters} · 1위가 100명 미만 {third}");
+        Assert.True(baseThree > 10 && oldOpposite > 5 && leadMoved == oldOpposite && oldLeadGone > 0 && heldMatters > 0 && third > 0, "격자가 규칙을 가르지 못함 — 입력을 다시 고를 것");
+    }
+
+    [Theory]
+    // 같은 끝 음절을 앞에서부터만 세면 화면의 1위가 상위 10 밖으로 나가던 입력(2026-12-11 반박 검토) — 앞 넷의 1위는 규칙을 넣기 전 코드의 Top Pick 그대로다
+    [InlineData("탁", "female", "2019-04-14", "soft", null, "소하")]
+    [InlineData("강", "female", "2020-11-02", "soft", null, "수안")]
+    [InlineData("제갈", "female", "2020-11-02", "soft", null, "수안")]
+    [InlineData("이", "male", "2019-10-12", "neutral", "하늘", "현재")]
+    // 규칙 3 이 하주·영주(여자가 더 많은 이름)를 1위에서 빼고 고른 한주(남 254·여 108)를 규칙 1 이 다시 밀어내지 않는다
+    [InlineData("이", "male", "2025-03-22", "neutral", null, "한주")]
+    public async Task Smart_FirstPlace_IsNotPushedOutBySameLastSyllable(string lastName, string gender, string birth, string tone, string? keyword, string first)
+    {
+        var (_, smart, ranker) = Services();
+        var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, gender, tone, keyword));
+        var tab = r.Categories.Single(c => c.Type == "standard").Names;
+        _out.WriteLine(string.Join(",", tab.Select(n => $"{n.Name}{n.Score}")));
+        Assert.Equal(first, tab[0].Name);
+        Assert.Same(tab[0], r.TopPick!.Candidate);
+        Assert.False(OppositeMore(first, gender));
+        Assert.True(MaxSameLast(tab.Select(n => n.Name)) <= 2);
+        // 입력이 규칙을 가른다 — 랭커 목록에서 같은 끝 음절의 이름 둘이 앞에 있다
+        var same = ranker.Ranked.Take(10).Where(c => c.Name[^1] == first[^1]).Select(c => c.Name).ToList();
+        Assert.True(same.IndexOf(first) >= 2, string.Join(",", same));
     }
 
     [Fact]
@@ -355,13 +434,14 @@ public class OrderRules1211StdTests
             // 규칙을 끈 상위 10 의 청한 카드는 모두 남는다
             var askedBefore = ranked.Take(10).Where(c => Asked(c, keywords)).Select(c => c.Name).ToList();
             Assert.All(askedBefore, n => Assert.True(names.Contains(n), $"{label}: 청한 {n} 이 빠짐 — {string.Join(",", names)}"));
-            if (HandTop10(ranked, keywords, exemptAsked: false).Count(c => Asked(c, keywords)) < askedBefore.Count) plainLoses++;
-
-            // 1위 예외는 키워드 한자로 채점한 후보(EvaluateHanja)
+            // 1위 예외는 키워드 한자로 채점한 후보(EvaluateHanja — 청한 카드는 위에서 모두 탭에 남았으니 탭에 없는 이름은 아니다)
             var byName = tab.ToDictionary(n => n.Name);
-            var expected = HandTab(HandTop10(ranked, keywords), gender, c => byName.TryGetValue(c.Name, out var n) && n.EvaluateHanja != null).Select(c => c.Name).ToList();
+            bool AskedLead(Candidate c) => byName.TryGetValue(c.Name, out var n) && n.EvaluateHanja != null;
+            if (HandTop10(ranked, keywords, gender, AskedLead, exemptAsked: false).Count(c => Asked(c, keywords)) < askedBefore.Count) plainLoses++;
+            var expected = HandTab(HandTop10(ranked, keywords, gender, AskedLead), gender, AskedLead).Select(c => c.Name).ToList();
             Assert.True(expected.SequenceEqual(names), $"{label}: {string.Join(",", names)}");
             Assert.Same(tab[0], r.TopPick!.Candidate);
+            Assert.Equal(HandTab(ranked.Take(10).ToList(), gender, AskedLead)[0].Name, names[0]); // 규칙 1 은 화면의 1위를 바꾸지 않는다
 
             // 같은 끝 음절 셋은 청한 이름이 끼었을 때만 — 청하지 않은 이름은 둘까지
             foreach (var g in names.GroupBy(n => n[^1]).Where(g => g.Count() > 2))
@@ -380,7 +460,7 @@ public class OrderRules1211StdTests
     [InlineData("박", "2025-03-22")]
     public async Task Smart_RequestedName_CanBeFirst_EvenIfOppositeGenderIsMore(string lastName, string birth)
     {
-        var (_, smart, _) = Services();
+        var (_, smart, ranker) = Services();
         var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, "male", keyword: "맑음"));
         var tab = r.Categories.Single(c => c.Type == "standard").Names;
         _out.WriteLine(string.Join(",", tab.Select(n => $"{n.Name}{n.Score}{(n.EvaluateHanja != null ? "*" : "")}")));
@@ -394,6 +474,31 @@ public class OrderRules1211StdTests
         Assert.Equal("하주", tab[1].Name);
         Assert.Null(tab[1].EvaluateHanja);
         Assert.True(tab[1].Score > tab[0].Score);
+        // 규칙 1 이 먼저 세어 지키는 이름도 이 영주다 — 청한 이름인 줄 모르면 한주(남 254·여 108)를 1위로 알고 지켜 '-주'가 셋이 된다(김)
+        bool AskedLead(Candidate c) => tab.Any(n => n.Name == c.Name && n.EvaluateHanja != null);
+        Assert.Equal(HandTab(HandTop10(ranker.Ranked, ranker.Keywords, "male", AskedLead), "male", AskedLead).Select(c => c.Name), tab.Select(n => n.Name));
+        Assert.Equal(2, tab.Count(n => n.Name.EndsWith('주')));
+    }
+
+    [Theory]
+    // 남아 + Ryan → 리안(남 1,047·여 2,298, 70% 밑이라 노트는 없다) — 넣은 영어 이름의 음역도 직접 청한 이름이라 1위 자격 그대로
+    [InlineData("권", "2022-08-04")]
+    [InlineData("김", "2022-05-30")]
+    public async Task Smart_EnglishName_CanBeFirst_EvenIfOppositeGenderIsMore(string lastName, string birth)
+    {
+        var (_, smart, ranker) = Services();
+        var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, "male", "soft", english: "Ryan"));
+        var tab = r.Categories.Single(c => c.Type == "standard").Names;
+        _out.WriteLine(string.Join(",", tab.Select(n => $"{n.Name}{n.Score}")));
+        Assert.Equal("리안", tab[0].Name);
+        Assert.Same(tab[0], r.TopPick!.Candidate);
+        Assert.Equal((1047L, 2298L), Raw("리안"));
+        Assert.Null(tab[0].GenderNote);
+        // 키워드가 아니라 음역이라서 예외다
+        Assert.Null(tab[0].EvaluateHanja);
+        Assert.Equal("Ryan", ranker.Ranked.Single(c => c.Name == "리안").EnglishEquivalent);
+        // 예외가 아니면 1위를 내줄 이름이 목록에 있다 — 이 입력이 예외를 가른다
+        Assert.Contains(tab, n => n.GenderNote == null && !OppositeMore(n.Name, "male") && Side(n.Name, "male") >= 100);
     }
 
     [Theory]
@@ -406,7 +511,7 @@ public class OrderRules1211StdTests
         var r = await smart.GenerateSmartRecommendationsAsync(Request(lastName, birth, gender, english: english));
         var tab = r.Categories.Single(c => c.Type == "standard").Names;
         Assert.Contains(ranker.Ranked.Take(10), c => c.Name == korean && c.EnglishEquivalent == english);
-        Assert.DoesNotContain(HandTop10(ranker.Ranked, ranker.Keywords, exemptAsked: false), c => c.Name == korean); // 예외가 없으면 빠지는 입력
+        Assert.DoesNotContain(HandTop10(ranker.Ranked, ranker.Keywords, gender, c => c.EnglishEquivalent != null, exemptAsked: false), c => c.Name == korean); // 예외가 없으면 빠지는 입력
         Assert.Contains(tab, n => n.Name == korean);
         Assert.Same(tab[0], r.TopPick!.Candidate);
     }
@@ -426,11 +531,11 @@ public class OrderRules1211StdTests
                 FatherSurname = "김", FatherName = "민수", MotherSurname = "이", MotherName = "서연",
             });
             var names = r.TopCandidates.Select(c => c.Name).ToList();
-            Assert.Equal(HandTop10(ranker.Ranked, ranker.Keywords).Select(c => c.Name), names);
+            Assert.Equal(HandTop10(ranker.Ranked, ranker.Keywords, gender, _ => false).Select(c => c.Name), names);
             Assert.Equal(ranker.Ranked[0].Name, names[0]);
             var parents = ranker.Ranked.Take(10).Where(c => c.NamingModel != null).Select(c => c.Name).ToList();
             Assert.All(parents, n => Assert.Contains(n, names));
-            if (HandTop10(ranker.Ranked, ranker.Keywords, exemptAsked: false).Count(c => c.NamingModel != null) < parents.Count) plainLoses++;
+            if (HandTop10(ranker.Ranked, ranker.Keywords, gender, _ => false, exemptAsked: false).Count(c => c.NamingModel != null) < parents.Count) plainLoses++;
         }
         Assert.True(plainLoses > 0, "예외가 없으면 부모 카드가 주는 입력이 없어 이 테스트가 예외를 보지 못한다");
     }

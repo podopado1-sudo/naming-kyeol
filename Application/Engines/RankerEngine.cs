@@ -146,24 +146,37 @@ public class RankerEngine : IRankerEngine
 
     /// <summary>
     /// 상위 10 에 같은 끝 음절을 2개까지(2026-12-11 사용자 결정 — 결정-1208.md 2-2). 랭킹 끝(<see cref="RankCandidatesAsync"/> — 키워드 자리 보장 뒤) 목록을 앞에서부터 보며
-    /// 같은 끝 음절 셋째부터 뒤로 미룬다(<see cref="SyllableSpread"/>). 순서만 바꾼다 — 개수·점수·1위 그대로.
+    /// 같은 끝 음절 셋째부터 뒤로 미룬다(<see cref="SyllableSpread"/>). 순서만 바꾼다 — 개수·점수 그대로.
     /// 2019~2025 고른 100날짜 11,700호출에서 상위 10 에 같은 끝 음절이 셋 이상인 호출이 43%였다('-주' 14%).
+    /// <para>· <b>1위는 그대로</b> — 화면의 1위는 목록 첫째가 아닐 수 있다(/smart 탭은 성별 노트·출생 수로 다시 세운다). 그래서 목록 첫째와 탭 1위가 될 이름(<paramref name="tabLead"/>)을
+    /// 먼저 세어 둔다. 앞에서부터만 세면 어차피 탭 아래로 갈 이름이 두 자리를 먼저 써서 1위가 상위 10 밖으로 나간다(탁·여아 2019-04-14 soft: 나하·영하가 '-하'를 채워 1위 소하가 빠졌다 —
+    /// 11,700호출에서 16회).</para>
     /// <para>· 청한 후보(<see cref="IsRequested"/>)는 미루지 않고 세기만 한다 — 그대로 걸면 키워드 카드가 준 요청이 17%, 하나뿐인 음역 카드가 사라진 요청이 8건이었다.
     /// 그래서 청한 이름까지 합치면 셋이 넘을 수 있다.</para>
     /// <para>· 실명 먼저(K4)를 지킨다 — 앞 줄에서 미룬 이름은 뒤 줄(실명 아닌 지은 이름)보다 앞이다. 실명이 모자라면 같은 끝 음절이 셋이 되어도 지은 이름으로 채우지 않는다.</para>
     /// <para>· 키워드 자리 보장으로 상위 10 에 올라온 실명 아닌 키워드 후보는 그 자리를 지키고, 상위 10 안은 다시 앞 줄 → 점수순으로 세운다(<see cref="ReserveKeywordSlots"/> 와 같은 꼴 —
     /// 안 하면 점수 하한으로 올린 카드가 새로 든 더 높은 점수의 실명보다 앞에 선다).</para>
     /// </summary>
-    public static List<Candidate> SpreadLastSyllable(List<Candidate> ranked, IReadOnlyCollection<string>? keywordHanja = null)
+    /// <param name="tabLead"><paramref name="ranked"/> 앞 10개로 세운 /smart 탭의 1위(SmartRecommendationService.PickLead). 주지 않으면 목록 첫째만 지킨다.</param>
+    public static List<Candidate> SpreadLastSyllable(List<Candidate> ranked, IReadOnlyCollection<string>? keywordHanja = null, Candidate? tabLead = null)
     {
+        if (ranked.Count == 0) return new List<Candidate>();
         bool Requested(Candidate c) => IsRequested(c, keywordHanja);
         var keys = new Func<Candidate, string>[] { c => SyllableSpread.Last(c.Name) };
         var counter = new SyllableSpread.Counter();
+        var firsts = new[] { tabLead ?? ranked[0], ranked[0] }.Distinct().ToList();
+
+        // 지킬 1위를 먼저 세고 나머지를 차례로 센다 — 실은 것의 차례는 목록 그대로
+        (List<Candidate> Kept, List<Candidate> Deferred) Split(List<Candidate> group)
+        {
+            var (kept, deferred) = SyllableSpread.Split(firsts.Where(group.Contains).Concat(group.Except(firsts)), keys, counter, c => Requested(c) || firsts.Contains(c));
+            return (group.Where(kept.Contains).ToList(), deferred);
+        }
 
         // 앞 줄 + 이미 상위 10 자리를 받은 청한 후보 / 나머지(실명 아닌 지은 이름) — 끝 음절은 이어서 센다
-        var lead = ranked.Where((c, i) => IsFrontTier(c) || (i < KeywordTopWindow && Requested(c))).ToList();
-        var (kept, deferred) = SyllableSpread.Split(lead, keys, counter, Requested);
-        var (backKept, backDeferred) = SyllableSpread.Split(ranked.Except(lead), keys, counter, Requested);
+        var front = ranked.Where((c, i) => IsFrontTier(c) || (i < KeywordTopWindow && Requested(c))).ToList();
+        var (kept, deferred) = Split(front);
+        var (backKept, backDeferred) = Split(ranked.Except(front).ToList());
         var spread = kept.Concat(deferred).Concat(backKept).Concat(backDeferred).ToList();
         if (keywordHanja is not { Count: > 0 }) return spread; // 키워드가 없으면 이미 앞 줄 → 점수순이다
 
