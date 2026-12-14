@@ -114,7 +114,9 @@ test("설명 글·결과에 쓰지 않는 문장 — 운세 단정·사람 검�
 test("sitemap 에 /ohaeng(보조 도구 0.7) — 바뀐 화면만 자기 lastModified", () => {
   const src = read("src", "app", "sitemap.ts");
   assert.match(src, /\{ path: "ohaeng", priority: 0\.7, changeFrequency: "monthly", lastModified: "\d{4}-\d{2}-\d{2}" \}/);
-  assert.match(src, /lastModified: r\.lastModified \? new Date\(r\.lastModified\) : lastModified,/);
+  // 2026-12-14: 줄마다 날짜를 정하는 식이 routeLastModified 로 옮겼다(/name 인덱스만 최근 코호트 개방일로 올림 — tests/drip-resume-1214.test.mjs)
+  assert.match(src, /const own = r\.lastModified \? new Date\(r\.lastModified\) : lastModified;/);
+  assert.match(src, /lastModified: routeLastModified\(r\),/);
 });
 
 test("/method '자원오행 보완' 카드에서 /ohaeng 으로", () => {

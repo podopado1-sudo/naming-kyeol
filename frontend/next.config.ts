@@ -128,13 +128,34 @@ function compatHanjaRedirects() {
   });
 }
 
+/**
+ * 드립 게이트 기준일(KST 날짜) — 빌드 시작 시 1회 계산해 env 로 전 워커에 같은 값을 넣는다
+ * (name-seo.ts 가 소비. 워커별 재평가 시 KST 자정을 걸친 빌드에서 라우트 간 불일치).
+ *
+ * 로컬 빌드는 셸의 NEXT_BUILD_DATE_KST(YYYY-MM-DD)로 날짜를 고정할 수 있다(2026-12-14 — 드립 재개 결정 때).
+ * 2026-12-27 부터 일요일마다 코호트가 열리므로, 전후 빌드 비교(HTML diff·쪽수)가 일요일을 걸치면
+ * 고친 것과 무관한 새 이름 쪽·형제 목록·/name 인덱스·sitemap 차이가 섞인다 — 두 빌드에 같은 날짜를 준다.
+ * 옛 코드는 셸 값을 덮어써 문서의 `NEXT_BUILD_DATE_KST=… npx next build` 가 날짜를 고정하지 못했다.
+ * Vercel 빌드(VERCEL 환경변수)는 값이 있어도 늘 오늘(KST) — 운영 드립이 멈추지 않게.
+ */
+function buildDateKst(): string {
+  const today = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const pinned = process.env.NEXT_BUILD_DATE_KST?.trim();
+  if (!pinned) return today;
+  if (process.env.VERCEL) {
+    if (pinned !== today) console.warn(`[드립 게이트] Vercel 빌드라 NEXT_BUILD_DATE_KST=${pinned} 를 쓰지 않고 오늘(KST ${today})로 빌드합니다`);
+    return today;
+  }
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(pinned) ? Date.parse(`${pinned}T00:00:00Z`) : Number.NaN;
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== pinned) throw new Error(`NEXT_BUILD_DATE_KST 는 달력에 있는 YYYY-MM-DD 날짜여야 합니다: ${pinned}`);
+  if (pinned !== today) console.warn(`[드립 게이트] 기준일을 ${pinned} 로 고정해 빌드합니다(오늘 KST ${today})`);
+  return pinned;
+}
+
 const nextConfig: NextConfig = {
-  // 드립 게이트 기준일 — 빌드 시작 시 1회 계산해 전 워커에 동일 값 주입.
-  // (name-seo.ts가 소비. 워커별 재평가 시 KST 자정을 걸친 빌드에서 라우트 간 불일치)
+  // 드립 게이트 기준일 — 위 buildDateKst(로컬은 셸 값으로 고정 가능, Vercel 은 늘 오늘)
   env: {
-    NEXT_BUILD_DATE_KST: new Date(Date.now() + 9 * 3600 * 1000)
-      .toISOString()
-      .slice(0, 10),
+    NEXT_BUILD_DATE_KST: buildDateKst(),
   },
   async redirects() {
     return [

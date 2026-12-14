@@ -61,7 +61,7 @@ const ROUTES: Array<{
   // 한자 사전 인덱스
   { path: "hanja", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-26 인덱스에 이름 평가 한 줄(HanjaEvaluateLine), 11-27 머리말 글자 수
 
-  // 이름 뜻 사전 인덱스
+  // 이름 뜻 사전 인덱스 — lastmod 는 아래 sitemap() 이 가장 최근 코호트 개방일로 올린다
   { path: "name", priority: 0.8, changeFrequency: "weekly" },
 ];
 
@@ -71,9 +71,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // 도메인 단위로 무시하게 된다. 드립 이름은 아래에서 자기 개방일(pa)을 쓴다.
   const lastModified = new Date("2026-09-03");
 
+  // 공개된 드립 이름(개방일 오름차순) — 아래 dripRoutes 와 /name 인덱스 lastmod 가 함께 쓴다
+  const dripNames = getPublishedDripNames();
+  // /name 인덱스의 '새로 실린 이름'·'인기 이름 N개'는 코호트가 열릴 때마다 바뀐다 — 그 쪽 lastmod 는
+  // 가장 최근에 열린 코호트의 개방일(그 줄의 날짜보다 늦을 때만). 옛 사이트맵은 9/06~10/25 드립 내내 공통 날짜에 머물렀다
+  // (2026-12-14 드립 재개 결정 때 — tests/drip-resume-1214.test.mjs).
+  const latestDripDate = dripNames.length ? new Date(dripNames[dripNames.length - 1].publishedAt) : null;
+  const routeLastModified = (r: (typeof ROUTES)[number]): Date => {
+    const own = r.lastModified ? new Date(r.lastModified) : lastModified;
+    return r.path === "name" && latestDripDate && latestDripDate > own ? latestDripDate : own;
+  };
+
   const staticRoutes: MetadataRoute.Sitemap = ROUTES.map((r) => ({
     url: r.path ? `${SITE_URL}/${r.path}` : SITE_URL,
-    lastModified: r.lastModified ? new Date(r.lastModified) : lastModified,
+    lastModified: routeLastModified(r),
     changeFrequency: r.changeFrequency,
     priority: r.priority,
   }));
@@ -110,7 +121,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // 드립 이름은 전부 rank 3,306 이하라 위 상위 1,000과 겹치지 않고, 인기 최하위
   // 꼬리라 내부링크(첫 음절 형제 top-12)에도 대부분 못 실린다 — 사이트맵이
   // 유일한 크롤 발견 경로다 (미등재 시 코호트 78%가 오펀 페이지, 2026-09-03 리뷰).
-  const dripRoutes: MetadataRoute.Sitemap = getPublishedDripNames().map(
+  const dripRoutes: MetadataRoute.Sitemap = dripNames.map(
     ({ name, publishedAt }) => ({
       url: `${SITE_URL}/name/${encodeURIComponent(name)}`,
       lastModified: new Date(publishedAt),
