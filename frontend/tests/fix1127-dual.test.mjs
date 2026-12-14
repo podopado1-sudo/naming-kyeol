@@ -151,7 +151,7 @@ function forbiddenAcrossSurname(surname, ko) {
 /**
  * 영어 이름을 비운 기본 목록에서 서버가 이 한글 표기를 빼는가 — DualNameEngine.DefaultListRejectReason 을 서버 자료로 다시 센다:
  * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(성과 같은 첫 글자(2026-12-11 — 이 + 이안)·두 글자 이상 금칙어 이름 안·성 경계(표기와 소리),
- * 악명 성명·성명 전체 낱말(성별 한정)·세 글자 이상 이름이 알려진 성명으로 시작(2026-12-14)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
+ * 악명 성명·성명 전체 낱말(성별 한정)·세 글자 이상 이름이 알려진 성명·막는 성명으로 시작(2026-12-14)·막는 성 경계 쌍·세 글자 이상 이름이 성명 전체 낱말로 시작(같은 날 둘째 결정)) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
  */
 function defaultListRejected(surname, ko, gender) {
   if (!TRANSLIT_EXCEPTIONS.has(ko) && WORD_TABLE.has(ko)) return true;
@@ -161,9 +161,12 @@ function defaultListRejected(surname, ko, gender) {
   const full = surname + ko;
   if (FULL_NAME_BLOCK.has(full)) return true;
   if (FULL_NAME_WORDS.has(full) && [null, gender].includes(FULL_NAME_WORDS.get(full))) return true;
-  // SurnameBoundaryData.StartsWithKnownFullName — 세 글자 이상 이름이 널리 알려진 성명으로 시작(박 + 나래솔 — 두 글자 박나래는 통과)
-  if (ko.length >= 3 && KNOWN_FULL_NAMES.has(surname + ko.slice(0, 2))) return true;
+  // SurnameBoundaryData.StartsWithKnownFullName — 세 글자 이상 이름이 널리 알려진 성명이나 막는 성명(대통령·악명 인물)으로 시작(박 + 나래솔·박 + 정희X — 두 글자 박나래는 통과)
+  const head = surname + ko.slice(0, 2);
+  if (ko.length >= 3 && (KNOWN_FULL_NAMES.has(head) || FULL_NAME_BLOCK.has(head))) return true;
   if (BOUNDARY_WORDS.some((b) => b.surname === surname && ko.startsWith(b.prefix))) return true;
+  // SurnameBoundaryData.StartsWithFullNameWord — 세 글자 이상 이름이 성명 전체 낱말로 시작(이 + 태원수 — 2026-12-14 둘째 결정, 성별 한정 항목은 그 성별만)
+  if (ko.length >= 3 && FULL_NAME_WORDS.has(head) && [null, gender].includes(FULL_NAME_WORDS.get(head))) return true;
   if (ko.endsWith("자")) return true;
   if ((gender === "male" || gender === "female") && ko.length === 2) {
     const c = GENDER_NAMES[ko];
@@ -335,6 +338,11 @@ test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 —
   assert.equal(defaultListRejected("박", "나래솔", "none"), true, "박 + 나래솔 [박나래 + 솔]");
   assert.equal(defaultListRejected("박", "나래", "none"), false, "두 글자 박나래는 12/08 결정 9-4 그대로");
   assert.equal(defaultListRejected("최", "나래솔", "none"), false, "다른 성은 그대로");
+  assert.equal(defaultListRejected("박", "정희윤", "none"), true, "막는 성명으로 시작하는 세 글자(2026-12-14 둘째 결정)");
+  assert.equal(defaultListRejected("최", "정희윤", "none"), false, "다른 성은 그대로");
+  assert.equal(defaultListRejected("이", "태원수", "none"), true, "성명 전체 낱말로 시작하는 세 글자(2026-12-14 둘째 결정)");
+  assert.equal(defaultListRejected("남", "성미아", "male"), false, "성별 한정 항목은 그 성별만");
+  assert.equal(defaultListRejected("남", "성미아", "female"), true, "성별 한정 항목은 그 성별만");
   // 지도에서 지운 표기(단열 斷熱·이단 異端)는 기본 목록에 없다
   for (const surname of ["김", "남궁"]) {
     for (const gender of ["none", "male", "female"]) {

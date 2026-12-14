@@ -380,6 +380,8 @@ public class ThreeSyllableNameQualityTests
         "하중", "태중", "중수", "명세", "근태", "중세", "백원",
         // 같은 날 둘째 훑기(빈자리를 채우려 올라온 118개): 人中·鬱鬱
         "인중", "울울",
+        // 같은 날 둘째 결정('추천대로'): 소태 — 몹시 쓴 맛('소태 같다')
+        "소태",
     };
 
     /// <summary>2026-12-14 넷째 판 — 이름 전체가 낱말·구절·말끝으로 읽혀 이름째로 막은 폴백 이름(엔진 표를 읽지 않고 따로 적었다)</summary>
@@ -390,6 +392,8 @@ public class ThreeSyllableNameQualityTests
         "하늘울", "새벽울", "바람울", "건희샘",
         // 둘째 훑기: 실존 인물 윤창중, 낱말 가을철(예방)
         "윤창중", "가을철",
+        // 같은 날 둘째 결정: 구절 '수혜 중'·'수복 중'
+        "수혜중", "수복중",
     };
 
     /// <summary>
@@ -504,6 +508,13 @@ public class ThreeSyllableNameQualityTests
             Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason(n));
         foreach (var n in new[] { "누리용", "나래용", "미르용", "새벽호", "마루호", "가온형", "가온중" })
             Assert.Equal("korean-prefix-tail", ThreeSyllableEngine.FallbackRejectReason(n));
+        // 같은 날 둘째 결정: 창 '소태'(격자에 없는 영소태도), 이름째 수혜중·수복중 — 창 '수혜'는 두지 않아 실명 꼴 수혜린·인수혜는 그대로
+        foreach (var n in new[] { "유소태", "용소태", "영소태", "미소태" })
+            Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason(n));
+        foreach (var n in new[] { "수혜중", "수복중" })
+            Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason(n));
+        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("수혜린"));
+        Assert.Null(ThreeSyllableEngine.FallbackRejectReason("인수혜"));
         foreach (var n in new[] { "하리용", "정희용", "정희형", "지상형" })
             Assert.Equal("real-name-tail", ThreeSyllableEngine.FallbackRejectReason(n));
         foreach (var n in new[] { "준하충", "새벽충", "새벽동", "소담련", "하영련", "새벽련", "별빛련", "채운련", "푸른련", "가온련" })
