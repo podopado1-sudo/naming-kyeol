@@ -42,6 +42,9 @@ public class DualNameEngine : IDualNameEngine
         TimeSpan? birthTime = null)
     {
         var candidates = new List<DualNameCandidate>();
+        // 앞뒤 공백은 떼고, 공백뿐이면 비운 것으로 — 지도는 영어 이름이 완전히 같아야 찾아서 ' Noah' 가 0개('지도에 없는 이름')였고,
+        // '   ' 는 기본 목록 대신 빈 목록이었다(2026-12-14 점검). 화면은 보내기 전에 다듬지만 API 직접 호출·옛 화면도 같게
+        preferredEnglishName = CleanEnglishName(preferredEnglishName);
 
         // ScoringService 와 같은 정규화 — 'Male'·' female' 같은 입력도 /evaluate 와 같은 성별로 고른다. 'none' 은 none 그대로
         // (링크의 /evaluate 도 성별 무관이면 성별을 빼므로 화면 일치가 우선 — 2026-10-28 결정)
@@ -168,6 +171,10 @@ public class DualNameEngine : IDualNameEngine
         }
     }
 
+    /// <summary>영어 이름 칸 다듬기 — 앞뒤 공백을 떼고, 남는 것이 없으면 null(기본 목록 갈래). 생성과 0개 까닭이 같은 값을 본다</summary>
+    public static string? CleanEnglishName(string? preferredEnglishName)
+        => string.IsNullOrWhiteSpace(preferredEnglishName) ? null : preferredEnglishName.Trim();
+
     /// <summary>
     /// 영어 이름을 넣었는데 후보가 0일 때 그 까닭(2026-12-02 결정 — /dual-name 이 'Daniel 의 한글 표기 다니엘의 엘 음절에 쓸 한자가 없어요'처럼
     /// 사실대로 알린다). 영어 이름이 비었으면 null. 엔진의 영어 이름 갈래와 같은 길을 따라간다 — 지도(<see cref="EnglishKoreanNameMap.FindByEnglishName"/>,
@@ -178,6 +185,7 @@ public class DualNameEngine : IDualNameEngine
     /// </summary>
     public static DualNameEmptyReason? ExplainEmptyResult(string? preferredEnglishName)
     {
+        preferredEnglishName = CleanEnglishName(preferredEnglishName);
         if (string.IsNullOrEmpty(preferredEnglishName)) return null;
         var transliterations = EnglishKoreanNameMap.FindByEnglishName(preferredEnglishName)
             .SelectMany(m => m.Korean)

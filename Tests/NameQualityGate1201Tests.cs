@@ -180,11 +180,11 @@ public class NameQualityGate1201Tests
             Assert.True(found, $"소리 항목 {w.Surname}|{w.Prefix} → [{heard}] 에 '{w.Reading}' 없음");
         }
         // 막는 쌍: 2026-12-01 47 + 2026-12-08 재심사 6(성기·변기·사기·진상·임신·배신) + 2026-12-08 결정 9-1 추하 1·9-3 소리 10(함아·임오·임온·심오·심온·황보 진아·진우·진영·변솔이·빈솔이)
-        // + 2026-12-14 사용자 결정 15(피바다·도라온·방광·마누리 …) + 같은 날 둘째 결정 1(노 + 안X '노안').
+        // + 2026-12-14 사용자 결정 15(피바다·도라온·방광·마누리 …) + 같은 날 둘째 결정 1(노 + 안X '노안') + 셋째 결정 3(노한·경솔·소리 제갈 + 봄이 [갈보]).
         // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1 + 2026-12-14 주정·함정·노인·성형 4. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희) + 2026-12-14 이태리 1 + 같은 날 이상형·이태원 2 + 둘째 결정 소형선·소원지 2 + 반박 검토 이용원·연수원·경유지·경주용 4.
         // 악명 인물 11 + 9-4 대통령 14 + 2026-12-14 정남규 1. 세 글자만 막는 인물 성명 3(박나래·김건희·이건희 — 2026-12-14)
-        Assert.Equal(47 + 6 + 1 + 10 + 15 + 1, SurnameBoundaryData.SurnameBoundaryWords.Count);
-        Assert.Equal(10, SurnameBoundaryData.SurnameBoundaryWords.Count(w => w.BySound));
+        Assert.Equal(47 + 6 + 1 + 10 + 15 + 1 + 3, SurnameBoundaryData.SurnameBoundaryWords.Count);
+        Assert.Equal(10 + 1, SurnameBoundaryData.SurnameBoundaryWords.Count(w => w.BySound));
         Assert.Equal(20 + 1 + 1 + 4, SurnameBoundaryData.SurnameBoundaryCautions.Count);
         Assert.Equal(1, SurnameBoundaryData.SurnameBoundaryCautions.Count(w => w.BySound));
         Assert.Equal(16 + 2 + 2 + 1 + 2 + 2 + 4, SurnameBoundaryData.FullNameWords.Count);

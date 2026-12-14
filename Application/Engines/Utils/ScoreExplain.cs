@@ -219,16 +219,33 @@ public static class ScoreExplain
     /// <summary>
     /// 획수 조화 20 — 앞 두 글자 획수 합의 구간(5~15 100 · 16~25 80 · 26~35 60 · 그 밖 40, 꺼리는 합 30 — ×0.2), 획수를 모르는 글자(5획으로 셈)가 있으면 ×0.75
     /// </summary>
-    public static string Strokes(IReadOnlyList<(char Syllable, string? Hanja, int Strokes, bool Assumed)> firstTwo, int nameLength, int bandScore, int score)
+    /// <param name="slots">이름 음절마다 (5획으로 채웠나, 그 까닭이 사용자가 '한자 없이'로 비운 칸인가) — 이름 전체 길이. null 이면 비운 칸이 없다고 보고
+    /// 합에 든 두 글자로만 가른다(옛 호출 꼴)</param>
+    public static string Strokes(IReadOnlyList<(char Syllable, string? Hanja, int Strokes, bool Assumed)> firstTwo, int nameLength, int bandScore, int score,
+        IReadOnlyList<(bool Assumed, bool Blank)>? slots = null)
     {
         if (firstTwo.Count < 2)
             return $"외자는 두 글자 획수 합을 셀 수 없어 기본값 {score}점이에요.";
         int total = firstTwo[0].Strokes + firstTwo[1].Strokes;
-        string terms = string.Join(" + ", firstTwo.Select(t => t.Assumed ? $"{Q(t.Syllable)} 5획(획수를 몰라 5획으로 셈)" : $"{t.Hanja} {t.Strokes}획"));
+        bool BlankAt(int i) => slots != null && i < slots.Count && slots[i].Blank;
+        string terms = string.Join(" + ", firstTwo.Select((t, i) => !t.Assumed ? $"{t.Hanja} {t.Strokes}획"
+            : BlankAt(i) ? $"{Q(t.Syllable)} 5획(한자를 두지 않아 5획으로 셈)" : $"{Q(t.Syllable)} 5획(획수를 몰라 5획으로 셈)"));
         string text = $"{terms} = {total}획이라 {bandScore}점";
-        text += score != bandScore ? $"이고, 획수를 모르는 글자가 있어 0.75를 곱해 {score}점이에요." : "이에요.";
+        // 0.75 는 이름의 어느 음절이든 획수를 모르면 곱한다(HarmonyEngine — 셋째 글자 뒤도). 합에 든 두 글자가 모두 획수를 알면
+        // 모르는 글자는 셋째 글자 이후에 있다 — 옛 문장은 '획수를 모르는 글자가 있어'와 '셋째 글자부터는 세지 않아요'가 함께 나와 어긋났다(2026-12-14).
+        // 사용자가 비운 칸(한자 입력 '-')은 노트처럼 '한자를 두지 않은 음절'로 말한다(같은 날 반박 검토 — 옛 문장은 '획수를 모르는'으로 불러 노트와 갈렸다)
+        bool inFirstTwo = firstTwo.Any(t => t.Assumed);
+        string what = "획수를 모르는 글자가 있어";
+        if (slots != null)
+        {
+            bool anyBlank = slots.Any(s => s.Assumed && s.Blank), anyUnknown = slots.Any(s => s.Assumed && !s.Blank);
+            what = anyBlank && anyUnknown ? "한자를 두지 않은 음절과 획수를 모르는 글자가 있어"
+                : anyBlank ? "한자를 두지 않은 음절이 있어" : "획수를 모르는 글자가 있어";
+        }
+        string unknownWhere = inFirstTwo ? what : "셋째 글자 이후에 " + what;
+        text += score != bandScore ? $"이고, {unknownWhere} 0.75를 곱해 {score}점이에요." : "이에요.";
         text += " 두 글자 획수 합이 5~15획이면 20점 · 16~25획 16점 · 26~35획 12점 · 그 밖 8점이고, 옛 작명에서 꺼리는 합(4·9·14·19·22·28·34·40·44·54)은 6점으로 봐요.";
-        if (nameLength >= 3) text += " 셋째 글자부터는 이 항목에서 세지 않아요.";
+        if (nameLength >= 3) text += " 셋째 글자부터는 획수 합에 넣지 않아요.";
         return text;
     }
 
@@ -239,7 +256,7 @@ public static class ScoreExplain
             return $"음양을 정할 획수가 없어 기본값 {score}점이에요.";
         string list = string.Join(" · ", items.Select(i => $"{i.Hanja} {i.Strokes}획 {i.YinYang}"));
         string verdict = yin > 0 && yang > 0
-            ? (score >= 10 ? "陰과 陽이 고르게 섞여 만점이에요." : $"陰 {yin} · 陽 {yang}으로 한쪽이 많아 {score}점이에요.")
+            ? (score >= 10 ? "陰과 陽이 고르게 섞여 만점이에요." : $"陰 {yin} · 陽 {yang}{KoreanUtils.EuroRoAfterNumber(yang)} 한쪽이 많아 {score}점이에요.")
             : $"한쪽으로만 치우쳐 {score}점이에요.";
         return $"획수가 홀수면 陽, 짝수면 陰으로 봐요. {list} — {verdict} 陰과 陽이 반반에 가까울수록 높게 봐요.";
     }

@@ -121,7 +121,7 @@ public class HarmonyEngine : IHarmonyEngine
         breakdown.FiveElementScore = CalculateFiveElementScore(selectedHanja, chart0, breakdown.Notes, breakdown.Explain);
 
         // 2. 획수 조화 (20점 만점) — 이름 두 글자 획수 합의 구간 (필드명 ResourceElementScore 는 호환으로 유지)
-        breakdown.ResourceElementScore = CalculateResourceElementScore(selectedHanja, name, breakdown.Notes, userLeftBlank, breakdown.Explain);
+        breakdown.ResourceElementScore = CalculateResourceElementScore(selectedHanja, name, breakdown.Notes, userLeftBlank, breakdown.Explain, picks);
 
         // 3. 음양 균형 평가 (10점 만점)
         breakdown.YinYangScore = CalculateYinYangScore(selectedHanja, breakdown.Notes, breakdown.Explain);
@@ -332,12 +332,15 @@ public class HarmonyEngine : IHarmonyEngine
         string name,
         List<string> notes,
         bool userLeftBlank,
-        HarmonyExplain explain)
+        HarmonyExplain explain,
+        HanjaPicks? picks = null)
     {
         var strokeCounts = new List<int>();
         var hasUnknownStroke = false;
         // 결과지 풀이 — 음절마다 계산에 쓴 획수(모르면 5로 채운 것)
         var terms = new List<(char Syllable, string? Hanja, int Strokes, bool Assumed)>();
+        // 음절마다 (5로 채웠나, 그 까닭이 사용자가 비운 칸인가) — 풀이 문장이 노트처럼 '한자를 두지 않은'과 '획수를 모르는'을 가른다(2026-12-14 반박 검토)
+        var slots = new List<(bool Assumed, bool Blank)>();
 
         for (int i = 0; i < name.Length; i++)
         {
@@ -346,6 +349,7 @@ public class HarmonyEngine : IHarmonyEngine
             {
                 strokeCounts.Add(hanja.StrokeCount);
                 terms.Add((name[i], hanja.Character, hanja.StrokeCount, false));
+                slots.Add((false, false));
                 // 옛 'Core 데이터가 아니면 획수 자료 미검수(×0.85)' 감산은 2026-10-26 폐기(B3 — 검증 API-4).
                 // S5c-2 부터 모든 글자의 StrokeCount 가 data/hanja_strokes.json(kTotalStrokes) 한 출처라 Core 여부가 획수 신뢰도와 무관하고
                 // (Core 로더는 KangxiStrokes 만 채운다), '미검수' 노트는 다른 글자의 획수는 검수됐다고 오해하게 했다.
@@ -355,12 +359,13 @@ public class HarmonyEngine : IHarmonyEngine
                 strokeCounts.Add(5); // 기본값
                 hasUnknownStroke = true;
                 terms.Add((name[i], null, 5, true));
+                slots.Add((true, picks != null && i < picks.Name.Count && picks.Name[i].Kind == HanjaPickKind.None));
             }
         }
 
         if (strokeCounts.Count < 2)
         {
-            explain.ResourceElement = ScoreExplain.Strokes(terms, name.Length, 15, 15);
+            explain.ResourceElement = ScoreExplain.Strokes(terms, name.Length, 15, 15, slots);
             return 15; // 50% of 30
         }
 
@@ -381,7 +386,7 @@ public class HarmonyEngine : IHarmonyEngine
                 : "일부 한자 획수 정보 부족 — 획수 조화 신뢰도 감산");
         }
 
-        explain.ResourceElement = ScoreExplain.Strokes(terms.Take(2).ToList(), name.Length, bandScore, score);
+        explain.ResourceElement = ScoreExplain.Strokes(terms.Take(2).ToList(), name.Length, bandScore, score, slots);
         return score;
     }
 

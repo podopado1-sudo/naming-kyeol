@@ -163,6 +163,16 @@ public static class KoreanUtils
         return "으로";
     }
 
+    /// <summary>
+    /// 숫자 뒤 도구격 조사 — 읽는 소리의 끝으로 고른다(2026-12-14): 끝자리 1·2·4·5·7·8·9(일·이·사·오·칠·팔·구)는 "로",
+    /// 3·6(삼·육)과 0으로 끝나는 수(영·십·백·천·만)는 "으로". <see cref="EuroRo"/> 는 한글 음절만 보고 숫자에는 늘 "로"를 준다.
+    /// </summary>
+    public static string EuroRoAfterNumber(long n)
+    {
+        long d = Math.Abs(n) % 10;
+        return d is 0 or 3 or 6 ? "으로" : "로";
+    }
+
     private static bool HasBatchimLastChar(string word)
     {
         if (string.IsNullOrEmpty(word)) return false;

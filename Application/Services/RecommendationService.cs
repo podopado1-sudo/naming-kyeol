@@ -104,12 +104,14 @@ public class RecommendationService : IRecommendationService
         var dualNameCandidates = new List<string>();
         var dualNameInfo = new Dictionary<string, DualNameCandidate>();
 
-        if (!string.IsNullOrEmpty(request.PreferredEnglishName))
+        // 공백뿐인 칸은 영어 이름이 없는 요청이다 — 엔진은 그 값을 '비움'으로 읽어 기본 목록을 주므로(DualNameEngine.CleanEnglishName, 2026-12-14) 여기서 부르지 않는다
+        var englishName = DualNameEngine.CleanEnglishName(request.PreferredEnglishName);
+        if (englishName != null)
         {
             // 출생 시각까지 넘겨 엔진 글자 = 아래 ScoringService 배정(같은 이름·출생일·시각·성별) — 후보의 HanjaMeaning 이 카드 Hanja 의 뜻이 된다
             var dualCandidates = await _dualNameEngine.GenerateDualNamesAsync(
                 request.LastName,
-                request.PreferredEnglishName,
+                englishName,
                 birthDate,
                 gender,
                 tone,

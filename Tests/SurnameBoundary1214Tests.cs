@@ -12,6 +12,7 @@ namespace NameForm.Tests;
 ///  · 세 글자 이상만 막는 알려진 성명 — 박 + 나래X·김/이 + 건희X(두 글자 박나래·김건희·이건희는 12/08 결정 9-4 그대로 막지 않는다)
 ///  · 같은 날 둘째 결정('추천대로'): 대통령·악명 인물 성명으로 시작하는 세 글자(박 + 정희X)도 막고, 성명 전체 표의 세 글자 꼴(이 + 태원X·소 + 원지X — 규칙),
 ///    성명 전체 소형선·소원지 + 반박 검토의 같은 기준 이용원·연수원·경유지·경주용, 성 경계 노 + 안X '노안'. 이원용 [≈ 이완용]은 두지 않는다(9-4 — 그 인물과 같은 성명만)
+///  · 같은 날 셋째 결정('추천대로' — 저녁 점검 review1214): 노 + 한X '노한'(怒한 — 추한·탁한 꼴), 경 + 솔X '경솔'(輕率), 제갈 + 봄이X [제갈보미 — '갈보'](소리 항목, 연음형만)
 ///  · 두지 않음 — 차 + 가온 [차가온 ≈ 차가운](놀림이 약하고 가온 9,207명), 하 + 마루는 이미 (하, 마) '하마'가 막고 있었다(덤프 0줄)
 /// 기대값은 검사 대상 표를 읽지 않고 손으로 적는다. 이름 예는 2026-12-14 덤프(8bad749 — 둘째 결정은 9b1d1dc)에 나온 것과 같은 꼴의 예방 예다.
 /// </summary>
@@ -34,6 +35,9 @@ public class SurnameBoundary1214Tests
     [InlineData("오", "덕희")] [InlineData("마", "누리서")] [InlineData("마", "누리")]
     [InlineData("노", "안호규")] [InlineData("노", "안세건")] [InlineData("노", "안나")] // 둘째 결정 — 老顔 '노안'(3글자 한자 노+안호규 28위)
     [InlineData("하", "마루")] [InlineData("하", "마루별")] // (하, 마) '하마' — 전부터
+    // 셋째 결정 — 노한주(smart standard Top Pick)·노한이룸·경솔바람·경솔하늘·제갈봄이슬·제갈봄이
+    [InlineData("노", "한주")] [InlineData("노", "한이룸")] [InlineData("노", "한결")] [InlineData("경", "솔바람")] [InlineData("경", "솔하늘")] [InlineData("경", "솔")]
+    [InlineData("제갈", "봄이슬")] [InlineData("제갈", "봄이")]
     public void NewPairs_Blocked(string lastName, string name)
     {
         Assert.Equal("surname-boundary", NamingPrinciples.SurnameWordRejectReason(lastName, name));
@@ -54,6 +58,9 @@ public class SurnameBoundary1214Tests
     [InlineData("김", "태원수")] [InlineData("박", "형선")] [InlineData("김", "원지")] [InlineData("최", "정희윤")] [InlineData("김", "안호규")] [InlineData("김", "용원")]
     // 두지 않은 이원용 [≈ 이완용] — 성명 완전 일치 표는 그 인물과 같은 성명만(9-4), 이윤용도 그대로
     [InlineData("이", "원용")] [InlineData("이", "윤용")]
+    // 셋째 결정의 쌍도 성·앞부분이 다르면 그대로 — 노 + 하X(탁 + 하 와 같은 기준)·김 + 한주·김 + 솔바람·제갈 + 봄나래(연음이 없다)·남궁 + 봄이슬(갈보 소리가 없다)
+    [InlineData("노", "하윤")] [InlineData("노", "해인")] [InlineData("김", "한주")] [InlineData("김", "솔바람")] [InlineData("경", "소율")]
+    [InlineData("제갈", "봄나래")] [InlineData("남궁", "봄이슬")] [InlineData("김", "봄이슬")]
     public void SameNames_OtherSurnamesOrPrefixes_Pass(string lastName, string name)
         => Assert.Null(NamingPrinciples.SurnameWordRejectReason(lastName, name));
 

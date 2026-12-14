@@ -585,6 +585,8 @@ public class RecommendationsController : ControllerBase
             if (!validTones.Contains(request.Tone?.ToLower()))
                 return BadRequest(new { error = $"톤은 다음 중 하나여야 합니다: {string.Join(", ", validTones)}" });
 
+            request.PreferredEnglishName = DualNameEngine.CleanEnglishName(request.PreferredEnglishName);
+
             _logger.LogInformation("이중 이름 요청: 성={LastName}, 영어이름={EnglishName}, 성별={Gender}",
                 request.LastName, request.PreferredEnglishName, request.Gender);
 

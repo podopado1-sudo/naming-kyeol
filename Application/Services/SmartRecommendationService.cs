@@ -70,9 +70,16 @@ public class SmartRecommendationService : ISmartRecommendationService
         var isRareSurname = rarityLevel >= 3;
         // (엄격 HH:mm — BirthInput. 옛 TimeSpan.TryParse 는 '5'를 5일·'-01:00'을 전날 23시로 받았다. HTTP 로는 컨트롤러가 형식을 먼저 400 으로 막는다)
         var rareBirthTime = BirthInput.ParseOptionalTime(request.BirthTime);
-        var rareSurnameAnalysis = isRareSurname
-            ? await _rareSurnameEngine.AnalyzeAndRecommendAsync(lastName, birthDate, gender, tone, 5, rareBirthTime)
-            : null;
+        // 이 엔진도 다른 탭처럼 실패하면 그 탭만 빠진다(RunSafeAsync 와 같은 로그) — 옛 코드는 감싸지 않아 예외 하나가 /smart 전체를 500 으로
+        // 만들었다(2026-12-14 점검, CLAUDE.md '엔진 한 갈래 실패는 부분 결과' 계약)
+        RareSurnameAnalysis? rareSurnameAnalysis = null;
+        if (isRareSurname)
+        {
+            await RunSafeAsync("rare-surname", async () =>
+            {
+                rareSurnameAnalysis = await _rareSurnameEngine.AnalyzeAndRecommendAsync(lastName, birthDate, gender, tone, 5, rareBirthTime);
+            });
+        }
 
         // 3. 병렬 실행할 Task 목록 구성
         var categoryResults = new List<NameCategoryDto>();
