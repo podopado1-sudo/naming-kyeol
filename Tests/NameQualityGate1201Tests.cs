@@ -172,13 +172,13 @@ public class NameQualityGate1201Tests
             Assert.True(found, $"소리 항목 {w.Surname}|{w.Prefix} → [{heard}] 에 '{w.Reading}' 없음");
         }
         // 막는 쌍: 2026-12-01 47 + 2026-12-08 재심사 6(성기·변기·사기·진상·임신·배신) + 2026-12-08 결정 9-1 추하 1·9-3 소리 10(함아·임오·임온·심오·심온·황보 진아·진우·진영·변솔이·빈솔이)
-        // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희). 악명 인물 11 + 9-4 대통령 14
+        // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희) + 2026-12-14 이태리 1. 악명 인물 11 + 9-4 대통령 14 + 2026-12-14 정남규 1
         Assert.Equal(47 + 6 + 1 + 10, SurnameBoundaryData.SurnameBoundaryWords.Count);
         Assert.Equal(10, SurnameBoundaryData.SurnameBoundaryWords.Count(w => w.BySound));
         Assert.Equal(20 + 1 + 1, SurnameBoundaryData.SurnameBoundaryCautions.Count);
         Assert.Equal(1, SurnameBoundaryData.SurnameBoundaryCautions.Count(w => w.BySound));
-        Assert.Equal(16 + 2 + 2, SurnameBoundaryData.FullNameWords.Count);
-        Assert.Equal(11 + 14, SurnameBoundaryData.FullNameBlock.Count);
+        Assert.Equal(16 + 2 + 2 + 1, SurnameBoundaryData.FullNameWords.Count);
+        Assert.Equal(11 + 14 + 1, SurnameBoundaryData.FullNameBlock.Count);
         // 같은 (성, 앞부분) 쌍이 두 번 적히지 않는다
         Assert.Equal(SurnameBoundaryData.SurnameBoundaryWords.Count,
             SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix)).Distinct().Count());

@@ -263,9 +263,9 @@ public class NameQualityGate1208Tests
     [Fact]
     public void FullNameBlock_Presidents_AreTheFourteenHeldOffice()
     {
-        // 제1~21대 대통령(권한대행 제외) — 손으로 적은 목록. 악명 인물 11명은 2026-12-01·12-08 그대로
+        // 제1~21대 대통령(권한대행 제외) — 손으로 적은 목록. 악명 인물 11명은 2026-12-01·12-08, 정남규는 2026-12-14 사용자 결정
         var presidents = new[] { "이승만", "윤보선", "박정희", "최규하", "전두환", "노태우", "김영삼", "김대중", "노무현", "이명박", "박근혜", "문재인", "윤석열", "이재명" };
-        var notorious = new[] { "김정은", "김정일", "김일성", "이완용", "고유정", "이영학", "정유정", "조주빈", "이은해", "최원종", "최윤종" };
+        var notorious = new[] { "김정은", "김정일", "김일성", "이완용", "고유정", "이영학", "정유정", "조주빈", "이은해", "최원종", "최윤종", "정남규" };
         Assert.Equal(presidents.Concat(notorious).ToHashSet(), SurnameBoundaryData.FullNameBlock.ToHashSet());
         Assert.DoesNotContain("김건희", SurnameBoundaryData.FullNameBlock);
     }

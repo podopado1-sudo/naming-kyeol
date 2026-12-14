@@ -101,13 +101,76 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
         "경리", "태동",
         // 말끝 조각(세요하)
         "세요",
+        // 넷째 판(2026-12-14 사용자 결정 — 50개 요청 격자의 폴백 이름 1,191개를 모두 읽고 반박 검토한 것, 괄호는 그 창이 든 이름):
+        // 하중 荷重(하중광·하중빈·하중미·윤하중 — 12개)·태중 胎中(희태중·광태중·호태중)·중수 重水(원중수·형중수·하중수)·명세 明細(명세건·명세원·지명세·명세형·명세련)·
+        // 근태 勤怠(근태련·근태소·근태복·근태희)·중세 中世(원중세·하중세)·백원 [배권] '100원'(백원승)
+        "하중", "태중", "중수", "명세", "근태", "중세", "백원",
+        // 넷째 판 둘째 훑기(위 규칙으로 빈자리를 채우려 새로 올라온 118개): 인중 人中(인중결 — 코 밑 홈)·울울 鬱鬱(다울울·한울울 — '울울하다')
+        "인중", "울울",
     };
 
     /// <summary>
     /// 조합 폴백이 만들면 안 되는 이름 — 큐레이션에서 지운 비표준 표기 '보라빛'(표준 '보랏빛')과 같은 꼴(사이시옷 자리 — '바닷빛').
     /// 접두 '보라'·'바다' + 접미 '빛' 조합이 같은 이름을 다시 만든다.
     /// </summary>
-    private static readonly HashSet<string> FallbackExcludedNames = new(StringComparer.Ordinal) { "보라빛", "바다빛" };
+    private static readonly HashSet<string> FallbackExcludedNames = new(StringComparer.Ordinal)
+    {
+        "보라빛", "바다빛",
+        // 2026-12-14 사용자 결정(넷째 판) — 이름 전체가 낱말·구절·말끝으로 먼저 읽히는 폴백 이름(창·끝 음절 규칙으로 묶이지 않는 것만 이름째로).
+        // 낱말: 바다리(쌍살벌·말벌)·하늘소(곤충)·나래비(줄서기 속어 — 일본어 並び)·새벽종('새벽종이 울렸네')·아라시(일본 그룹 이름·'폭풍')·수원중(수원 + 중학교)
+        "바다리", "하늘소", "나래비", "새벽종", "아라시", "수원중",
+        // 구절: 하루세('하루 세 번')·바람세('바람의 세기'·'바람이 세다')·가을시('가을 시(詩)')·푸른소('푸른 소')
+        "하루세", "바람세", "가을시", "푸른소",
+        // 말끝·활용형: 보라지('해 보라지')·푸른지·채운지('채운 지 사흘')·푸른건·채운건('푸른 건')·원하건('원하건 말건')·누리세('누리세(요)')·소담하('소담하다')·
+        // 유창혜('유창해' — ㅔ/ㅐ 같은 소리)·새벽임('지금 새벽임')·안세련('안 세련된')
+        "보라지", "푸른지", "채운지", "푸른건", "채운건", "원하건", "누리세", "소담하", "유창혜", "새벽임", "안세련",
+        // 조사 '-을'로 보이는 꼴: 하늘울[하느룰]·새벽울·바람울('하늘을'·'새벽을'·'바람을')
+        "하늘울", "새벽울", "바람울",
+        // 실존 인물 + 호칭: 건희샘(성 김·이 — 김건희·이건희 + '쌤')
+        "건희샘",
+        // 넷째 판 둘째 훑기: 윤창중(실존 인물 — 2013 청와대 대변인 경질), 가을철(낱말 — 지금 격자에는 없지만 조각 '가을'과 끝 '철'(누리철·채운철)이 함께 쓰여 예방)
+        "윤창중", "가을철",
+    };
+
+    /// <summary>
+    /// 순우리말 두 음절 조각(<see cref="_prefixes"/>) 뒤에서 낱말 꼬리로 먼저 읽히는 끝 음절(2026-12-14 사용자 결정 — 넷째 판):
+    /// '용' 쓰임새 ~용(用)(누리용·나래용·바다용 — '푸른용'은 '푸른 용(龍)'), '호' 배·발사체 이름 ~호(號)(누리호·새벽호·마루호), '형' 호칭·꼴(가온 형(兄)·새벽형(型)),
+    /// '중' 학교 줄임(가온중 — 가온중학교가 실제로 있다). 조각이 이름이거나 명사라 앞 조각과 상관없이 같은 꼴로 읽힌다 — 한자 조합의 끝 '용·형'은 <see cref="TrailingAfterRealName"/>
+    /// </summary>
+    private static readonly HashSet<char> TrailingAfterKoreanPrefix = new() { '용', '호', '형', '중' };
+
+    private static readonly HashSet<string> KoreanPrefixTexts = _prefixes.Select(p => p.Text).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 앞 두 글자가 실명(출생 <see cref="RankerEngine.RealNameMinBirths"/>명 이상)일 때 꼬리로 읽히는 끝 음절 — '정희 용(用)'(정희 것)·'정희 형(兄)'.
+    /// 하리용·정희용·승희용·지상형·정희형(2026-12-14 넷째 판). 성을 붙이면 '김정희 + 용'으로 끊긴다
+    /// </summary>
+    private static readonly HashSet<char> TrailingAfterRealName = new() { '용', '형' };
+
+    /// <summary>끝 음절이 인터넷 비하 접미사로 읽히는 것 — '-충(蟲)'(맘충·급식충 꼴: 새벽충·준하충·라온충). 앞 조각과 상관없다(2026-12-14 넷째 판)</summary>
+    private static readonly HashSet<char> SlurSuffixSyllables = new() { '충' };
+
+    /// <summary>받침이 장애음(대표음 ㄱ·ㄷ·ㅂ)인 음절 — 뒤 'ㄷ'은 된소리로(새벽동 [새벽똥]), 뒤 'ㄹ'은 [ㄴ]으로(새벽련 [새병년]) 소리 난다</summary>
+    private static readonly HashSet<string> ObstruentFinals = new(StringComparer.Ordinal)
+        { "ㄱ", "ㄲ", "ㄳ", "ㄺ", "ㄷ", "ㅅ", "ㅆ", "ㅈ", "ㅊ", "ㅌ", "ㅂ", "ㅄ", "ㄿ", "ㅍ", "ㅋ" };
+
+    /// <summary>
+    /// 끝 음절이 소리로 놀림말이 되는가(2026-12-14 넷째 판) — 장애음 받침 뒤 '동'은 [똥](새벽동), 받침 ㅁ·ㅇ·장애음 뒤 '련'은 [년](소담련 [소담년] — 여자를 낮잡는 말).
+    /// 받침 ㄴ 뒤 '련'은 순우리말 두 음절 조각 뒤(혼합 P1 꼴 — 채운련·푸른련·가온련)에서만 [년]이다: 두 음절 낱말 + 한자 한 음절 경계는 표준 발음법 제20항 다만
+    /// (생산량 [생산냥]·동원령 [동원녕])대로 ㄴ+ㄹ 이 [ㄴㄴ](둘째 훑기). 한자 세 음절 안(하윤련 [하율련])과 받침 ㄹ 뒤는 [ㄹㄹ]이라 걸지 않는다
+    /// </summary>
+    public static bool EndsWithSlurSound(string name)
+    {
+        if (name.Length < 2) return false;
+        var prevFinal = KoreanUtils.Decompose(name[^2]).final;
+        return name[^1] switch
+        {
+            '동' => ObstruentFinals.Contains(prevFinal),
+            '련' => prevFinal is "ㅁ" or "ㅇ" || ObstruentFinals.Contains(prevFinal)
+                    || (prevFinal == "ㄴ" && name.Length == 3 && KoreanPrefixTexts.Contains(name[..2])),
+            _ => false,
+        };
+    }
 
     /// <summary>문장 어미·호칭으로 읽히는 끝 음절 — '…국요'처럼 이름 끝이 '-요'면 말끝처럼 들린다(11/27 런타임 검증).</summary>
     private static readonly HashSet<char> SentenceEndingSyllables = new() { '요' };
@@ -950,8 +1013,9 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
     }
 
     /// <summary>
-    /// 조합 폴백 이름만의 거르기(2026-12-01) — 큐레이션에서 지운 꼴(보라빛), 말끝 '-요', 두 음절 창이 낱말(공용 생성 전용 낱말 표·부정 동음·생활어·
-    /// <see cref="FallbackWindowWords"/>), 성 + 실명 꼴(<see cref="ReadsAsSurnamePlusRealName"/> — 2026-12-02). 걸리면 이유 코드, 아니면 null.
+    /// 조합 폴백 이름만의 거르기(2026-12-01) — 큐레이션에서 지운 꼴(보라빛)과 이름째 낱말·구절(<see cref="FallbackExcludedNames"/>), 말끝 '-요', 두 음절 창이 낱말(공용 생성 전용 낱말 표·부정 동음·생활어·
+    /// <see cref="FallbackWindowWords"/>), 낱말 꼬리(순우리말 조각 + 용·호·형·중, 실명 + 용·형 — 2026-12-14), 놀림 끝(-충·[똥]·[년] — 2026-12-14),
+    /// 성 + 실명 꼴(<see cref="ReadsAsSurnamePlusRealName"/> — 2026-12-02). 걸리면 이유 코드, 아니면 null.
     /// 큐레이션 이름에는 쓰지 않는다(창 검사는 조각을 이어 만든 이름의 문제다 — 큐레이션의 성 + 실명 꼴은 손으로 고른 것이라 그대로 둔다, 사용자 결정 12/02)
     /// </summary>
     public static string? FallbackRejectReason(string name, string? gender = null)
@@ -968,6 +1032,9 @@ public class ThreeSyllableEngine : IThreeSyllableEngine
                 || ForbiddenWordData.IsCollisionWithCommonWord(window))
                 return "word-window";
         }
+        if (name.Length == 3 && TrailingAfterKoreanPrefix.Contains(name[2]) && KoreanPrefixTexts.Contains(name[..2])) return "korean-prefix-tail";
+        if (name.Length == 3 && TrailingAfterRealName.Contains(name[2]) && NameGenderData.NameCounts(name[..2], RankerEngine.RealNameMinBirths) != null) return "real-name-tail";
+        if (SlurSuffixSyllables.Contains(name[^1]) || EndsWithSlurSound(name)) return "slur-tail";
         if (ReadsAsSurnamePlusRealName(name)) return "surname-plus-real-name";
         if (LeansOppositeByBothHalves(name, gender)) return "opposite-gender";
         return null;

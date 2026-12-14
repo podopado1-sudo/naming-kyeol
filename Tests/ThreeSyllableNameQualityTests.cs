@@ -376,7 +376,32 @@ public class ThreeSyllableNameQualityTests
         "누수", "소아", "태아", "형수",
         // 말끝
         "세요",
+        // 2026-12-14 넷째 판(50개 요청 격자의 폴백 이름 1,191개 정독 — 사용자 결정): 荷重·胎中·重水·明細·勤怠·中世·백원 [배권]
+        "하중", "태중", "중수", "명세", "근태", "중세", "백원",
+        // 같은 날 둘째 훑기(빈자리를 채우려 올라온 118개): 人中·鬱鬱
+        "인중", "울울",
     };
+
+    /// <summary>2026-12-14 넷째 판 — 이름 전체가 낱말·구절·말끝으로 읽혀 이름째로 막은 폴백 이름(엔진 표를 읽지 않고 따로 적었다)</summary>
+    private static readonly string[] HandWholeNames =
+    {
+        "바다리", "하늘소", "나래비", "새벽종", "아라시", "수원중", "하루세", "바람세", "가을시", "푸른소",
+        "보라지", "푸른지", "채운지", "푸른건", "채운건", "원하건", "누리세", "소담하", "유창혜", "새벽임", "안세련",
+        "하늘울", "새벽울", "바람울", "건희샘",
+        // 둘째 훑기: 실존 인물 윤창중, 낱말 가을철(예방)
+        "윤창중", "가을철",
+    };
+
+    /// <summary>
+    /// [똥]·[년]으로 소리 나는 끝 — 앞 음절 받침이 장애음(뒤 ㄷ 된소리)이거나, '련' 앞 받침이 ㅁ·ㅇ·장애음(ㄹ → ㄴ), 순우리말 두 음절 조각 뒤면 ㄴ 도
+    /// (낱말 + 한자 한 음절 경계의 ㄴ+ㄹ → [ㄴㄴ] — 생산량 [생산냥]). 표준 발음법 제23항·제19항(붙임 포함)·제18항·제20항 다만을 손으로 옮겼다
+    /// </summary>
+    private static bool HandSlurSound(string n, bool afterKoreanPrefix)
+    {
+        var f = KoreanUtils.Decompose(n[^2]).final;
+        bool obstruent = f is "ㄱ" or "ㄲ" or "ㄳ" or "ㄺ" or "ㄷ" or "ㅅ" or "ㅆ" or "ㅈ" or "ㅊ" or "ㅌ" or "ㅂ" or "ㅄ" or "ㄿ" or "ㅍ" or "ㅋ";
+        return (n[^1] == '동' && obstruent) || (n[^1] == '련' && (obstruent || f is "ㅁ" or "ㅇ" || (afterKoreanPrefix && f == "ㄴ")));
+    }
 
     private static bool GenderToneOk(HanjaData.HanjaInfo h, string gender, string tone) =>
         !(gender == "male" && h.GenderPref == HanjaData.GenderPreference.Female)
@@ -429,6 +454,13 @@ public class ThreeSyllableNameQualityTests
                                     || ForbiddenWordData.CollisionWords.Contains(w))
                                     problems.Add($"{label}: 낱말 창 {n}({w})");
                             if (c.Meaning.Contains("(고어)")) problems.Add($"{label}: 고어 주석 {n}");
+                            // 2026-12-14 넷째 판 — 이름째 낱말, 순우리말 조각(앞 조각이 괄호 없는 두 음절) + 용·호·형·중, 실명 + 용·형, -충, [똥]·[년]
+                            if (HandWholeNames.Contains(n)) problems.Add($"{label}: 이름째 낱말 {n}");
+                            bool koreanPrefix = c.Components.Count == 2 && c.Components[0].Length == 2 && !c.Components[0].Contains('(');
+                            if (koreanPrefix && "용호형중".Contains(n[2]))
+                                problems.Add($"{label}: 순우리말 조각 + 낱말 꼬리 {n}");
+                            if ("용형".Contains(n[2]) && (NameGenderData.NameCounts(n[..2], 1) is { } rc) && rc.m + rc.f >= 10) problems.Add($"{label}: 실명 + 꼬리 {n}");
+                            if (n[^1] == '충' || HandSlurSound(n, koreanPrefix)) problems.Add($"{label}: 놀림 끝 {n}");
                             // 앞뒤 두 글자가 모두 요청과 반대 성별로 기우는 조합(큐레이션 태그와 같은 규칙 — 여아 요청의 인태하)
                             if (g != "none" && Lean(n[..2]) is { } fl && fl != g && fl == Lean(n[1..])) problems.Add($"{label}: 반대 성별 {n}");
                             // 혼합: 2음절 순우리말 조각 뒤 '아'
@@ -465,6 +497,21 @@ public class ThreeSyllableNameQualityTests
         Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason("채운하"));
         Assert.Equal("sentence-ending", ThreeSyllableEngine.FallbackRejectReason("하국요"));
         Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason("보라빛"));
+        // 2026-12-14 넷째 판 — 사용자가 짚은 예(바다리·누리용·나래용·하리용·미르용·보라지·바람세·가을시·푸른소·하중광·하중빈·희태중·원중수)와 규칙마다 하나 이상
+        foreach (var n in new[] { "바다리", "보라지", "바람세", "가을시", "푸른소", "하늘소", "하루세", "하늘울", "건희샘", "윤창중", "가을철" })
+            Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason(n));
+        foreach (var n in new[] { "하중광", "하중빈", "희태중", "원중수", "명세건", "근태련", "원중세", "백원승", "인중결", "다울울", "한울울" })
+            Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason(n));
+        foreach (var n in new[] { "누리용", "나래용", "미르용", "새벽호", "마루호", "가온형", "가온중" })
+            Assert.Equal("korean-prefix-tail", ThreeSyllableEngine.FallbackRejectReason(n));
+        foreach (var n in new[] { "하리용", "정희용", "정희형", "지상형" })
+            Assert.Equal("real-name-tail", ThreeSyllableEngine.FallbackRejectReason(n));
+        foreach (var n in new[] { "준하충", "새벽충", "새벽동", "소담련", "하영련", "새벽련", "별빛련", "채운련", "푸른련", "가온련" })
+            Assert.Equal("slur-tail", ThreeSyllableEngine.FallbackRejectReason(n));
+        // 걸지 않는 이웃: 순우리말 조각이 아닌 앞 + 호(태민호 — 이름 끝으로 흔함), 실명 아닌 앞 + 용(요태용 — 요태 출생 10명 미만), 받침 없는·ㄹ 받침 뒤 동·련(미나동·미나련·하늘동·하늘련),
+        // 한자 세 음절 안의 ㄴ 받침 뒤 련(하윤련 [하율련]), 끝이 용·호·형·중이 아닌 순우리말 조각 이름
+        foreach (var n in new[] { "하늘결", "누리주", "나래솔", "가온결", "태민호", "요태용", "미나동", "미나련", "하늘련", "하늘동", "하윤련" })
+            Assert.Null(ThreeSyllableEngine.FallbackRejectReason(n));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("누리주"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("하늘결"));
         // 성별: 인태·태하 모두 남(96% 이상) — 여아 요청만 거른다, 갈리는 이름(태하윤 — 태하 남 96% · 하윤 여 87%)은 어느 쪽도 거르지 않는다.

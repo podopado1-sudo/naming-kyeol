@@ -130,28 +130,30 @@ public class NameQualityTables1202Tests
     }
 
     [Theory]
-    // 12/01 덤프 폴백 307줄(한자 277·혼합 30)의 여덟 이름 — 뒤 두 글자 실명 수
-    [InlineData("원태호", "surname-plus-real-name")] // 태호 3,313
-    [InlineData("안태호", "surname-plus-real-name")]
-    [InlineData("유소혜", "surname-plus-real-name")] // 소혜 303
-    [InlineData("유승혜", "surname-plus-real-name")] // 승혜 504
-    [InlineData("채운호", "surname-plus-real-name")] // 운호 123 — 혼합(채운 + 호)
-    [InlineData("유건태", "surname-plus-real-name")] // 건태 129
-    [InlineData("원태미", "surname-plus-real-name")] // 태미 133
-    [InlineData("용규태", "surname-plus-real-name")] // 규태 724 — 용은 격자의 희귀 성
+    // 12/01 덤프 폴백 307줄(한자 277·혼합 30)의 여덟 이름 — 뒤 두 글자 실명 수.
+    // 셋째 칸 = FallbackRejectReason 의 결과(첫 규칙 하나) — 2026-12-14 넷째 판의 규칙이 성 + 실명 꼴보다 앞에 있어 채운호는 그쪽 이유로 막힌다
+    [InlineData("원태호", true, "surname-plus-real-name")] // 태호 3,313
+    [InlineData("안태호", true, "surname-plus-real-name")]
+    [InlineData("유소혜", true, "surname-plus-real-name")] // 소혜 303
+    [InlineData("유승혜", true, "surname-plus-real-name")] // 승혜 504
+    [InlineData("채운호", true, "korean-prefix-tail")]     // 운호 123 — 혼합(채운 + 호). 넷째 판 '순우리말 조각 + 호'(~호 號)가 먼저 잡는다
+    [InlineData("유건태", true, "surname-plus-real-name")] // 건태 129
+    [InlineData("원태미", true, "surname-plus-real-name")] // 태미 133
+    [InlineData("용규태", true, "surname-plus-real-name")] // 규태 724 — 용은 격자의 희귀 성
     // 지나가는 것: 뒤 두 글자가 실명 100명 미만, 첫 음절이 격자 밖(태·호·영·규), 실명이 앞 두 글자
-    [InlineData("유강태", null)]                      // 강태 32
-    [InlineData("유창혜", null)]                      // 창혜 0
-    [InlineData("호승태", null)]                      // 호(扈)는 격자 밖
-    [InlineData("태용규", null)]
-    [InlineData("영소혜", null)]
-    [InlineData("태호규", null)]                      // 태호 + 규 — 다른 꼴
-    [InlineData("누리주", null)]
-    public void FallbackRejectReason_SurnamePlusRealName(string name, string? expected)
+    [InlineData("유강태", false, null)]                     // 강태 32
+    [InlineData("유창혜", false, "excluded-name")]          // 창혜 0 — 이 규칙은 지나가고, 넷째 판 이름째 표(유창혜 '유창해')가 막는다
+    [InlineData("호승태", false, null)]                     // 호(扈)는 격자 밖
+    [InlineData("태용규", false, null)]
+    [InlineData("영소혜", false, null)]
+    [InlineData("태호규", false, null)]                     // 태호 + 규 — 다른 꼴
+    [InlineData("누리주", false, null)]
+    public void FallbackRejectReason_SurnamePlusRealName(string name, bool readsAsSurnamePlusRealName, string? expectedReason)
     {
-        Assert.Equal(expected, ThreeSyllableEngine.FallbackRejectReason(name));
+        Assert.Equal(readsAsSurnamePlusRealName, ThreeSyllableEngine.ReadsAsSurnamePlusRealName(name));
+        Assert.Equal(expectedReason, ThreeSyllableEngine.FallbackRejectReason(name));
         // 기대값 따로 세기 — 첫 음절이 격자 외자 성이고 뒤 두 글자 출생 100명 이상
-        Assert.Equal(expected != null, GridSurnames().Contains(name[0]) && Births(name[1..]) >= 100);
+        Assert.Equal(readsAsSurnamePlusRealName, GridSurnames().Contains(name[0]) && Births(name[1..]) >= 100);
     }
 
     [Fact]
