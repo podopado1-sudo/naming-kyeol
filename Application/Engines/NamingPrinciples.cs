@@ -630,7 +630,8 @@ public static class NamingPrinciples
     /// <summary>
     /// 성 + 이름을 이어 읽은 말의 손 표(<see cref="SurnameBoundaryData"/>, 2026-12-01 이름 품질 묶음) — 통과면 null.
     /// surname-boundary = (성, 이름 앞부분) 쌍(노 + 예X '노예'·황보 + 지X '보지'·이 + 별X '이별' — 사용자가 고른 음절이 이름 첫 음절이면 건너뜀, 끝 음절이면 그대로 막음(황보 + '우' → 진우)),
-    /// full-name-word = 성명 전체가 낱말이거나 성명 전체 소리가 낱말(이호선·이하선·이유식·최대한, 여아 남성미, 박아지 [바가지]), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명).
+    /// full-name-word = 성명 전체가 낱말이거나 성명 전체 소리가 낱말(이호선·이하선·이유식·최대한, 여아 남성미, 박아지 [바가지]), full-name-block = 악명 인물·현직·전직 대통령과 같은 성명(김정은·이완용·이재명),
+    /// full-name-prefix = 세 글자 이상 이름이 널리 알려진 성명으로 시작(박 + 나래솔 — <see cref="SurnameBoundaryData.StartsWithKnownFullName"/>, 2026-12-14. 두 글자 성명은 9-4 그대로 통과).
     /// 성 경계 쌍에는 소리 기준 항목도 있다(함 + 아X [하마] — <see cref="SurnameBoundaryData.BoundaryWord.BySound"/>, 같은 앞부분 맞추기로 막는다 — 2026-12-08 결정 9-3).
     /// 이름 단위 낱말 표는 경계에 걸지 않는다(검증 실측: 걸면 성명 474개·흔한 실명 49개가 빠졌다). 부모 기반(QualityRejectReason)·이중 이름 기본 목록이 직접 부른다.
     /// </summary>
@@ -639,6 +640,7 @@ public static class NamingPrinciples
         if (string.IsNullOrEmpty(lastName) || string.IsNullOrEmpty(name)) return null;
         if (SurnameBoundaryData.IsFullNameBlocked(lastName, name)) return "full-name-block";
         if (SurnameBoundaryData.IsFullNameWord(lastName, name, gender)) return "full-name-word";
+        if (SurnameBoundaryData.StartsWithKnownFullName(lastName, name)) return "full-name-prefix";
         if (SurnameBoundaryData.BoundaryWordFor(lastName, name, fixedIndex) != null) return "surname-boundary";
         return null;
     }

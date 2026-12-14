@@ -93,6 +93,11 @@ const FULL_NAME_BLOCK = new Set(
   csStrings(BOUNDARY_DATA, /FullNameBlock\s*=\s*new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/, "SurnameBoundaryData.FullNameBlock")
 );
 
+/** 두 글자 성명은 막지 않고 그 성명으로 시작하는 세 글자 이상 이름만 막는 인물 성명 — SurnameBoundaryData.KnownFullNames(2026-12-14) */
+const KNOWN_FULL_NAMES = new Set(
+  csStrings(BOUNDARY_DATA, /KnownFullNames\s*=\s*new HashSet<string>\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/, "SurnameBoundaryData.KnownFullNames")
+);
+
 /**
  * 받침 연음 — 서버 KoreanUtils.Liaison(표준 발음법 제13·14항, ㅎ 은 제12항 4)과 같은 규칙을 이 파일에서 따로 쓴다: 받침(ㅇ 제외) 뒤에 첫소리 ㅇ 음절이 오면
  * 받침을 그 첫소리로 옮긴다. 홑받침·ㄲ·ㅆ 은 통째로, 겹받침은 뒤 자음만(ㄶ·ㅀ 은 ㅎ 이 떨어져 앞 자음이), ㅎ 은 떨어진다. 왼쪽부터 한 번 훑는다.
@@ -146,7 +151,7 @@ function forbiddenAcrossSurname(surname, ko) {
 /**
  * 영어 이름을 비운 기본 목록에서 서버가 이 한글 표기를 빼는가 — DualNameEngine.DefaultListRejectReason 을 서버 자료로 다시 센다:
  * 낱말 표·부정 동음(원형만, '조지' 예외) → NamingPrinciples.ChosenNameSurnameRejectReason(성과 같은 첫 글자(2026-12-11 — 이 + 이안)·두 글자 이상 금칙어 이름 안·성 경계(표기와 소리),
- * 악명 성명·성명 전체 낱말(성별 한정)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
+ * 악명 성명·성명 전체 낱말(성별 한정)·세 글자 이상 이름이 알려진 성명으로 시작(2026-12-14)·막는 성 경계 쌍) → 끝 '자' → 출생 통계 20명 이상 2음절 이름이 요청 성별과 반대로 70% 이상(NamingPrinciples.GenderLeanLabel)
  */
 function defaultListRejected(surname, ko, gender) {
   if (!TRANSLIT_EXCEPTIONS.has(ko) && WORD_TABLE.has(ko)) return true;
@@ -156,6 +161,8 @@ function defaultListRejected(surname, ko, gender) {
   const full = surname + ko;
   if (FULL_NAME_BLOCK.has(full)) return true;
   if (FULL_NAME_WORDS.has(full) && [null, gender].includes(FULL_NAME_WORDS.get(full))) return true;
+  // SurnameBoundaryData.StartsWithKnownFullName — 세 글자 이상 이름이 널리 알려진 성명으로 시작(박 + 나래솔 — 두 글자 박나래는 통과)
+  if (ko.length >= 3 && KNOWN_FULL_NAMES.has(surname + ko.slice(0, 2))) return true;
   if (BOUNDARY_WORDS.some((b) => b.surname === surname && ko.startsWith(b.prefix))) return true;
   if (ko.endsWith("자")) return true;
   if ((gender === "male" || gender === "female") && ko.length === 2) {
@@ -323,6 +330,11 @@ test("기본 목록 시뮬레이션이 서버 기본 목록 관문과 같다 —
   assert.equal(koreanMakesCandidate("애슐리"), false, "애슐리 — '슐' 음절");
   assert.ok(BOUNDARY_WORDS.some((b) => b.bySound && b.surname === "함" && b.prefix === "아" && b.reading === "하마"), "소리 기준 항목을 읽었다");
   assert.ok(BOUNDARY_WORDS.some((b) => !b.bySound && b.surname === "노" && b.prefix === "예"), "표기 항목을 읽었다");
+  // 세 글자 이상만 막는 알려진 성명(2026-12-14) — 표를 읽었는지와 서버와 같은 판정인지
+  assert.equal(KNOWN_FULL_NAMES.size, 3, "KnownFullNames 를 모두 읽었다");
+  assert.equal(defaultListRejected("박", "나래솔", "none"), true, "박 + 나래솔 [박나래 + 솔]");
+  assert.equal(defaultListRejected("박", "나래", "none"), false, "두 글자 박나래는 12/08 결정 9-4 그대로");
+  assert.equal(defaultListRejected("최", "나래솔", "none"), false, "다른 성은 그대로");
   // 지도에서 지운 표기(단열 斷熱·이단 異端)는 기본 목록에 없다
   for (const surname of ["김", "남궁"]) {
     for (const gender of ["none", "male", "female"]) {

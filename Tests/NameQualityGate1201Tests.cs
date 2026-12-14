@@ -73,9 +73,13 @@ public class NameQualityGate1201Tests
         return null;
     }
 
-    /// <summary>성명 전체 표(성별 한정 항목은 그 성별 요청만)·악명 인물 표에 걸리는가.</summary>
+    /// <summary>세 글자 이상만 막는 알려진 성명(2026-12-14 — 손으로 적는다, 검사 대상 표를 읽지 않는다)</summary>
+    private static readonly string[] KnownFullNamesByHand = { "박나래", "김건희", "이건희" };
+
+    /// <summary>성명 전체 표(성별 한정 항목은 그 성별 요청만)·악명 인물 표에 걸리는가. 세 글자 이상 이름이 알려진 성명으로 시작하는 것도(박 + 나래솔).</summary>
     private static bool FullNameHit(string lastName, string name, string? gender)
         => SurnameBoundaryData.FullNameBlock.Contains(lastName + name)
+           || (name.Length >= 3 && KnownFullNamesByHand.Contains(lastName + name[..2]))
            || (SurnameBoundaryData.FullNameWords.TryGetValue(lastName + name, out var only) && (only == null || only == gender));
 
     // 받침 연음 — 이 파일에서 따로 쓴 규칙(표준 발음법 제13·14항, ㅎ 은 제12항 4 — 2026-12-08 결정 9-3): 받침(ㅇ 제외) 뒤 첫소리 ㅇ 음절이면 받침을 그 첫소리로.
@@ -172,20 +176,24 @@ public class NameQualityGate1201Tests
             Assert.True(found, $"소리 항목 {w.Surname}|{w.Prefix} → [{heard}] 에 '{w.Reading}' 없음");
         }
         // 막는 쌍: 2026-12-01 47 + 2026-12-08 재심사 6(성기·변기·사기·진상·임신·배신) + 2026-12-08 결정 9-1 추하 1·9-3 소리 10(함아·임오·임온·심오·심온·황보 진아·진우·진영·변솔이·빈솔이)
-        // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희) + 2026-12-14 이태리 1. 악명 인물 11 + 9-4 대통령 14 + 2026-12-14 정남규 1
-        Assert.Equal(47 + 6 + 1 + 10, SurnameBoundaryData.SurnameBoundaryWords.Count);
+        // + 2026-12-14 사용자 결정 15(피바다·도라온·방광·마누리 …).
+        // 주의: 20 + 9-2 염라 1·9-3 엄이 [어미] 1 + 2026-12-14 주정·함정·노인·성형 4. 성명 전체 16 + 2(강아지·송아지) + 9-3 소리 2(박아지·조용희) + 2026-12-14 이태리 1 + 같은 날 이상형·이태원 2.
+        // 악명 인물 11 + 9-4 대통령 14 + 2026-12-14 정남규 1. 세 글자만 막는 인물 성명 3(박나래·김건희·이건희 — 2026-12-14)
+        Assert.Equal(47 + 6 + 1 + 10 + 15, SurnameBoundaryData.SurnameBoundaryWords.Count);
         Assert.Equal(10, SurnameBoundaryData.SurnameBoundaryWords.Count(w => w.BySound));
-        Assert.Equal(20 + 1 + 1, SurnameBoundaryData.SurnameBoundaryCautions.Count);
+        Assert.Equal(20 + 1 + 1 + 4, SurnameBoundaryData.SurnameBoundaryCautions.Count);
         Assert.Equal(1, SurnameBoundaryData.SurnameBoundaryCautions.Count(w => w.BySound));
-        Assert.Equal(16 + 2 + 2 + 1, SurnameBoundaryData.FullNameWords.Count);
+        Assert.Equal(16 + 2 + 2 + 1 + 2, SurnameBoundaryData.FullNameWords.Count);
         Assert.Equal(11 + 14 + 1, SurnameBoundaryData.FullNameBlock.Count);
+        Assert.Equal(3, SurnameBoundaryData.KnownFullNames.Count);
+        Assert.Empty(SurnameBoundaryData.KnownFullNames.Intersect(SurnameBoundaryData.FullNameBlock));
         // 같은 (성, 앞부분) 쌍이 두 번 적히지 않는다
         Assert.Equal(SurnameBoundaryData.SurnameBoundaryWords.Count,
             SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix)).Distinct().Count());
         // 막는 쌍과 주의 쌍은 겹치지 않는다
         Assert.Empty(SurnameBoundaryData.SurnameBoundaryWords.Select(w => (w.Surname, w.Prefix))
             .Intersect(SurnameBoundaryData.SurnameBoundaryCautions.Select(w => (w.Surname, w.Prefix))));
-        Assert.All(SurnameBoundaryData.FullNameWords.Keys.Concat(SurnameBoundaryData.FullNameBlock), k => Assert.Equal(3, k.Length));
+        Assert.All(SurnameBoundaryData.FullNameWords.Keys.Concat(SurnameBoundaryData.FullNameBlock).Concat(SurnameBoundaryData.KnownFullNames), k => Assert.Equal(3, k.Length));
     }
 
     [Theory]
