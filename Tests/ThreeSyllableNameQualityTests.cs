@@ -394,8 +394,8 @@ public class ThreeSyllableNameQualityTests
         "윤창중", "가을철",
         // 같은 날 둘째 결정: 구절 '수혜 중'·'수복 중'
         "수혜중", "수복중",
-        // 같은 날 셋째 결정: 말끝·활용형 '누리시(다)'
-        "누리시",
+        // 같은 날 셋째 결정: 말끝·활용형 '누리시(다)' · 넷째 결정: 같은 '누리-' 활용형 '누리지(못한)'
+        "누리시", "누리지",
     };
 
     /// <summary>
@@ -513,7 +513,7 @@ public class ThreeSyllableNameQualityTests
         // 같은 날 둘째 결정: 창 '소태'(격자에 없는 영소태도), 이름째 수혜중·수복중 — 창 '수혜'는 두지 않아 실명 꼴 수혜린·인수혜는 그대로
         foreach (var n in new[] { "유소태", "용소태", "영소태", "미소태" })
             Assert.Equal("word-window", ThreeSyllableEngine.FallbackRejectReason(n));
-        foreach (var n in new[] { "수혜중", "수복중", "누리시" })
+        foreach (var n in new[] { "수혜중", "수복중", "누리시", "누리지" })
             Assert.Equal("excluded-name", ThreeSyllableEngine.FallbackRejectReason(n));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("수혜린"));
         Assert.Null(ThreeSyllableEngine.FallbackRejectReason("인수혜"));
