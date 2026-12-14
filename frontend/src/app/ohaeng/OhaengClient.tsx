@@ -14,6 +14,10 @@
  *   켜고, 그 칸을 고치면 오류와 함께 끈다(/dual-name·/parent-based·/rare-surname 과 같은 관례).
  * - 결과 영역을 aria-live 로 감싸지 않는다 — 원국·막대·한자 최대 60자를 화면 읽기 프로그램이 한꺼번에 읽어 내리고 포커스 이동 안내와 겹친다.
  *   결과가 뜨면 OhaengResult 가 제목(h2)으로 포커스를 옮기고, 짧은 상태 문장만 아래 role="status" 줄이 알린다.
+ *
+ * 반쯤 친 날짜·시각(2026-12-14 — lib/partial-input): 폼이 noValidate 라 브라우저가 막지 않는다. Chrome 은 칸 조각을 다 채우기 전까지
+ * value 가 "" 라 옛 화면은 반쯤 친 시각을 '모름'으로 알고 시주를 빼고 셌다(결과 문장도 '시각을 몰라 시주를 빼고'). 제출할 때와 칸을 떠날 때
+ * 칸 요소의 validity.badInput 을 읽어 막고, 그 칸을 가리키는 오류 문장(problemField 가 읽는 머리 '생년월일'·'출생 시각')으로 알린다.
  */
 "use client";
 
@@ -34,6 +38,7 @@ import {
   todayKst,
   type ProblemField,
 } from "@/lib/ohaeng";
+import { PARTIAL_BIRTH_DATE, PARTIAL_BIRTH_TIME, fieldStateOf, isPartialInput } from "@/lib/partial-input";
 import type { SajuElementsResponse } from "@/lib/types";
 
 /** 이 시간이 지나도 응답이 없으면 콜드스타트 안내로 바꾼다(60초에서 api.ts 가 끊는다) */
@@ -80,6 +85,9 @@ export function OhaengClient() {
 
   // 마지막 요청 번호 — 늦게 도착한 이전 응답이 새 결과를 덮지 않게 한다
   const reqIdRef = useRef(0);
+  // 날짜·시각 칸 — 반쯤 친 값(value "" + validity.badInput)은 상태에 오지 않아 칸에서 직접 읽는다(lib/partial-input)
+  const dateRef = useRef<HTMLInputElement | null>(null);
+  const timeRef = useRef<HTMLInputElement | null>(null);
 
   // 날짜 입력의 max(오늘, 한국 시간) — 서버 스냅샷은 undefined, 브라우저에서만 계산(하이드레이션 안전 — EvaluateInput DateInput 과 같은 방식)
   const today = useSyncExternalStore(emptySubscribe, () => todayKst(), () => undefined);
@@ -89,6 +97,20 @@ export function OhaengClient() {
   /** 오류가 가리키는 칸을 고치면 그 오류를 지운다(다른 칸의 오류·칸 없는 오류는 그대로) */
   function clearErrorFor(field: ProblemField) {
     if (errorField === field) setError(null);
+  }
+
+  /**
+   * 칸을 떠날 때 — 반쯤 친 값이 남았으면 그 칸의 문장을 띄우고, 다 쳤거나 비웠으면 그 문장만 지운다
+   * (다른 칸의 오류·서버 오류는 그대로 둔다 — 문장이 하나뿐이라 덮지 않는다)
+   */
+  function checkPartialOnBlur(field: "date" | "time") {
+    const el = field === "date" ? dateRef.current : timeRef.current;
+    const message = field === "date" ? PARTIAL_BIRTH_DATE : PARTIAL_BIRTH_TIME;
+    if (isPartialInput(fieldStateOf(el))) {
+      if (error === null || errorField === field) setError(message);
+    } else if (error === message) {
+      setError(null);
+    }
   }
 
   /** 칸의 aria-describedby — 도움말 id 에 오류 상자 id 를 (그 칸을 가리킬 때만) 덧붙인다 */
@@ -124,9 +146,18 @@ export function OhaengClient() {
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (loading) return;
-    const problem = birthDateProblem(birthDate, today ?? todayKst()) ?? birthTimeProblem(birthTime);
+    // 반쯤 친 칸이 먼저 — 상태 값은 "" 라 아래 검사는 '생년월일을 넣어 주세요'·'시각 없음'으로 잘못 읽는다
+    const partialDate = isPartialInput(fieldStateOf(dateRef.current));
+    const partialTime = isPartialInput(fieldStateOf(timeRef.current));
+    const problem =
+      (partialDate ? PARTIAL_BIRTH_DATE : birthDateProblem(birthDate, today ?? todayKst())) ??
+      (partialTime ? PARTIAL_BIRTH_TIME : birthTimeProblem(birthTime));
     if (problem) {
       setError(problem);
+      // 그 칸으로 커서를 보낸다(오류 문장은 role="alert" 가 읽고, 칸의 aria-describedby 가 다시 잇는다)
+      const field = problemField(problem);
+      if (field === "date") dateRef.current?.focus();
+      else if (field === "time") timeRef.current?.focus();
       return;
     }
     void run();
@@ -163,6 +194,7 @@ export function OhaengClient() {
               생년월일 (양력)
             </label>
             <input
+              ref={dateRef}
               id={dateId}
               type="date"
               required
@@ -173,6 +205,7 @@ export function OhaengClient() {
                 setBirthDate(e.target.value);
                 clearErrorFor("date");
               }}
+              onBlur={() => checkPartialOnBlur("date")}
               aria-invalid={errorField === "date" || undefined}
               aria-describedby={describedBy("date")}
               style={{ ...spField, ...invalidBorder("date") }}
@@ -183,6 +216,7 @@ export function OhaengClient() {
               태어난 시각 <span style={{ color: "var(--color-text-3)", fontWeight: 400 }}>(선택)</span>
             </label>
             <input
+              ref={timeRef}
               id={timeId}
               type="time"
               value={birthTime}
@@ -190,6 +224,7 @@ export function OhaengClient() {
                 setBirthTime(e.target.value);
                 clearErrorFor("time");
               }}
+              onBlur={() => checkPartialOnBlur("time")}
               aria-invalid={errorField === "time" || undefined}
               aria-describedby={describedBy("time", timeHelpId)}
               style={{ ...spField, ...invalidBorder("time") }}

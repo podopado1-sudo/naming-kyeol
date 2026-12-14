@@ -694,11 +694,18 @@ function ResultActions({
   data: NameEvaluationResponse;
   input: EvalInput;
 }) {
-  // 찜 키는 이름+생년월일(+고른 한자) — 같은 이름도 아이(생년월일)가 다르거나 한자 조합이 다르면 따로 저장된다
-  const birthDate = input.birthDate || undefined;
-  const hanja = input.hanja || undefined;
-  const lastHanja = input.lastHanja || undefined;
-  const fav = useIsFavorite(data.fullName, birthDate, hanja, lastHanja);
+  // 찜 키는 이름·생년월일·출생 시각·성별·톤(+고른 한자) — 같은 이름도 아이(생년월일)·성별·시각·톤·한자 조합이 다르면 따로 저장된다.
+  // 저장(onSave)과 '저장됨' 표시가 같은 칸을 넘긴다(lib/favorites.ts makeKey — 옛 키는 성별을 보지 않아 남아 화면에서 여아 저장분이 지워졌다)
+  const favKey = {
+    fullName: data.fullName,
+    birthDate: input.birthDate || undefined,
+    birthTime: input.birthTime || undefined,
+    gender: input.gender,
+    tone: input.tone,
+    hanja: input.hanja || undefined,
+    lastHanja: input.lastHanja || undefined,
+  };
+  const fav = useIsFavorite(favKey);
 
   // 생년월일·성별·톤까지 저장해야 찜 '다시 보기'가 같은 평가를 자동으로 다시 연다 (감사 EV-7).
   // 성·이름은 입력값 그대로 — fullName[0]으로 자르면 '남궁민'이 '남'+'궁민'이 된다(EV-6).
@@ -707,16 +714,10 @@ function ResultActions({
   function onSave() {
     const evicts = !fav && favoriteCount() >= FAVORITES_LIMIT;
     const ok = toggleFavorite({
-      fullName: data.fullName,
+      // 키 칸 — 고른 한자(주소 꼴)도 싣는다('다시 보기'가 같은 조합을 다시 연다. 고르지 않았으면 싣지 않는다)
+      ...favKey,
       lastName: input.lastName,
       name: input.name,
-      birthDate,
-      birthTime: input.birthTime || undefined,
-      gender: input.gender,
-      tone: input.tone,
-      // 고른 한자(주소 꼴) — '다시 보기'가 같은 조합을 다시 연다. 고르지 않았으면 싣지 않는다(예전 저장분과 같은 키)
-      hanja,
-      lastHanja,
       finalScore: data.finalScore,
       aestheticScore: data.aestheticScore,
       // 출생일 없이 낸 결과의 조화 점수는 미산정(0)이라 '조화 0'으로 보이지 않게 뺀다

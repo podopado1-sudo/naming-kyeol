@@ -199,7 +199,7 @@ test("요청을 시작한 뒤 주소에서 쿼리를 걷는다 — 경로·해�
   assert.ok(loading >= 0 && loading < strip && strip < send, "쿼리 걷기가 요청 시작 자리에 있지 않다");
 });
 
-test("쿼리는 마운트 때 한 번만 읽는다 — 걷은 뒤에도 폼·용신 값이 그대로다", () => {
+test("쿼리는 마운트 때 한 번만 읽는다 — 걷은 뒤에도 폼 값이 그대로다", () => {
   // useSearchParams 로 읽는 값은 autoStart 하나뿐, 나머지는 처음 값(formFromQuery)으로
   const reads = [...page.matchAll(/searchParams\.get\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual(reads, ["autoStart"]);
@@ -207,8 +207,8 @@ test("쿼리는 마운트 때 한 번만 읽는다 — 걷은 뒤에도 폼·용
   // 폼은 처음 값을 마운트 때만 읽고, 되살린 값은 key 를 바꿔 새로 그린다
   assert.match(page, /<SearchBody\s+key=\{seed\.token \?\? ""\}\s+seed=\{seed\}/);
   assert.match(page, /const entryToken = useRef<string \| null>\(seed\.token\);/);
-  assert.match(page, /const preferredElement = seed\.form\.preferredElement \|\| undefined;/);
-  for (const key of ["lastName", "birthDate", "birthTime", "parentName", "englishName", "preferredElement"]) {
+  // ?preferredElement=(용신 오행)는 2026-12-14 부터 읽지 않는다 — /smart 가 넘기지 않아 배너가 거짓이었다(tests/fix1214-search-preferred.test.mjs)
+  for (const key of ["lastName", "birthDate", "birthTime", "parentName", "englishName"]) {
     assert.match(page, new RegExp(`params\\.get\\("${key}"\\)`), key);
   }
 });

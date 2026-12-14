@@ -245,8 +245,9 @@ export function OhaengResult({
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {/* /search 는 오행을 골라 찾아 주지 않는다 — 생년월일로 계산한 용신·희신 글자에 가산점을 주어 음절마다 한자를 배정하고(HanjaSelector),
                 자원오행 보완은 조화 점수(종합의 30%) 안의 한 축이다(종합 최대 9점). 그래서 '이 오행을 담은 이름'을 약속하지 않는다.
-                /search?preferredElement= 로 걸지 않는다 — /smart 가 그 값을 넘기지 않아 그 배너('해당 오행 한자를 포함한 이름이 상위에')가 거짓이다
-                (CLAUDE.md 알려진 이슈, tests/ohaeng-privacy.test.mjs '쿼리 없는 맨 경로'). 2026-11-19 반박 검토 — 설계 §16 */}
+                /search?preferredElement= 로 걸지 않는다 — /smart 가 그 값을 넘기지 않는다(CLAUDE.md 알려진 이슈, tests/ohaeng-privacy.test.mjs '쿼리 없는 맨 경로').
+                그 값으로 띄우던 /search 배너('해당 오행 한자를 포함한 이름이 상위에')는 거짓이라 2026-12-14 에 지웠고 /search 는 이제 그 쿼리를 읽지 않는다
+                (tests/fix1214-search-preferred.test.mjs). 2026-11-19 반박 검토 — 설계 §16 */}
             <NextStep
               href="/search"
               lead="내 사주의 용신을 반영해 이름을 추천받으려면"

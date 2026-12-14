@@ -98,8 +98,8 @@ test("꼴이 깨진 항목은 읽을 때 빠지고 멀쩡한 저장분은 그대
   const legacy = { fullName: "남궁민", lastName: "남궁", name: "민", savedAt: "2026-09-01T00:00:00.000Z" };
   store.set(STORAGE_KEY, JSON.stringify([{ name: "서윤", savedAt: "2026-10-01T00:00:00.000Z" }, good, null, legacy, { fullName: 3 }]));
   assert.equal(F.favoriteCount(), 2);
-  assert.equal(F.isFavorite("김서윤", "2025-03-02"), true);
-  assert.equal(F.isFavorite("남궁민"), true);
+  assert.equal(F.isFavorite(base), true);
+  assert.equal(F.isFavorite({ fullName: "남궁민" }), true);
   // 하나 더 저장하면 깨진 항목 없이 쓴다 — 멀쩡한 항목은 고쳐 쓰지 않는다
   assert.equal(F.addFavorite({ ...base, hanja: SEO + YUN }), true);
   assert.equal(saved().length, 3);
@@ -118,9 +118,9 @@ test("저장소에 쓰지 못하면 add·remove·toggle 이 false — 알림 이
 
   mode = "write-denied"; // 용량 초과·쓰기 거부 — 읽기는 된다
   assert.equal(F.toggleFavorite(base), false, "지우기 실패");
-  assert.equal(F.isFavorite("김서윤", "2025-03-02"), true, "저장분은 그대로");
+  assert.equal(F.isFavorite(base), true, "저장분은 그대로");
   assert.equal(F.addFavorite({ ...base, hanja: SEO }), false);
-  assert.equal(F.removeFavorite("김서윤", "2025-03-02"), false);
+  assert.equal(F.removeFavorite(base), false);
   assert.equal(events.length, 1, "실패한 쓰기는 화면에 바뀌었다고 알리지 않는다");
   // 이미 저장된 조합을 다시 저장하는 것은 할 일이 없어 성공
   assert.equal(F.addFavorite(base), true);
@@ -128,7 +128,7 @@ test("저장소에 쓰지 못하면 add·remove·toggle 이 false — 알림 이
   mode = "blocked"; // 사이트 데이터 차단 — 저장소 접근 자체가 SecurityError
   assert.doesNotThrow(() => F.toggleFavorite(base));
   assert.equal(F.toggleFavorite(base), false);
-  assert.equal(F.isFavorite("김서윤", "2025-03-02"), false);
+  assert.equal(F.isFavorite(base), false);
   assert.equal(F.favoriteCount(), 0);
 
   mode = "ok";

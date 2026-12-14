@@ -154,6 +154,8 @@ export function CompanyForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
 
     // 입력칸에 쳐 두고 '추가'를 누르지 않은 채 제출해도 버리지 않는다 —
     // 버리면 키워드도 안 들어가고 안내(keywordNotices)도 비어 '무시당했다'가 된다

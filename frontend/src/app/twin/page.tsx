@@ -64,6 +64,8 @@ export default function TwinPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
     // 성씨 — 다듬은 값(NFC·앞뒤 공백)을 검사하고 그대로 보낸다. 예전에는 앞 두 글자로 잘라 보내서('남궁민' → '남궁')
     // 결과 제목·카드에는 넣은 글자 그대로('남궁민 씨…')가 찍혔다
     const surname = cleanNameInput(lastName);

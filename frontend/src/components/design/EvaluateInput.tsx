@@ -29,6 +29,7 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { BookOpen, Leaf, Music } from "lucide-react";
 
@@ -71,6 +72,7 @@ import { hanjaNameProblem, hasHanja } from "@/lib/hanja-name-script";
 import { NAME_SCRIPT_ONLY, nameNoticeView, submitReadingLabel } from "@/lib/hanja-name-text";
 import { requestReadingTable, useReadingStore } from "@/lib/hanja-reading-store";
 import { todayKst } from "@/lib/ohaeng";
+import { partialBirthField, partialBirthMessage } from "@/lib/partial-input";
 import type { HanjaFact } from "@/lib/types";
 
 import { HanjaNameNotice, noticeAlertId, noticeTextId } from "./HanjaNameNotice";
@@ -246,6 +248,7 @@ const EVAL_INPUT_CSS = `
 .eval-date input[type="date"]::-webkit-datetime-edit { color: transparent; }
 .eval-date input[type="date"]:focus::-webkit-datetime-edit { color: var(--color-text); }
 .eval-date:focus-within .eval-date-overlay { visibility: hidden; }
+.eval-date input[type="date"][aria-invalid="true"]::-webkit-datetime-edit { color: var(--color-text); }
 `;
 
 // ============================================================
@@ -484,6 +487,16 @@ export function EvaluateInputPage({
   );
   const [tone, setToneValue] = useState<EvalSubmitPayload["tone"]>(seed?.tone ?? "");
   // 값을 바꾸는 곳은 모두 부모에 알린다(onEdit) — 성·이름은 changeName, 한자 칸은 applyChoice·spreadFrom, 소리 단추는 pickReading
+  // 반쯤 친 생년월일·출생 시각(2026-12-14 — lib/partial-input). Chrome 은 칸 조각을 다 채우기 전까지 value 가 "" 이고 사건도 없어
+  // 옛 폼은 반쯤 친 값을 '넣지 않음'으로 알고 미학 점수만(날짜) · 시주 없이(시각) 평가했다. 칸 요소의 validity.badInput 을 칸을 떠날 때와
+  // 제출할 때 읽어 그 칸에 문장을 띄우고 제출을 막는다. 값이 바뀌면(다 쳤거나 비웠다) 다시 본다
+  const birthDateRef = useRef<HTMLInputElement | null>(null);
+  const birthTimeRef = useRef<HTMLInputElement | null>(null);
+  const [partialBirth, setPartialBirth] = useState<"date" | "time" | null>(null);
+  const recheckPartialBirth = () => setPartialBirth(partialBirthField(birthDateRef.current, birthTimeRef.current));
+  // 값이 바뀔 때는 띄운 문장을 지우거나 고치기만 한다(Hero 와 같은 까닭 — 다 친 날짜의 한 조각을 지우면 Chrome 이 value "" 로 input 사건을 내 고치는 도중에 알림이 뜬다)
+  const settlePartialBirth = () =>
+    setPartialBirth((prev) => (prev ? partialBirthField(birthDateRef.current, birthTimeRef.current) : null));
   const setBirth = (value: string) => {
     setBirthValue(value);
     onEdit?.();
@@ -522,6 +535,8 @@ export function EvaluateInputPage({
   // 라벨 잇기(2026-11-27 labels-evaluate) — 칸이 하나인 절은 제목이 그 칸의 <label htmlFor>, 칸이 여럿인 절은 제목 id 를 묶음이 aria-labelledby 로 잇는다
   const nameTitleId = `${uid}-name-title`;
   const birthDateId = `${uid}-birth-date`;
+  // 반쯤 친 생년월일·시각 문장 — 그 칸의 aria-describedby
+  const partialBirthId = `${uid}-birth-partial`;
   const genderTitleId = `${uid}-gender-title`;
   const toneTitleId = `${uid}-tone-title`;
   // 성·이름 칸 경고 문장 — 칸의 aria-describedby
@@ -856,6 +871,13 @@ export function EvaluateInputPage({
 
   function handleSubmit() {
     if (!canSubmit || loading) return;
+    // 반쯤 친 생년월일·시각은 빈 값으로 보내지 않는다 — 그 칸에 문장을 띄우고 커서를 보낸다
+    const partial = partialBirthField(birthDateRef.current, birthTimeRef.current);
+    if (partial) {
+      setPartialBirth(partial);
+      (partial === "date" ? birthDateRef.current : birthTimeRef.current)?.focus();
+      return;
+    }
     // 다듬은 값을 보낸다 — 칸에 남은 앞뒤 공백이 주소·서명·한자 칸 계산에 실리지 않게
     const lastName = lastCheck.value;
     const firstName = firstCheck.value;
@@ -1140,31 +1162,34 @@ export function EvaluateInputPage({
               gap: 10,
             }}
           >
-            <DateInput id={birthDateId} value={birth} onChange={setBirth} />
-            <input
-              type="time"
+            <DateInput
+              id={birthDateId}
+              value={birth}
+              onChange={setBirth}
+              inputRef={birthDateRef}
+              onCheck={recheckPartialBirth}
+              onSettle={settlePartialBirth}
+              invalid={partialBirth === "date"}
+              describedBy={partialBirth === "date" ? partialBirthId : undefined}
+            />
+            <TimeInput
               value={birthTime}
-              onChange={(e) => setBirthTime(e.target.value)}
-              style={{
-                appearance: "none",
-                width: "100%",
-                minWidth: 0,
-                boxSizing: "border-box",
-                fontFamily: "var(--font-sans)",
-                fontSize: 15,
-                color: birthTime ? "var(--color-text)" : "var(--color-text-3)",
-                padding: "12px 14px",
-                background: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                borderRadius: "var(--radius-md)",
-                outline: "none",
-              }}
-              aria-label="출생 시각 (선택, 시주 반영)"
-              placeholder="시:분"
+              onChange={setBirthTime}
+              inputRef={birthTimeRef}
+              onCheck={recheckPartialBirth}
+              onSettle={settlePartialBirth}
+              invalid={partialBirth === "time"}
+              describedBy={partialBirth === "time" ? partialBirthId : undefined}
             />
           </div>
+          {/* 반쯤 친 생년월일·시각 — 제출을 막은 까닭(칸을 떠날 때도 띄운다) */}
+          {partialBirth && (
+            <FieldHint kind="warn" id={partialBirthId} alert>
+              {partialBirthMessage(partialBirth)}
+            </FieldHint>
+          )}
           {/* 날짜 없는 시각은 평가에 쓰지 않는다(evaluate-params timeWithDate) — 조용히 버리지 않고 알린다 */}
-          {birthTime && !birth && (
+          {birthTime && !birth && partialBirth !== "date" && (
             <FieldHint kind="warn">출생 시각은 생년월일과 함께 넣어야 반영돼요</FieldHint>
           )}
           <button
@@ -1292,7 +1317,7 @@ export function EvaluateInputPage({
               <span className="sumi-stamp-name" aria-hidden>名</span>
             )}
           </div>
-          {buttonLooksReady && !birth && (
+          {buttonLooksReady && !birth && partialBirth !== "date" && (
             <div
               style={{
                 marginTop: 10,
@@ -1533,10 +1558,25 @@ function DateInput({
   id,
   value,
   onChange,
+  inputRef,
+  onCheck,
+  onSettle,
+  invalid,
+  describedBy,
 }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
+  /** 반쯤 친 값(value "" + validity.badInput)을 폼이 칸에서 읽는다 */
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** 칸을 떠났다 — 폼이 반쯤 친 값을 다시 보고 문장을 띄운다 */
+  onCheck?: () => void;
+  /** 값이 바뀌었다 — 띄운 문장을 지우거나 고치기만 한다(새로 띄우지 않는다) */
+  onSettle?: () => void;
+  /** 반쯤 친 값이 남았다 — 테두리 색·aria-invalid, 칸을 떠나도 친 조각을 보인다(EVAL_INPUT_CSS) */
+  invalid?: boolean;
+  /** 그 문장의 id */
+  describedBy?: string;
 }) {
   const formatted = value
     ? `${value.slice(0, 4)}년 ${parseInt(value.slice(5, 7), 10)}월 ${parseInt(value.slice(8, 10), 10)}일`
@@ -1550,9 +1590,16 @@ function DateInput({
       <input
         id={id}
         type="date"
+        ref={inputRef}
         value={value}
         max={today}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onSettle?.();
+        }}
+        onBlur={onCheck}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         style={{
           appearance: "none",
           width: "100%",
@@ -1562,7 +1609,7 @@ function DateInput({
           fontSize: 15,
           padding: "12px 14px",
           background: "var(--color-surface)",
-          border: "1px solid var(--color-border)",
+          border: "1px solid " + (invalid ? "var(--color-gold-600)" : "var(--color-border)"),
           borderRadius: "var(--radius-md)",
           outline: "none",
         }}
@@ -1650,21 +1697,80 @@ function Segmented({
   );
 }
 
+/**
+ * 출생 시각 칸 — 칸 이름은 aria-label(절 제목은 생년월일 칸의 label). 반쯤 친 값을 읽는 ref·다시 보기는 DateInput 과 같다(2026-12-14)
+ */
+function TimeInput({
+  value,
+  onChange,
+  inputRef,
+  onCheck,
+  onSettle,
+  invalid,
+  describedBy,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** 칸을 떠났다 — 폼이 반쯤 친 값을 다시 보고 문장을 띄운다 */
+  onCheck?: () => void;
+  /** 값이 바뀌었다 — 띄운 문장을 지우거나 고치기만 한다 */
+  onSettle?: () => void;
+  /** 반쯤 친 값이 남았다 — 테두리 색·aria-invalid, 친 조각은 흐린 색이 아니라 본문 색 */
+  invalid?: boolean;
+  describedBy?: string;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="time"
+      value={value}
+      onChange={(e) => {
+        onChange(e.target.value);
+        onSettle?.();
+      }}
+      onBlur={onCheck}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
+      style={{
+        appearance: "none",
+        width: "100%",
+        minWidth: 0,
+        boxSizing: "border-box",
+        fontFamily: "var(--font-sans)",
+        fontSize: 15,
+        color: value || invalid ? "var(--color-text)" : "var(--color-text-3)",
+        padding: "12px 14px",
+        background: "var(--color-surface)",
+        border: "1px solid " + (invalid ? "var(--color-gold-600)" : "var(--color-border)"),
+        borderRadius: "var(--radius-md)",
+        outline: "none",
+      }}
+      aria-label="출생 시각 (선택, 시주 반영)"
+      placeholder="시:분"
+    />
+  );
+}
+
 function FieldHint({
   children,
   kind = "info",
   id,
+  alert,
 }: {
   children: ReactNode;
   kind?: "info" | "warn";
   /** 칸이 aria-describedby 로 이을 때 */
   id?: string;
+  /** 제출을 막은 문장 — 뜨면 바로 읽는다(role="alert") */
+  alert?: boolean;
 }) {
   const color =
     kind === "warn" ? "var(--color-amber-warm-700)" : "var(--color-text-3)";
   return (
     <div
       id={id}
+      role={alert ? "alert" : undefined}
       style={{ marginTop: 8, fontSize: 12.5, color, lineHeight: 1.5, wordBreak: "keep-all" }}
     >
       {children}

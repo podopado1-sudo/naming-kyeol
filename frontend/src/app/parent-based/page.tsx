@@ -324,6 +324,8 @@ export default function ParentBasedPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
 
     // 다듬은 값(NFC·앞뒤 공백 제거)으로 검사하고 그 값을 보낸다 — 같은 값이 결과 화면의 스냅샷(submitted)이 된다
     const values = cleanParentForm({

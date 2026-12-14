@@ -83,9 +83,14 @@ export function Button({
 
   const hoverStyle = hover && !disabled ? hoverStyles[variant] : {};
 
+  // disabled 는 DOM 단추에도 단다(2026-12-14) — 옛 단추는 모양만 흐리게 하고 onClick 만 뗐는데, type="submit" 단추는 눌리면
+  // 폼을 그대로 제출해 '추천 생성 중...'에도 같은 요청이 두 번 갔다(/twin·/dual-name·/analysis·/ohaeng — 분당 20회 리미터를 깎는다).
+  // 막힌 단추에서는 칸에서 Enter 를 눌러도(암묵 제출) 제출되지 않는다. 기다리는 동안 단추에서 포커스가 빠지는 것은 다른 네이티브 단추와 같다 —
+  // 결과·오류는 각 화면이 알림 영역(role=alert·status)이나 결과 제목 포커스로 알린다. 제출 처리기의 if (loading) return; 이 받침이다
   return (
     <button
       type={type}
+      disabled={disabled}
       onClick={disabled ? undefined : onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}

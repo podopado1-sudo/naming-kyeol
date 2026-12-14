@@ -49,7 +49,7 @@ test("저장 실패를 알린다 — 결과 화면 TopPick 저장, /favorites �
   assert.match(smart, /const ok = toggleFavorite\(\{[\s\S]*?\}\);\s*if \(!ok\) \{\s*toast\.error\(FAVORITE_SAVE_FAILED\);\s*return;\s*\}/);
   assert.match(smart, /const evicts = !topSaved && favoriteCount\(\) >= FAVORITES_LIMIT;/);
   const fav = code(read("app/favorites/page.tsx"));
-  assert.match(fav, /if \(!removeFavorite\(f\.fullName, f\.birthDate, f\.hanja, f\.lastHanja\)\) toast\.error\(FAVORITE_SAVE_FAILED\);/);
+  assert.match(fav, /if \(!removeFavorite\(f\)\) toast\.error\(FAVORITE_SAVE_FAILED\);/);
 });
 
 test("인쇄 — 알림(sonner)도 숨긴다", () => {

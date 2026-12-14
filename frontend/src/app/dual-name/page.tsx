@@ -152,6 +152,8 @@ export default function DualNamePage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
     if (!lastName.trim()) {
       setError("성씨를 입력해주세요.");
       return;

@@ -207,6 +207,7 @@ function AnalysisInner({
     tone: `${uid}-tone`,
     birthDate: `${uid}-date`,
     birthTime: `${uid}-time`,
+    timeHint: `${uid}-time-hint`,
     error: `${uid}-error`,
   };
   // 주소(?lastName=&name=)로 채우는 값도 다듬고(끝 공백·풀어 쓴 한글), 한글이 아니면 칸을 채운 채 이유를 먼저 보여 준다
@@ -252,6 +253,8 @@ function AnalysisInner({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
     // 다듬은 값으로 검사하고 그 값을 보낸다 — 칸에도 다듬은 값을 다시 넣는다('서윤 ' → '서윤')
     const last = cleanNameInput(lastName);
     const first = cleanNameInput(firstName);
@@ -488,9 +491,25 @@ function AnalysisInner({
             <Input id={ids.birthDate} type="date" value={birthDate} onChange={setBirthDate} />
           </Field>
           <Field label="태어난 시간 (시주, 선택)" htmlFor={ids.birthTime}>
-            <Input id={ids.birthTime} type="time" value={birthTime} onChange={setBirthTime} />
+            <Input
+              id={ids.birthTime}
+              type="time"
+              value={birthTime}
+              onChange={setBirthTime}
+              ariaDescribedBy={birthTime && !birthDate ? ids.timeHint : undefined}
+            />
           </Field>
         </div>
+        {/* 날짜 없는 시각은 사주에 쓰지 않는다 — 조용히 버리지 않고 알린다(/evaluate·홈 Hero 와 같은 말, 2026-12-14).
+            반쯤 친 날짜·시각은 이 폼이 noValidate 가 아니라 브라우저가 제출 전에 막는다 */}
+        {birthTime && !birthDate && (
+          <p
+            id={ids.timeHint}
+            style={{ margin: "-6px 0 0", fontSize: 12.5, lineHeight: 1.5, color: "var(--color-amber-warm-700)" }}
+          >
+            출생 시각은 생년월일과 함께 넣어야 반영돼요.
+          </p>
+        )}
 
         {error && (
           <div

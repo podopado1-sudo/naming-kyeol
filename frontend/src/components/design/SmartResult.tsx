@@ -2129,7 +2129,16 @@ export function SmartResultPage({
   const topHanja = rawTop
     ? normalizeSpecialtyTags(data.topPick?.categoryType ?? "", rawTop).evaluateHanja
     : undefined;
-  const topSaved = useIsFavorite(rawTop?.fullName ?? "", favBirthDate, topHanja);
+  // 저장 키 칸 — 저장(saveTopPick)과 '저장됨' 표시가 같은 값을 넘긴다(성별·시각·톤도 키에 든다 — lib/favorites.ts makeKey)
+  const topKey = {
+    fullName: rawTop?.fullName ?? "",
+    birthDate: favBirthDate,
+    birthTime: favoriteContext?.birthTime,
+    gender: favoriteContext?.gender,
+    tone: favoriteContext?.tone,
+    hanja: topHanja,
+  };
+  const topSaved = useIsFavorite(topKey);
   function saveTopPick() {
     if (!rawTop) return;
     const ln = requestSummary.lastName;
@@ -2139,16 +2148,11 @@ export function SmartResultPage({
     // 저장소에 쓰지 못하면 알린다(EvaluateResult onSave 와 같은 꼴). 상한이면 가장 오래된 1개가 빠진다는 것도 적는다
     const evicts = !topSaved && favoriteCount() >= FAVORITES_LIMIT;
     const ok = toggleFavorite({
-      fullName: rawTop.fullName,
+      ...topKey,
       lastName: ln,
       name: rawTop.fullName.startsWith(ln)
         ? rawTop.fullName.slice(ln.length)
         : rawTop.name,
-      birthDate: favBirthDate,
-      birthTime: favoriteContext?.birthTime,
-      gender: favoriteContext?.gender,
-      tone: favoriteContext?.tone,
-      hanja: topHanja,
       finalScore:
         scored && rawTop.score != null ? Math.round(rawTop.score) : undefined,
       aestheticScore: scored ? rawTop.aestheticScore : undefined,

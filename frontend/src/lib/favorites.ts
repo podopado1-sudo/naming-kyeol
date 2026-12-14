@@ -88,16 +88,35 @@ function writeAll(items: FavoriteName[]): boolean {
   return true;
 }
 
+/** 저장 키를 이루는 칸 — 저장할 때와 '저장됨'을 볼 때 같은 화면이 같은 값을 넘긴다(그 화면이 저장하는 값 그대로) */
+export type FavoriteKeyFields = Pick<
+  FavoriteName,
+  "fullName" | "birthDate" | "birthTime" | "gender" | "tone" | "hanja" | "lastHanja"
+>;
+
 /**
- * 저장 키 — 한자를 고르지 않았으면 예전 그대로 `이름|생년월일`, 골랐으면 `이름|생년월일|이름 한자|성씨 한자`.
- * 같은 이름·같은 생년월일이라도 한자 조합이 다르면 따로 저장된다(2026-11 한자 입력 — 설계 §10-2).
- * 키는 저장된 필드에서 그때그때 만들므로 옛 저장분(필드 없음)은 옮길 것 없이 예전 키로 읽힌다.
+ * 저장 키 — `이름|생년월일|출생 시각|성별|톤|이름 한자|성씨 한자`. 같은 이름·같은 생년월일이라도 성별·출생 시각·톤·한자 조합이 다르면
+ * 따로 저장된다. 옛 키(`이름|생년월일`(+한자))는 성별·시각·톤을 보지 않아, 여아로 저장한 김서윤·2024-03-15 를 남아 화면이 '저장됨'으로 보이고
+ * 거기서 하트를 누르면 여아 저장분이 지워졌다(2026-12-14). 키는 저장된 칸에서 그때그때 만들므로 옛 저장분은 옮길 것 없이 제 칸으로 읽히고
+ * /favorites 에서 지워진다(옛 키가 다르던 두 저장분이 새 키에서 하나로 합쳐지는 일은 없다 — 새 키가 옛 칸을 모두 담는다).
+ *
+ * 칸마다 '다시 보기'(/evaluate)가 같은 평가로 여는 값끼리는 같게 둔다 — 그래야 다시 연 화면도 '저장됨'이다:
+ * - 성별: male·female 만 칸에 남기고 none·없음은 빈 칸(evaluate-params normalizeGender — 없으면 none)
+ * - 톤: soft·strong 만 남기고 neutral·없음은 빈 칸(normalizeTone — 없으면 neutral)
+ * - 출생 시각: 생년월일이 없으면 빈 칸(evaluate-params timeWithDate — 날짜 없는 시각은 평가에 쓰지 않는다)
+ * - 한자: 끝의 자동 칸(`*`)을 뗀 꼴(trimAutoTail) — 다 자동이면 한자 없는 키와 같다
  */
-function makeKey(fullName: string, birthDate?: string, hanja?: string, lastHanja?: string): string {
-  const base = `${fullName}|${birthDate ?? ""}`;
-  const h = trimAutoTail(hanja);
-  const lh = trimAutoTail(lastHanja);
-  return h || lh ? `${base}|${h}|${lh}` : base;
+function makeKey(f: FavoriteKeyFields): string {
+  const birthDate = f.birthDate ?? "";
+  return [
+    f.fullName,
+    birthDate,
+    birthDate ? (f.birthTime ?? "") : "",
+    f.gender === "male" || f.gender === "female" ? f.gender : "",
+    f.tone === "soft" || f.tone === "strong" ? f.tone : "",
+    trimAutoTail(f.hanja),
+    trimAutoTail(f.lastHanja),
+  ].join("|");
 }
 
 /**
@@ -109,21 +128,15 @@ function trimAutoTail(hanja?: string): string {
   return (hanja ?? "").replace(/\*+$/u, "");
 }
 
-/** 저장 항목의 키(위 규칙) — 목록 화면이 React key·'제거' 대상으로 쓴다 */
-export function favoriteKey(
-  f: Pick<FavoriteName, "fullName" | "birthDate" | "hanja" | "lastHanja">
-): string {
-  return makeKey(f.fullName, f.birthDate, f.hanja, f.lastHanja);
+/** 저장 항목의 키(위 규칙) — 목록 화면이 React key 로 쓴다 */
+export function favoriteKey(f: FavoriteKeyFields): string {
+  return makeKey(f);
 }
 
-export function isFavorite(
-  fullName: string,
-  birthDate?: string,
-  hanja?: string,
-  lastHanja?: string
-): boolean {
-  const k = makeKey(fullName, birthDate, hanja, lastHanja);
-  return readAll().some(f => favoriteKey(f) === k);
+/** 그 조합이 저장돼 있는가 — 부르는 화면은 저장할 때 넘기는 칸(이름·생년월일·시각·성별·톤·한자)을 그대로 넘긴다 */
+export function isFavorite(f: FavoriteKeyFields): boolean {
+  const k = makeKey(f);
+  return readAll().some(item => favoriteKey(item) === k);
 }
 
 /** 지금 저장된 개수 — 저장 단추가 '가장 오래된 것을 지웠어요'를 알릴지 미리 본다 */
@@ -146,22 +159,15 @@ export function addFavorite(fav: Omit<FavoriteName, "savedAt">): boolean {
   return writeAll(items.slice(0, FAVORITES_LIMIT));
 }
 
-/** 그 조합을 지운다. 저장소에 쓰지 못하면 false */
-export function removeFavorite(
-  fullName: string,
-  birthDate?: string,
-  hanja?: string,
-  lastHanja?: string
-): boolean {
-  const k = makeKey(fullName, birthDate, hanja, lastHanja);
-  return writeAll(readAll().filter(f => favoriteKey(f) !== k));
+/** 그 조합을 지운다(같은 키의 저장분만 — /favorites 는 항목 그대로 넘긴다). 저장소에 쓰지 못하면 false */
+export function removeFavorite(f: FavoriteKeyFields): boolean {
+  const k = makeKey(f);
+  return writeAll(readAll().filter(item => favoriteKey(item) !== k));
 }
 
 /** 저장돼 있으면 지우고 아니면 저장한다. 저장소에 쓰지 못하면 false — 부르는 화면이 FAVORITE_SAVE_FAILED 로 알린다 */
 export function toggleFavorite(fav: Omit<FavoriteName, "savedAt">): boolean {
-  if (isFavorite(fav.fullName, fav.birthDate, fav.hanja, fav.lastHanja)) {
-    return removeFavorite(fav.fullName, fav.birthDate, fav.hanja, fav.lastHanja);
-  }
+  if (isFavorite(fav)) return removeFavorite(fav);
   return addFavorite(fav);
 }
 
@@ -196,14 +202,12 @@ export function useFavorites(): FavoriteName[] {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
-/** 단일 이름의 즐겨찾기 상태를 추적하는 훅. 한자를 고른 조합이면 그 한자(주소 꼴)를 함께 준다. */
-export function useIsFavorite(
-  fullName: string,
-  birthDate?: string,
-  hanja?: string,
-  lastHanja?: string
-): boolean {
+/**
+ * 한 조합의 저장 상태를 추적하는 훅 — 자동으로 갱신됨. 그 화면이 toggleFavorite 에 넘기는 키 칸(이름·생년월일·시각·성별·톤·한자)을
+ * 그대로 넘긴다(한자는 고른 조합이면 주소 꼴). 칸이 하나라도 다르면 다른 저장분이다(makeKey).
+ */
+export function useIsFavorite(f: FavoriteKeyFields): boolean {
   const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const k = makeKey(fullName, birthDate, hanja, lastHanja);
-  return items.some(f => favoriteKey(f) === k);
+  const k = makeKey(f);
+  return items.some(item => favoriteKey(item) === k);
 }

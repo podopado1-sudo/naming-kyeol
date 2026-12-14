@@ -191,7 +191,8 @@ test("'상세 보기'·저장이 카드의 한자를 /evaluate 로 넘긴다", (
   const sr = read("components/design/SmartResult.tsx");
   assert.match(sr, /onCandidateDetail\?\.\(topPick\.candidate\.fullName, topPick\.candidate\.evaluateHanja\)/);
   assert.match(sr, /hanja: topHanja,/);
-  assert.match(sr, /useIsFavorite\(rawTop\?\.fullName \?\? "", favBirthDate, topHanja\)/);
+  // 저장 키 칸을 한 번 모아 '저장됨' 표시와 저장이 같이 쓴다(성별·시각·톤도 키 — 2026-12-14 tests/fix1214-favorites-key.test.mjs)
+  assert.match(sr, /const topKey = \{\s*fullName: rawTop\?\.fullName \?\? "",\s*birthDate: favBirthDate,[\s\S]*?hanja: topHanja,\s*\};\s*const topSaved = useIsFavorite\(topKey\);/);
   // 점수 이름표 — 'FINAL' 고정 문구가 아니라 후보의 이름표
   assert.doesNotMatch(sr, />\s*FINAL\s*</);
 });

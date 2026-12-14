@@ -461,7 +461,8 @@ test("화면 코드 어디에도 범위 없는 날짜 칸 글자 규칙이 없�
 test("출생일 칸은 라벨과 이어진다 — <label htmlFor> ↔ 날짜 칸 id(useId), 짝 없는 <label> 이 없다(PS-03)", () => {
   assert.match(inputCode, /const birthDateId = `\$\{uid\}-birth-date`;/);
   assert.match(inputCode, /<Section title="출생일" htmlFor=\{birthDateId\}>/);
-  assert.match(inputCode, /<DateInput id=\{birthDateId\} value=\{birth\} onChange=\{setBirth\} \/>/);
+  // 2026-12-14 부터 반쯤 친 값을 읽는 ref·onBlur·invalid 가 뒤에 붙는다(tests/fix1214-partial-input.test.mjs)
+  assert.match(inputCode, /<DateInput\s+id=\{birthDateId\}\s+value=\{birth\}\s+onChange=\{setBirth\}\s/);
   const section = functionBody(input, "Section");
   assert.match(section, /<label htmlFor=\{htmlFor\} style=\{sectionTitleStyle\}>/);
   assert.match(section, /<span id=\{titleId\} style=\{sectionTitleStyle\}>/);

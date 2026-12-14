@@ -361,6 +361,8 @@ export default function RareSurnamePage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // 응답을 기다리는 동안 다시 내지 않는다 — 같은 요청이 두 번 가 분당 리미터를 깎는다(단추의 disabled 와 함께, 2026-12-14)
+    if (loading) return;
     // 성씨 — 한글 1~2자, 두 글자는 복성 목록(rareSurnameError). 다듬은 값(NFC·앞뒤 공백 제거)을 보낸다
     const surname = cleanNameInput(lastName);
     const surnameProblem = rareSurnameError(surname);

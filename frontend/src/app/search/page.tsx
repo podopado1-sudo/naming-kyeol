@@ -90,8 +90,9 @@ interface SearchForm {
   birthTime: string;
   /** "neutral" | "soft" | "strong" */
   tone: string;
-  /** 용신 기반 추천 파라미터(옛 링크의 ?preferredElement=) — 화면에서 고치지 않는다 */
-  preferredElement: string;
+  // 옛 링크의 ?preferredElement=(용신 오행)는 읽지 않는다(2026-12-14) — /smart 가 그 값을 한자 이름 탭에 넘기지 않아
+  // '용신 적용 중 … 해당 오행 한자를 포함한 이름이 상위에' 배너가 거짓이었다(CLAUDE.md '/smart 가 선호 오행을 넘기지 않는다').
+  // 옛 주소는 그대로 열리고 그 쿼리만 쓰이지 않는다(요청을 시작하면 주소에서 함께 걷힌다). 넘길지는 사용자 결정 — 넘기게 되면 배너와 요청 필드를 함께 되살린다
   includePureKorean: boolean;
   includeThreeSyllable: boolean;
   includeCreative: boolean;
@@ -124,7 +125,6 @@ function formFromQuery(params: Pick<URLSearchParams, "get">): SearchForm {
     birthDate: params.get("birthDate") ?? "",
     birthTime: params.get("birthTime") ?? "",
     tone: t === "soft" || t === "strong" ? t : "neutral",
-    preferredElement: params.get("preferredElement") ?? "",
     includePureKorean: true,
     includeThreeSyllable: true,
     includeCreative: true,
@@ -449,9 +449,6 @@ function SearchBody({
   const [birthTime, setBirthTime] = useState(seed.form.birthTime);
   const [tone, setTone] = useState(seed.form.tone);
 
-  // 용신 기반 추천 파라미터 — 마운트 때 읽은 값(주소를 걷은 뒤에도 같은 값)
-  const preferredElement = seed.form.preferredElement || undefined;
-
   // toggles
   const [includePureKorean, setIncludePureKorean] = useState(seed.form.includePureKorean);
   const [includeThreeSyllable, setIncludeThreeSyllable] = useState(seed.form.includeThreeSyllable);
@@ -517,7 +514,6 @@ function SearchBody({
       birthDate,
       birthTime,
       tone,
-      preferredElement: preferredElement ?? "",
       includePureKorean,
       includeThreeSyllable,
       includeCreative,
@@ -646,7 +642,6 @@ function SearchBody({
         gender: gender === "none" ? undefined : gender,
         birthDate: birthDate || undefined,
         birthTime: birthTime || undefined,
-        preferredFiveElement: preferredElement,
         tone: tone,
         includePureKorean,
         includeThreeSyllable,
@@ -770,25 +765,6 @@ function SearchBody({
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4">
-      {/* 용신 적용 중 배너 */}
-      {preferredElement && (
-        <div className="mb-6 flex items-center gap-3 rounded-lg border border-teal/30 bg-teal-50 px-4 py-3 text-sm text-teal-700">
-          <span className="text-lg text-teal">✦</span>
-          <div>
-            <span className="font-semibold">
-              용신 {preferredElement}(
-              {["木", "火", "土", "金", "水"].includes(preferredElement)
-                ? { 木: "목", 火: "화", 土: "토", 金: "금", 水: "수" }[preferredElement]
-                : preferredElement}
-              ) 적용 중
-            </span>
-            <span className="ml-2 text-teal">
-              — 해당 오행 한자를 포함한 이름이 상위에 표시돼요.
-            </span>
-          </div>
-        </div>
-      )}
-
       {/* ===== Form ===== */}
       <form onSubmit={handleSubmit} className="sumi-form space-y-6">
         {/* 기본 정보 */}

@@ -118,8 +118,9 @@ export default function FavoritesPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    // 그 항목의 키(이름·생년월일·시각·성별·톤·한자 — 저장된 칸 그대로)로 지운다. 옛 저장분(성별·톤 칸 없음)도 제 칸으로 지워진다.
                     // 저장소에 쓰지 못하면(사이트 데이터 저장 차단) 지워지지 않은 채 남는다 — 알린다
-                    if (!removeFavorite(f.fullName, f.birthDate, f.hanja, f.lastHanja)) toast.error(FAVORITE_SAVE_FAILED);
+                    if (!removeFavorite(f)) toast.error(FAVORITE_SAVE_FAILED);
                   }}
                   aria-label="제거"
                   style={{
@@ -172,13 +173,29 @@ function showHarmony(f: FavoriteName): boolean {
 }
 
 /**
- * 이름 아래 한 줄 — 점수(종합·미학·조화)와 출생일. '·'와 간격은 둘 다 있을 때만 사이에 넣는다
+ * 저장 조건 조각 — 생년월일(·출생 시각)·성별·톤. 같은 이름·같은 생년월일이라도 성별·시각·톤이 다르면 따로 저장되므로
+ * (lib/favorites.ts 의 키, 2026-12-14) 줄마다 적어 두 줄을 가를 수 있게 한다. 키에서 기본값과 같게 보는 값(성별 무관·중립 톤·
+ * 생년월일 없는 시각)은 적지 않는다 — '다시 보기'도 그 값을 평가에 쓰지 않는다.
+ */
+function savedConditions(f: FavoriteName): string[] {
+  const parts: string[] = [];
+  if (f.birthDate) parts.push(f.birthTime ? `${f.birthDate} ${f.birthTime}` : f.birthDate);
+  if (f.gender === "male") parts.push("남");
+  else if (f.gender === "female") parts.push("여");
+  if (f.tone === "soft") parts.push("부드러운 톤");
+  else if (f.tone === "strong") parts.push("강한 톤");
+  return parts;
+}
+
+/**
+ * 이름 아래 한 줄 — 점수(종합·미학·조화)와 저장 조건(출생일·시각·성별·톤). '·'와 간격은 둘 다 있을 때만 사이에 넣는다
  * (2026-10-27 — /required-char TopPick 저장분은 출생일만 있고 점수가 없어 '· 2024-03-15'처럼
  * 앞에 점이 매달렸다). 둘 다 없으면 줄을 그리지 않는다.
  */
 function SavedMeta({ f }: { f: FavoriteName }) {
   const hasScore = typeof f.finalScore === "number";
-  if (!hasScore && !f.birthDate) return null;
+  const conditions = savedConditions(f).join(" · ");
+  if (!hasScore && !conditions) return null;
   return (
     <div
       style={{
@@ -195,11 +212,11 @@ function SavedMeta({ f }: { f: FavoriteName }) {
           {showHarmony(f) && ` · 조화 ${f.harmonyScore}`}
         </>
       )}
-      {f.birthDate &&
+      {conditions &&
         (hasScore ? (
-          <span style={{ marginLeft: 8 }}>· {f.birthDate}</span>
+          <span style={{ marginLeft: 8 }}>· {conditions}</span>
         ) : (
-          <span>{f.birthDate}</span>
+          <span>{conditions}</span>
         ))}
     </div>
   );

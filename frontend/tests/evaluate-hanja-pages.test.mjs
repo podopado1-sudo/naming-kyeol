@@ -625,11 +625,12 @@ test("결과 화면 — hanjaSummary 가 없는 응답은 블록·'이 글자로
 
 test("저장·공유 — 저장 키와 저장분에 고른 한자, 공유 링크는 화면에 보인 글자를 모두(shareHanja)", () => {
   const result = code(read(...RESULT));
+  // 키 칸(이름·생년월일·시각·성별·톤·한자)을 한 번 모아 '저장됨' 표시와 저장이 같이 쓴다(2026-12-14 — tests/fix1214-favorites-key.test.mjs)
   assert.match(
     result,
-    /const hanja = input\.hanja \|\| undefined;\s*const lastHanja = input\.lastHanja \|\| undefined;\s*const fav = useIsFavorite\(data\.fullName, birthDate, hanja, lastHanja\);/
+    /tone: input\.tone,\s*hanja: input\.hanja \|\| undefined,\s*lastHanja: input\.lastHanja \|\| undefined,\s*\};\s*const fav = useIsFavorite\(favKey\);/
   );
-  assert.match(result, /tone: input\.tone,\s*hanja,\s*lastHanja,\s*finalScore: data\.finalScore,/);
+  assert.match(result, /const ok = toggleFavorite\(\{\s*\.\.\.favKey,\s*lastName: input\.lastName,\s*name: input\.name,\s*finalScore: data\.finalScore,/);
   assert.match(
     result,
     /const shared = \{ \.\.\.input, \.\.\.shareHanja\(data\.hanjaSummary, input\) \};\s*const url = `\$\{window\.location\.origin\}\$\{evaluateHref\(shared, \{ withBirth: false \}\)\}`;/
@@ -638,7 +639,7 @@ test("저장·공유 — 저장 키와 저장분에 고른 한자, 공유 링크
   const favorites = code(read(...FAVORITES));
   assert.match(favorites, /favoriteHanjaLabel\(\{ lastName, name, hanja: f\.hanja, lastHanja: f\.lastHanja \}\)/);
   assert.match(favorites, /<SavedHanja f=\{f\} \/>/);
-  assert.match(favorites, /removeFavorite\(f\.fullName, f\.birthDate, f\.hanja, f\.lastHanja\)/);
+  assert.match(favorites, /removeFavorite\(f\)/);
   assert.match(favorites, /if \(f\.hanja\) params\.set\("hanja", f\.hanja\);\s*if \(f\.lastHanja\) params\.set\("lastHanja", f\.lastHanja\);/);
 });
 

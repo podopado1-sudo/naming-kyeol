@@ -24,6 +24,7 @@ import {
   nameInputProblem,
 } from "@/lib/name-input";
 import { withJosa } from "@/lib/josa";
+import { partialBirthField, partialBirthMessage } from "@/lib/partial-input";
 // 한자로 넣은 이름(2026-12-03) — 홈은 글자 나누기·검사만 한다(한글 소리로 읽는 표·규칙·안내 묶음 문장은 /evaluate 의 lib/hanja-name·
 // hanja-name-text — 홈 JS 에 싣지 않는다. 문장 둘도 나누기 모듈에서 받는다)
 import {
@@ -240,6 +241,24 @@ export function Hero({
   const lastNameRef = useRef<HTMLInputElement | null>(null);
   const evalQueryRef = useRef<HTMLInputElement | null>(null);
   const birthRef = useRef<HTMLInputElement | null>(null);
+  // 출생 시각 칸 — birthRef 처럼 두 모드가 함께 쓴다
+  const birthTimeRef = useRef<HTMLInputElement | null>(null);
+  // 반쯤 친 생년월일·출생 시각(2026-12-14 — lib/partial-input). Chrome 은 칸 조각을 다 채우기 전까지 value 가 "" 이고 사건도 없어,
+  // 옛 단추는 반쯤 친 날짜를 빈 칸으로(추천은 흔들기만, 평가는 날짜 없이), 반쯤 친 시각을 '모름'으로 넘겼다.
+  // 단추를 누를 때와 칸을 떠날 때 칸 요소의 validity.badInput 을 읽어 막고 격자 줄 아래 문장으로 알린다. 모드를 바꾸면 지운다
+  const [partialBirth, setPartialBirth] = useState<"date" | "time" | null>(null);
+  const recheckPartialBirth = () => setPartialBirth(partialBirthField(birthRef.current, birthTimeRef.current));
+  // 값이 바뀔 때는 띄운 문장을 지우거나 고치기만 한다 — 다 친 날짜의 한 조각을 지우면(Backspace) Chrome 이 value "" 로 바꾸며 input 사건을 내서,
+  // 바뀔 때마다 다시 보면 고치는 도중에 칸이 흔들리고 알림을 읽는다(2026-12-14 반박 검토). 새로 띄우는 것은 칸을 떠날 때와 단추를 누를 때만
+  const settlePartialBirth = () =>
+    setPartialBirth((prev) => (prev ? partialBirthField(birthRef.current, birthTimeRef.current) : null));
+  /** 반쯤 친 칸이 있으면 그 칸에 문장을 띄우고 커서를 보낸다(단추가 이동을 멈춘다) */
+  const blockPartialBirth = (): boolean => {
+    const partial = partialBirthField(birthRef.current, birthTimeRef.current);
+    setPartialBirth(partial);
+    if (partial) notifyField(partial === "date" ? birthRef.current : birthTimeRef.current);
+    return partial !== null;
+  };
   // 단추를 한 번 눌러 본 뒤에만 빈 칸을 주홍 밑줄로 표시한다(모드마다 따로)
   const [recommendTried, setRecommendTried] = useState(false);
   const [evaluateTried, setEvaluateTried] = useState(false);
@@ -252,6 +271,8 @@ export function Hero({
   // 라벨 ↔ 칸 연결(2026-11-27 labels-hero — 화면 읽기 프로그램이 성씨 칸을 '예: 김'으로만 읽었다)
   const uid = useId();
   const fieldId = (name: string) => `${uid}-${name}`;
+  // 반쯤 친 생년월일·시각 문장 — 그 칸의 aria-describedby(한 번에 한 모드만 그리므로 두 모드가 같은 id)
+  const partialBirthId = fieldId("birth-partial");
 
   // 부모 이름 한 칸을 /search 가 어떻게 가를지 미리 보여 준다(같은 함수 — lib/name-split readParentPair)
   const parentReading = readParentPair(parentName);
@@ -441,7 +462,10 @@ export function Hero({
                 <button
                   key={t.key}
                   type="button"
-                  onClick={() => setMode(t.key)}
+                  onClick={() => {
+                    setMode(t.key);
+                    setPartialBirth(null);
+                  }}
                   style={{
                     flex: 1,
                     appearance: "none",
@@ -605,11 +629,16 @@ export function Hero({
                       id={fieldId("birth")}
                       type="date"
                       value={birth}
-                      onChange={(e) => setBirth(e.target.value)}
+                      onChange={(e) => {
+                        setBirth(e.target.value);
+                        settlePartialBirth();
+                      }}
+                      onBlur={recheckPartialBirth}
                       aria-required="true"
-                      aria-invalid={recommendTried && !birth ? true : undefined}
+                      aria-invalid={(recommendTried && !birth) || partialBirth === "date" ? true : undefined}
+                      aria-describedby={partialBirth === "date" ? partialBirthId : undefined}
                       className={
-                        recommendTried && !birth
+                        (recommendTried && !birth) || partialBirth === "date"
                           ? "sumi-field sumi-field--needs"
                           : "sumi-field"
                       }
@@ -630,15 +659,27 @@ export function Hero({
                       </span>
                     </label>
                     <input
+                      ref={birthTimeRef}
                       id={fieldId("birthTime")}
                       type="time"
                       value={birthTime}
-                      onChange={(e) => setBirthTime(e.target.value)}
-                      className="sumi-field"
+                      onChange={(e) => {
+                        setBirthTime(e.target.value);
+                        settlePartialBirth();
+                      }}
+                      onBlur={recheckPartialBirth}
+                      aria-invalid={partialBirth === "time" || undefined}
+                      aria-describedby={partialBirth === "time" ? partialBirthId : undefined}
+                      className={partialBirth === "time" ? "sumi-field sumi-field--needs" : "sumi-field"}
                       style={fieldStyle}
                     />
                   </div>
                 </div>
+                {partialBirth && (
+                  <p id={partialBirthId} role="alert" style={{ ...fieldErrorStyle, margin: "-4px 0 12px" }}>
+                    {partialBirthMessage(partialBirth)}
+                  </p>
+                )}
 
                 <button
                   type="button"
@@ -841,6 +882,7 @@ export function Hero({
                         notifyField(lastNameRef.current);
                         return;
                       }
+                      if (blockPartialBirth()) return;
                       if (!birth) {
                         setRecommendTried(true);
                         notifyField(birthRef.current);
@@ -1016,8 +1058,14 @@ export function Hero({
                       id={fieldId("evalBirth")}
                       type="date"
                       value={birth}
-                      onChange={(e) => setBirth(e.target.value)}
-                      className="sumi-field"
+                      onChange={(e) => {
+                        setBirth(e.target.value);
+                        settlePartialBirth();
+                      }}
+                      onBlur={recheckPartialBirth}
+                      aria-invalid={partialBirth === "date" || undefined}
+                      aria-describedby={partialBirth === "date" ? partialBirthId : undefined}
+                      className={partialBirth === "date" ? "sumi-field sumi-field--needs" : "sumi-field"}
                       style={fieldStyle}
                     />
                   </div>
@@ -1035,15 +1083,27 @@ export function Hero({
                       </span>
                     </label>
                     <input
+                      ref={birthTimeRef}
                       id={fieldId("evalBirthTime")}
                       type="time"
                       value={birthTime}
-                      onChange={(e) => setBirthTime(e.target.value)}
-                      className="sumi-field"
+                      onChange={(e) => {
+                        setBirthTime(e.target.value);
+                        settlePartialBirth();
+                      }}
+                      onBlur={recheckPartialBirth}
+                      aria-invalid={partialBirth === "time" || undefined}
+                      aria-describedby={partialBirth === "time" ? partialBirthId : undefined}
+                      className={partialBirth === "time" ? "sumi-field sumi-field--needs" : "sumi-field"}
                       style={fieldStyle}
                     />
                   </div>
                 </div>
+                {partialBirth && (
+                  <p id={partialBirthId} role="alert" style={{ ...fieldErrorStyle, margin: "-4px 0 12px" }}>
+                    {partialBirthMessage(partialBirth)}
+                  </p>
+                )}
 
                 <div
                   style={{
@@ -1074,6 +1134,8 @@ export function Hero({
                         notifyField(evalQueryRef.current);
                         return;
                       }
+                      // 반쯤 친 생년월일·시각은 빈 값으로 넘기지 않는다(넘기면 다음 화면이 날짜 없이·시주 없이 평가한다)
+                      if (blockPartialBirth()) return;
                       // 출생일은 선택 — 없으면 미학 점수만 평가한다(/evaluate 입력 폼과 같은 계약)
                       start({
                         mode: "evaluate",
@@ -1124,7 +1186,7 @@ export function Hero({
                           ` — ${evalCompoundHint} 씨라면 '${evalCompoundHint} ${evalSplit.name.slice(1)}'처럼 띄어 써 주세요`}
                       </div>
                       {hasHanja(evalQuery) && <div>{HERO_HANJA_NOTE}</div>}
-                      {!birth && (
+                      {!birth && partialBirth !== "date" && (
                         <div>
                           {birthTime
                             ? "출생 시각은 생년월일과 함께 넣어야 반영돼요."
@@ -1192,7 +1254,9 @@ export function Hero({
                       e.preventDefault();
                       setEvalQuery(n);
                       // 넣어 둔 생년월일·시각도 싣는다 — 단추로 갈 때와 같은 값(2026-11-27 hero-eval-links-drop-birth —
-                      // 옛 링크는 날짜를 버려 조화 점수 없이 미학만 채점했다). 날짜 없는 시각은 evaluateHref 가 버린다
+                      // 옛 링크는 날짜를 버려 조화 점수 없이 미학만 채점했다). 날짜 없는 시각은 evaluateHref 가 버린다.
+                      // 반쯤 친 날짜·시각은 단추처럼 막는다(2026-12-14 반박 검토 — 이 링크만 날짜 없이 떠났다). 이름은 먼저 칸에 넣어 둔다
+                      if (blockPartialBirth()) return;
                       start({ mode: "evaluate", name: n, gender, tone, birth, birthTime });
                     }}
                     href="#"
