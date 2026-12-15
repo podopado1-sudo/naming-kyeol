@@ -129,12 +129,19 @@ public class RarityScoringEngineTests
     [Theory]
     [InlineData("가온빛")]
     [InlineData("서란")]
-    [InlineData("단비")]
     public async Task CalculateRarityScoreAsync_RareName_ReturnsHighScore(string name)
     {
         // 희귀 이름은 70+ 범위
         int score = await _engine.CalculateRarityScoreAsync(name);
         Assert.True(score >= 70, $"희귀 이름 '{name}'은 70점 이상이어야 함, 실제: {score}");
+    }
+
+    [Fact]
+    public async Task CalculateRarityScoreAsync_BirthStatistics_LowerTheScore()
+    {
+        // 손 목록에 없어도 실제로 많이 쓰인 이름은 흔한 쪽(2026-12-15) — 단비 2,460명(옛 90점), 태준 5,194명(옛 65점)
+        Assert.Equal(50, await _engine.CalculateRarityScoreAsync("단비"));
+        Assert.Equal(30, await _engine.CalculateRarityScoreAsync("태준"));
     }
 
     [Fact]
@@ -166,9 +173,9 @@ public class RarityScoringEngineTests
     public async Task CalculateRarityScoreAsync_ModernCommonEnding_ReturnsMediumScore()
     {
         // DB에는 없지만 현세대 흔한 끝글자 패턴 (준, 우 등)
-        // "태준" → 끝글자 "준"이 현세대 흔한 패턴 → 65점
-        // 단, "태준"이 CommonNames에 없을 때만 해당
-        int score = await _engine.CalculateRarityScoreAsync("태준");
+        // "라준" → 끝글자 "준"이 현세대 흔한 패턴 → 65점
+        // 단, "라준"이 CommonNames에 없고 출생 통계에서도 드물(174명) 때만 해당 — 태준(5,194명)은 통계가 30점으로 낮춘다
+        int score = await _engine.CalculateRarityScoreAsync("라준");
         Assert.InRange(score, 50, 70);
     }
 

@@ -34,6 +34,7 @@ import {
   hanjaNameProblem,
   hasHanja,
 } from "@/lib/hanja-name-script";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // 타이핑 효과는 수묵화 톤과 어울리지 않아 제거됨.
 // 헤드라인은 글자별 잉크 드롭 (.ink-char) 으로 표시.
@@ -628,6 +629,7 @@ export function Hero({
                       ref={birthRef}
                       id={fieldId("birth")}
                       type="date"
+                      {...BIRTH_DATE_RANGE}
                       value={birth}
                       onChange={(e) => {
                         setBirth(e.target.value);
@@ -1057,6 +1059,7 @@ export function Hero({
                       ref={birthRef}
                       id={fieldId("evalBirth")}
                       type="date"
+                      {...BIRTH_DATE_RANGE}
                       value={birth}
                       onChange={(e) => {
                         setBirth(e.target.value);

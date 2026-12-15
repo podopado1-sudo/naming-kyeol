@@ -44,6 +44,8 @@ import {
 } from "@/components/design/SmartResultParent";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // #region parent-form — 입력 다듬기·검사(순수 함수). tests/fix1127-parent-rare.test.mjs 가 이 구간을 떼어 돌린다 —
 // 구간 안에는 JSX·import 를 두지 않는다(lib 함수는 테스트가 따로 import 해 넣는다)
@@ -307,6 +309,7 @@ export default function ParentBasedPage() {
   const [hasResult, setHasResult] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(hasResult && results.length > 0 && submitted !== null);
   /** 오류 상자의 문장이 가리키는 칸 — 그 칸에 aria-invalid·aria-describedby, 제출 때 포커스 */
   const [errorField, setErrorField] = useState<ParentFieldId | null>(null);
 
@@ -502,6 +505,7 @@ export default function ParentBasedPage() {
                   <Input
                     id="birthDate"
                     type="date"
+                    {...BIRTH_DATE_RANGE}
                     value={birthDate}
                     onChange={(e) => {
                       setBirthDate(e.target.value);

@@ -43,6 +43,8 @@ import {
 } from "@/components/design/SmartResultRare";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // ============================================================
 // 자주 찾는 복성 (사용자 친화 진입로)
@@ -355,6 +357,7 @@ export default function RareSurnamePage() {
   const [submitted, setSubmitted] = useState<RareSubmitted | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(result !== null && result.candidates.length > 0 && submitted !== null);
   /** 오류 상자의 문장이 성씨 칸 문제인지 — 그 칸에 aria-invalid·aria-describedby */
   const [lastNameInvalid, setLastNameInvalid] = useState(false);
   const birthDateMissing = error === BIRTH_DATE_MISSING;
@@ -550,6 +553,7 @@ export default function RareSurnamePage() {
                   <Input
                     id="birthDate"
                     type="date"
+                    {...BIRTH_DATE_RANGE}
                     value={birthDate}
                     onChange={(e) => {
                       setBirthDate(e.target.value);

@@ -262,12 +262,13 @@ function MappingBanner({
 // ============================================================
 function MethodExplainer({ example }: { example?: DualCandidate }) {
   const [open, setOpen] = useState(false);
+  // 대응표에는 소리가 다른 관용 표기(John → 요한, Matthew → 마태)도 있어 "같은 소리로 불려요"라고 하지 않는다(2026-12-15).
   // 예전 문장은 입력과 무관하게 늘 'Philip의 발음을 한국어 음절(필+립)로'였다 — 화면에 보이는 첫 카드로 든다
   const sample =
     example && example.englishName && example.koreanSyllables.length > 0
       ? `(예: ${example.englishName} → ${example.koreanSyllables.join("+")})`
       : "";
-  const body = `영어 이름의 발음을 한국어 음절${sample}로 옮긴 뒤, 각 음절에 한자를 붙이는 방식이에요. 두 언어에서 같은 소리로 불려요.`;
+  const body = `영어 이름의 한글 표기${sample}를 정하고, 그 음절마다 한자를 붙이는 방식이에요. 한자의 뜻은 영어 이름의 뜻과 이어지지 않을 수 있어요.`;
 
   return (
     <div
@@ -701,7 +702,7 @@ export function DualResultPage({
                 (남아 — Ryan 리안·라이언, Isaac 이삭·아이작 · 남궁 여아 — Irene 이린·아이린). 예전 '카드마다 영어 이름이 달라요'는 그 화면과 어긋났다 —
                 겹치는 영어 이름이 실제로 보일 때만 그 예를 든다 */}
             {english
-              ? `음운과 의미를 잇는 ${candidates.length}가지 제안`
+              ? `영어 이름의 한글 표기에 한자를 붙인 ${candidates.length}가지 제안`
               : `영어 이름 칸을 비워 두어 한자를 붙일 수 있는 ${genderWord ? `${genderWord} ` : ""}영어 이름을 모았어요. 카드마다 영어 이름을 함께 적었어요.${
                   spellingRepeat
                     ? ` 같은 영어 이름도 한글 표기마다 카드가 따로 있어요(${spellingRepeat.english}: ${spellingRepeat.koreans.join("·")}).`

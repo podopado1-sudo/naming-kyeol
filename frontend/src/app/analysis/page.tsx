@@ -36,6 +36,8 @@ import {
   SURNAME_MAX_LENGTH,
 } from "@/lib/name-input";
 import type { NameAnalysisResponse, SajuChartData as ApiSajuChart } from "@/lib/types";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // ============================================================
 // 백엔드 → 디자인 어댑터 (NameAnalysisResponseDto 필드 그대로)
@@ -221,6 +223,7 @@ function AnalysisInner({
   const [tone, setTone] = useState("neutral");
 
   const [result, setResult] = useState<NameAnalysisResponse | null>(null);
+  useScrollToResult(result !== null);
   const [loading, setLoading] = useState(false);
   const [prefillProblem] = useState(() => analysisNameProblem(lastName, firstName, true));
   const [error, setError] = useState<string | null>(prefillProblem?.message ?? null);
@@ -742,6 +745,7 @@ function Input({
     <input
       id={id}
       type={type}
+      {...(type === "date" ? BIRTH_DATE_RANGE : null)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}

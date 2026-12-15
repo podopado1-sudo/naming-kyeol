@@ -28,6 +28,7 @@ export function useCandidateDetail() {
     if (ctx?.tone) params.set("tone", ctx.tone);
     // 풀 페이지 이동 — /evaluate 정적 라우트의 클라이언트 라우터 캐시가
     // 이전 ?name=... 을 재사용해 다른 이름인데 직전 평가가 표시되던 버그 우회.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 일부러 새 문서로 연다(위)
     window.location.assign(`/evaluate?${params.toString()}`);
   };
 }

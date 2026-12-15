@@ -255,7 +255,7 @@ const CATEGORY_DESCRIPTIONS: Record<string, string> = {
   creative: "유행에 휩쓸리지 않는 새로운 조합이에요",
   "parent-based": "부모님의 이름·서사를 분석한 추천이에요",
   "required-char": "지정한 글자가 포함된 이름이에요",
-  "dual-name": "영어 이름과 음운/의미가 연결되는 한국 이름이에요",
+  "dual-name": "영어 이름의 한글 표기에 한자를 붙인 이름이에요",
   twin: "쌍둥이 이름 세트예요",
   "rare-surname": "희귀 성씨에 어울리는 이름이에요",
 };
@@ -2170,6 +2170,7 @@ export function SmartResultPage({
           : "'저장한 이름'에서 다시 볼 수 있어요",
         action: {
           label: "보기",
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 알림 단추는 라우터 밖에서 그려진다
           onClick: () => window.location.assign("/favorites"),
         },
       });

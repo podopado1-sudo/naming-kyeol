@@ -18,6 +18,8 @@ import {
 } from "@/lib/name-input";
 import { mapTwinResponse, twinGenderTone } from "@/lib/twin-sets";
 import type { TwinNameResponse } from "@/lib/types";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // ============================================================
 // 메인 페이지
@@ -53,6 +55,7 @@ export default function TwinPage() {
   const [submitted, setSubmitted] = useState<TwinContext | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(result !== null && submitted !== null && result.nameSets.length > 0);
   /** 제출 전 검사에 걸린 칸 — aria-invalid·aria-describedby 를 그 칸에만 단다 */
   const [invalidField, setInvalidField] = useState<"lastName" | "birthDate" | null>(null);
 
@@ -189,8 +192,8 @@ export default function TwinPage() {
           </p>
         </header>
 
-        {/* noValidate 를 달지 않는다 — 칸에 네이티브 required·min·max 가 없어 빈 칸 검사는 handleSubmit 이 하고, 브라우저 검사는 덜 채운
-            날짜·시각(badInput)만 막는다. noValidate 를 달면 '09:--'처럼 시만 넣은 시각이 "" 로 읽혀 안내 없이 시주 없이 채점된다 */}
+        {/* noValidate 를 달지 않는다 — 칸에 네이티브 required 가 없어 빈 칸 검사는 handleSubmit 이 하고, 브라우저 검사는 덜 채운
+            날짜·시각(badInput)과 범위(BIRTH_DATE_RANGE) 밖 날짜만 막는다. noValidate 를 달면 '09:--'처럼 시만 넣은 시각이 "" 로 읽혀 안내 없이 시주 없이 채점된다 */}
         <form
           onSubmit={handleSubmit}
           style={{
@@ -436,6 +439,7 @@ function FormInput({
     <input
       id={id}
       type={type}
+      {...(type === "date" ? BIRTH_DATE_RANGE : null)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}

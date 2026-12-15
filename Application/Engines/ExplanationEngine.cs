@@ -186,11 +186,11 @@ public class ExplanationEngine : IExplanationEngine
         if (ohaeng.Strength != null)
             strengths.Add(ohaeng.Strength);
 
-        // 성씨 연음
+        // 성씨 연결 — 받침이 이름 첫 글자로 넘어갈 때만 '연음'이라고 부른다(옛 줄은 이민준·정예은에도 '성씨 연음')
         if (!string.IsNullOrEmpty(lastName) && name.Length > 0)
         {
-            var flow = NamingPrinciples.EvalSurnameFlow(lastName, name);
-            if (flow >= 0.85)
+            var (link, liaison) = JudgeSurnameLink(lastName, name);
+            if (link == SurnameLink.Natural)
             {
                 // 점수 없이 근거만 — 옛 'N/25'(EvalSurnameFlow × 25)는 화면 어느 표에도 없는 척도라 같은 화면 조화 표의 '발음오행 /25'와
                 // 어긋나 보였다(2026-11-27 런타임 검증 — 김은우 '성씨 연음 25/25' 옆에 발음오행 10/25). 발음 줄을 'p/30'으로 맞춘 것과 같은 원칙
@@ -199,7 +199,7 @@ public class ExplanationEngine : IExplanationEngine
                 var detail = string.IsNullOrEmpty(lastFinal)
                     ? "성씨 받침 없음 → 자연 연결"
                     : $"성씨 받침 + 이름 초성 '{init}' → 부드러운 연결";
-                strengths.Add($"성씨 연음 — {detail}");
+                strengths.Add($"{(liaison ? "성씨 연음" : "성씨 연결")} — {detail}");
             }
         }
 
@@ -414,12 +414,34 @@ public class ExplanationEngine : IExplanationEngine
         // 성씨 연결
         if (!string.IsNullOrEmpty(lastName))
         {
-            double flow = NamingPrinciples.EvalSurnameFlow(lastName, name);
-            if (flow >= 0.85) parts.Add("성씨 연결 자연");
-            else if (flow < 0.55 && !positiveOnly) parts.Add("성씨 연결 딱딱");
+            var (link, _) = JudgeSurnameLink(lastName, name);
+            if (link == SurnameLink.Natural) parts.Add("성씨 연결 자연");
+            else if (link == SurnameLink.Rough && !positiveOnly) parts.Add("성씨 연결 딱딱");
         }
 
         return string.Join(" / ", parts);
+    }
+
+    private enum SurnameLink { Plain, Natural, Rough }
+
+    /// <summary>
+    /// 성씨 끝소리 ↔ 이름 첫소리를 문장으로 말할 때의 판정(점수 아님). 공용 함수 <see cref="NamingPrinciples.EvalSurnameFlow"/> 는 받침 유무만 봐서
+    /// '박강 → [박깡]'을 받침 있는 성 모두에 적용한다 — 소리가 그대로인 김도윤·김건우에 '딱딱', 첫소리가 바뀌는 김라온([김나온])에 '자연'이 붙었다(2026-12-15).
+    /// 그래서 소리 변화 표(<see cref="RareSurnameEngine.JointRule"/>)가 함께 받쳐 줄 때만 말한다: 자연 = 이름 첫소리가 그대로,
+    /// 딱딱 = 이름 첫소리가 된소리로 바뀜(박도윤 → [박또윤]). 공용 함수의 값은 추천 순서가 쓰므로 그대로 둔다.
+    /// </summary>
+    private static (SurnameLink Link, bool Liaison) JudgeSurnameLink(string lastName, string name)
+    {
+        double flow = NamingPrinciples.EvalSurnameFlow(lastName, name);
+        if (!RareSurnameEngine.IsHangulSyllable(lastName[^1]) || !RareSurnameEngine.IsHangulSyllable(name[0]))
+            return (SurnameLink.Plain, false);
+
+        var (ratio, change) = RareSurnameEngine.JointRule(lastName[^1], name[0]);
+        if (flow >= 0.85 && ratio >= 0.85)
+            return (SurnameLink.Natural, change == RareSurnameEngine.JointChange.Liaison);
+        if (flow < 0.55 && change == RareSurnameEngine.JointChange.NameTense)
+            return (SurnameLink.Rough, false);
+        return (SurnameLink.Plain, false);
     }
 
     // ═══════════════════════════════════════════════════════════════

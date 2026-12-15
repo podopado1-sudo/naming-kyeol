@@ -192,7 +192,7 @@ test("요청을 시작한 뒤 주소에서 쿼리를 걷는다 — 경로·해�
   // Next 가 history 를 감싼 뒤에(첫 문서의 autoStart 는 마운트 효과) — 한 틱 미룬다
   assert.match(page, /function markEntryAndStripQuery\(token: string\) \{\s*window\.setTimeout\(\(\) => \{/);
   // 순서: 검사 → 로딩 → 걷기 → 요청
-  const body = functionBody(page, "async function runRecommend() {");
+  const body = functionBody(page, "async function runRecommend(fromHome = false) {");
   const loading = body.indexOf("setLoading(true)");
   const strip = body.indexOf("markEntryAndStripQuery(token)");
   const send = body.indexOf("await smart(req)");
@@ -248,8 +248,8 @@ test("새로 고침·뒤로 가기 — 그 기록 칸의 표로 세션 저장에
     assert.match(functionBody(page, fn), /try \{/, fn);
   }
   // 요청은 제출과 autoStart(쿼리로 들어온 길)에서만 — 되살린 화면은 요청을 보내지 않는다
-  assert.equal((page.match(/runRecommend\(\)/g) ?? []).length, 3, "선언 1 + 부르는 곳 2");
-  assert.match(page, /void runRecommend\(\);/);
+  assert.equal((page.match(/runRecommend\(/g) ?? []).length, 3, "선언 1 + 부르는 곳 2");
+  assert.match(page, /void runRecommend\(true\);/);
   assert.match(page, /await runRecommend\(\);/);
   assert.match(page, /if \(autoStart && lastName\.trim\(\) && !outcome && !loading\) \{/);
   // '다시 추천받기' 뒤에는 저장해 둔 결과를 지운다(새로 고침하면 폼)
@@ -400,7 +400,7 @@ test("결과 화면은 제출 때 잡은 값만 쓴다 — 조건 칩·'상세 �
 // ------------------------------------------------------------
 
 test("부모 이름 칸 — 성 포함 한 칸을 나누기(splitParentName) 전에 한글 검사, 띄어 쓴 경계는 허용, 칸 이름으로 안내", () => {
-  const run = functionBody(page, "async function runRecommend() {");
+  const run = functionBody(page, "async function runRecommend(fromHome = false) {");
   const check = run.indexOf('["fatherName", "아버지 이름", fatherName]');
   const split = run.indexOf("splitParentName(fatherName)");
   assert.ok(check > 0 && split > check, "검사가 나누기보다 먼저");

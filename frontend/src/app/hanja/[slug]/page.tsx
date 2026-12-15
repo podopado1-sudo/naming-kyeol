@@ -293,8 +293,8 @@ function ReadingPage({ reading, chars }: { reading: string; chars: string[] }) {
           이름에 쓰는 &lsquo;{reading}&rsquo; 한자 {chars.length}자
         </h1>
         <p className="mb-10 max-w-2xl text-[15px] leading-relaxed text-text-2">
-          &lsquo;{reading}&rsquo;{josa(reading, "으로/로")} 읽는 인명용 한자는 모두 {chars.length}
-          자입니다.
+          &lsquo;{reading}&rsquo;{josa(reading, "으로/로")} 읽는 인명용 한자는 이 사전에 {chars.length}
+          자 실려 있습니다.
           {avoided.length > 0 && usable.length > 0 && (
             <>
               {" "}그중 {avoided.length}자는 뜻 가운데 부정적인 풀이가 있어 이 사이트의

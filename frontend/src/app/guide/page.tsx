@@ -274,7 +274,7 @@ export default function GuidePage() {
             <MethodRow
               tag="5"
               title="영어 이름 연동"
-              body="해외 거주·국제 학교 등을 염두에 둘 때. 음역 유사(Philip·필립) 또는 의미 유사(Sky·하늘) 방식이 있어요."
+              body="해외 거주·국제 학교 등을 염두에 둘 때. 소리를 맞추는 방식(Philip·필립)과 뜻을 맞추는 방식(Sky·하늘)이 있고, 이 사이트의 도구는 소리를 맞추는 방식이에요."
               example="이중 이름 — 한국명과 영문명이 한 결로 연결됨"
             />
           </ol>

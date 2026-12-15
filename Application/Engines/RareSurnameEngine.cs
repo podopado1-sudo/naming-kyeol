@@ -470,7 +470,7 @@ public class RareSurnameEngine : IRareSurnameEngine
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>성씨 끝 받침과 이름 첫 초성이 만날 때의 소리 변화 (표준 발음법 — 7종성으로 묶은 받침 기준)</summary>
-    private enum JointChange
+    internal enum JointChange
     {
         /// <summary>소리 그대로 — 받침 없는 성, 울림소리 받침(ㄴ·ㄹ·ㅁ·ㅇ) 뒤 평음(김가 [김가]), ㅇ 받침 뒤 모음(봉아 [봉아])</summary>
         None,
@@ -513,9 +513,10 @@ public class RareSurnameEngine : IRareSurnameEngine
     /// 작명 스킬 9(<see cref="NamingPrinciples.EvalConsonantAssimilation"/> — 받침 ㄱㄷㅂ + 초성 ㄴㅁ 비음화는 자연스러움 0.95, ㄴ+ㄹ 유음화 0.85)·
     /// /evaluate 강점 줄('성씨 받침 + 이름 초성 'ㄴ' → 부드러운 연결')과도 반대였다(2026-11-27 재검토) — 이름 소리가 그대로인 변화는 부드러운 띠로 돌렸다.
     /// 공용 함수(EvalSurnameFlow)는 받침 유무만 보고 '박강 → 박깡'(장애음 받침의 경음화)을 받침 있는 성 모두에 적용해, 김·남궁·봉·탁·편이 같은 이름에 같은 점수를 받았다
-    /// (rare-surname-score-saturated) — 공용 함수는 다른 엔진도 써서 여기서만 세분한다.
+    /// (rare-surname-score-saturated) — 공용 함수는 다른 엔진도 써서 여기서만 세분한다. /evaluate 의 '성씨 연결' 문장
+    /// (<see cref="ExplanationEngine"/>)도 이 표로 소리가 바뀌는지를 본다(2026-12-15 — 점수는 공용 함수 그대로).
     /// </summary>
-    private static (double Ratio, JointChange Change) JointRule(char surnameLast, char nameFirst)
+    internal static (double Ratio, JointChange Change) JointRule(char surnameLast, char nameFirst)
     {
         var (_, _, rawFinal) = KoreanUtils.Decompose(surnameLast);
         if (string.IsNullOrEmpty(rawFinal))
@@ -926,7 +927,7 @@ public class RareSurnameEngine : IRareSurnameEngine
         return (ratio, JointNote(lastName[^1], name[0], change));
     }
 
-    private static bool IsHangulSyllable(char c) => c >= 0xAC00 && c <= 0xD7A3;
+    internal static bool IsHangulSyllable(char c) => c >= 0xAC00 && c <= 0xD7A3;
 
     /// <summary>
     /// 이름 각 음절의 한자 옵션 — 음절마다 최대 3자(<see cref="HanjaOptionsPerSyllable"/>). 첫 칸은 종합 점수가 쓴 배정 한자(<paramref name="assigned"/> —

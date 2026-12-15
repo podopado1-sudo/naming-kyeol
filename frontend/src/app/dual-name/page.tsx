@@ -17,6 +17,8 @@ import {
 } from "@/lib/dual-name-mapping";
 import { dualEmptyEnglishCause } from "@/lib/dual-name-empty";
 import type { DualNameCandidate, DualNameEmptyReason } from "@/lib/types";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 // ============================================================
 // 백엔드 → 디자인 매핑
@@ -148,6 +150,7 @@ export default function DualNamePage() {
   const [submitted, setSubmitted] = useState<SubmittedQuery | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(candidates !== null && candidates.length > 0 && submitted !== null);
   const birthDateMissing = error === BIRTH_DATE_REQUIRED && !birthDate;
 
   async function handleSubmit(e: FormEvent) {
@@ -286,7 +289,7 @@ export default function DualNamePage() {
               margin: 0,
             }}
           >
-            영어 이름과 한자 이름이 음운·의미로 연결되는 짝을 찾아드릴게요
+            영어 이름의 한글 표기에 음절마다 한자를 붙여 드릴게요
           </p>
         </header>
 
@@ -505,6 +508,7 @@ function Input({
     <input
       id={id}
       type={type}
+      {...(type === "date" ? BIRTH_DATE_RANGE : null)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}

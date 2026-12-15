@@ -115,8 +115,11 @@ public static class ScoreExplain
             NeutralityTier.OldEnding => $"흔한 이름 목록에는 없지만 끝 글자 {QIGa(last)} 윗세대 이름에 많던 끝 글자라 {baseScore}점이에요.",
             NeutralityTier.ModernEnding => $"흔한 이름 목록에는 없지만 끝 글자 {QIGa(last)} 요즘 이름에 많은 끝 글자라 {baseScore}점이에요.",
             NeutralityTier.NameLike => $"흔한 이름 목록에 없고, 음절이 모두 실제 이름에 흔히 쓰이는 음절이라 {baseScore}점이에요.",
-            NeutralityTier.PartlyNameLike => $"흔한 이름 목록에 없지만 실제 이름에 덜 쓰이는 음절이 있어 {baseScore}점이에요.",
-            _ => $"흔한 이름 목록에 없지만 실제 이름에서 보기 드문 음절 조합이라 {baseScore}점이에요.",
+            // 아래 세 문장의 음절 판정은 손으로 고른 목록(NamingPrinciples.EvalNameLikeness)과 견준 것이지 실명 통계가 아니다 — 옛 문장 '실제 이름에 덜 쓰이는 음절'·
+            // '실제 이름에서 보기 드문 음절 조합'은 출생 3,152명 아연·6,470명 예림에도 붙었다. 두 글자가 아닌 이름은 음절을 보지 않고 가운데 값을 받는다(2026-12-15)
+            NeutralityTier.PartlyNameLike when name.Length != 2 => $"흔한 이름 목록에는 없고, 두 글자 이름이 아니라 음절 목록과는 견주지 않아 {baseScore}점이에요.",
+            NeutralityTier.PartlyNameLike => $"흔한 이름 목록에 없지만 이 기준이 이름에 흔한 음절로 꼽지 않는 음절이 있어 {baseScore}점이에요.",
+            _ => $"흔한 이름 목록에 없고, 이 기준의 이름 음절 목록에 없는 음절이 있어 {baseScore}점이에요.",
         };
 
         int delta = finalScore - baseScore;

@@ -51,6 +51,8 @@ import type {
   SmartRecommendationRequest,
   SmartRecommendationResponse,
 } from "@/lib/types";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 const HERO_SUBLINES = [
   "좋은 소리는 결이 다릅니다. 부를수록 깊어지는 이름.",
@@ -171,6 +173,8 @@ interface SearchOutcome {
 
 /** 이 탭의 세션 저장 키 — 기록 칸(표)마다 /search 요청의 폼 값과 결과(탭을 닫으면 브라우저가 지운다) */
 const RESTORE_STORAGE_KEY = "nameform:search-restore";
+/** 응답이 이보다 늦으면 콜드 스타트 안내로 바꾼다 — /evaluate 와 같은 값 */
+const SLOW_NOTICE_MS = 5_000;
 /** history.state 안의 표 — 이 기록 칸에서 보낸 요청의 저장 값을 찾는 열쇠 */
 const RESTORE_HISTORY_KEY = "nameformSearch";
 
@@ -438,6 +442,7 @@ function SearchBody({
     // router.push 대신 풀 페이지 이동 — /evaluate는 정적(○) 라우트라 클라이언트
     // 라우터 캐시가 이전에 방문한 ?name=... 항목을 그대로 내놓아(다른 이름인데
     // 직전 평가 이름이 표시되던 버그) searchParams가 갱신되지 않는 문제를 우회.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- 일부러 새 문서로 연다(위)
     window.location.assign(`/evaluate?${params.toString()}`);
   }
 
@@ -501,6 +506,19 @@ function SearchBody({
   // submission
   const [loading, setLoading] = useState(false);
   const [outcome, setOutcome] = useState<SearchOutcome | null>(seed.outcome);
+  useScrollToResult(outcome !== null);
+  // 지금(또는 방금 실패한) 요청이 홈에서 바로 시작됐는지 — 그때는 화면이 폼 맨 위라 휴대폰에서는 제출 단추(진행 표시)가 화면 밖이다.
+  // 진행과 실패를 폼 위에 그린다. 폼에서 누른 요청은 단추 자리에서 보이므로 실패도 단추 위에 그린다(2026-12-15)
+  const [startedFromHome, setStartedFromHome] = useState(false);
+  // 응답이 5초 넘게 없을 때(/evaluate 와 같은 기준)
+  const [slow, setSlow] = useState(false);
+  // 추천 요청의 실패 문장 — 다시 요청할 때까지 남는다. 옛 화면은 몇 초 뒤 사라지는 알림(toast)뿐이었다
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   // 되살린 결과가 있으면 바깥 화면도 결과 꼴로(그리기 전에 — 헤더·소개가 한 번 비치지 않게)
   useIsoLayoutEffect(() => {
@@ -545,7 +563,7 @@ function SearchBody({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function runRecommend() {
+  async function runRecommend(fromHome = false) {
     if (loading) return;
 
     // 성씨 — 다듬은 값(NFC·앞뒤 공백)을 보내고, 한글 1~2자가 아니면 막는다(search-surname-unvalidated —
@@ -614,6 +632,9 @@ function SearchBody({
       return;
     }
 
+    setStartedFromHome(fromHome);
+    setFailure(null);
+    setSlow(false);
     setLoading(true);
     try {
       // 두 칸을 다 넣었으면 항렬자가 그 글자로 읽히는지 — 음절별 후보 파일(public/data/hanja-pick/v1, 독음과 두음 꼴 포함 — 林 은 '임'·'림')에
@@ -694,9 +715,8 @@ function SearchBody({
         toast.info("조건에 맞는 이름을 찾지 못했습니다.");
       }
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "요청 중 오류가 발생했습니다."
-      );
+      // role="alert" 로 한 번 읽힌다 — 알림(toast)을 함께 띄우면 두 번 읽는다
+      setFailure(err instanceof Error ? err.message : "요청 중 오류가 발생했습니다.");
     } finally {
       setLoading(false);
     }
@@ -710,7 +730,8 @@ function SearchBody({
   // Hero에서 autoStart=1 + lastName 들어오면 자동 추천 (한 번만 — 요청을 시작하면 주소에서 autoStart 를 걷는다)
   useEffect(() => {
     if (autoStart && lastName.trim() && !outcome && !loading) {
-      void runRecommend();
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 주소로 들어온 요청을 화면이 뜬 뒤 한 번 보낸다
+      void runRecommend(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
@@ -765,6 +786,23 @@ function SearchBody({
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4">
+      {/* 홈에서 바로 시작한 요청의 진행 — 알림 영역은 늘 문서에 두고 안의 글만 바꾼다(/evaluate 하단 띠와 같은 까닭) */}
+      <div role="status" aria-live="polite">
+        {loading && startedFromHome && (
+          <div className="mb-6 flex items-center gap-3 rounded-lg border bg-card p-4 text-sm leading-relaxed">
+            <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+            <span>
+              {slow
+                ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요."
+                : "넣어 주신 조건으로 이름을 고르고 있어요. 잠시만 기다려 주세요."}
+            </span>
+          </div>
+        )}
+      </div>
+      {failure && startedFromHome && (
+        <RecommendFailure message={failure} className="mb-6" hint="넣은 값은 아래에 그대로 있어요. 맨 아래 ‘이름 추천받기’를 누르면 다시 시도해요." />
+      )}
+
       {/* ===== Form ===== */}
       <form onSubmit={handleSubmit} className="sumi-form space-y-6">
         {/* 기본 정보 */}
@@ -807,6 +845,7 @@ function SearchBody({
               <Input
                 id="birthDate"
                 type="date"
+                {...BIRTH_DATE_RANGE}
                 value={birthDate}
                 onChange={(e) => {
                   setBirthDate(e.target.value);
@@ -1057,6 +1096,8 @@ function SearchBody({
 
         <Separator />
 
+        {failure && !startedFromHome && <RecommendFailure message={failure} />}
+
         {/* 제출 — 수묵화 톤: 풀폭 + 명조 + 朱印 名 도장 */}
         <div style={{ position: "relative" }}>
           <Button
@@ -1083,6 +1124,42 @@ function SearchBody({
           )}
         </div>
       </form>
+    </div>
+  );
+}
+
+/** 붙박이 머리말의 높이 — 이보다 위에 있는 문장은 가려진다 */
+const STICKY_HEADER_PX = 72;
+
+/** 추천 요청 실패 — 다시 요청할 때까지 남는 문장. 기다리는 동안 화면을 움직여 이 자리가 화면 밖이면 한 번 끌어온다 */
+function RecommendFailure({
+  message,
+  hint,
+  className,
+}: {
+  message: string;
+  hint?: string;
+  className?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top < STICKY_HEADER_PX || bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+  }, []);
+
+  return (
+    <div
+      ref={box}
+      role="alert"
+      className={cn(
+        "rounded-lg border border-amber-warm/50 bg-amber-50 p-4 text-sm leading-relaxed text-amber-warm-700",
+        className
+      )}
+    >
+      <p>{message}</p>
+      {hint && <p className="mt-1">{hint}</p>}
     </div>
   );
 }

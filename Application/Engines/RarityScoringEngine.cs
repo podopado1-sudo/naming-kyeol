@@ -1,11 +1,11 @@
+using NameForm.Application.Engines.Data;
 using NameForm.Application.Engines.Utils;
 
 namespace NameForm.Application.Engines;
 
 /// <summary>
 /// 유니크 지수 산출 엔진 구현
-/// 흔한 이름 데이터베이스와 비교하여 유니크 지수 산출
-/// 2015~2025 한국 통계청 인기 이름 데이터 기반
+/// 손으로 적은 흔한 이름 목록·끝 글자 규칙으로 매긴 점수와 출생 통계 구간(<see cref="BirthBands"/>) 가운데 더 흔하다고 하는 쪽을 쓴다
 /// </summary>
 public class RarityScoringEngine : IRarityScoringEngine
 {
@@ -106,6 +106,27 @@ public class RarityScoringEngine : IRarityScoringEngine
         "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅉ", "ㄲ", "ㄸ", "ㅃ", "ㅆ"
     };
 
+    /// <summary>
+    /// 출생 통계(data/name-gender-stats.json — 2008~2019 남녀 합) 구간마다 유니크 점수의 위쪽 끝.
+    /// 옛 점수는 손 목록에 없으면 끝 글자만 보고 90~100 을 줘서, 출생 9,897명(98위) 유주가 '유니크 90점 — 흔치 않은 조합'이었다
+    /// (1,000명 이상 836개 중 273개 — 2026-12-15). 통계는 2019년까지라 그 뒤에 뜬 이름(이서 921명)은 드물게 나온다 —
+    /// 그래서 통계로 올리지는 않고 낮추기만 한다(손 목록의 이서 30점은 그대로).
+    /// </summary>
+    private static readonly (long MinBirths, int MaxScore)[] BirthBands =
+    {
+        (3000, 30), // 흔함 — 손 목록의 '흔한 이름'과 같은 점수
+        (1000, 50),
+        (300, 65),
+    };
+
+    private static int BirthBandMax(string name)
+    {
+        long births = NameGenderData.NameCounts(name) is { } c ? c.m + c.f : 0;
+        foreach (var (minBirths, maxScore) in BirthBands)
+            if (births >= minBirths) return maxScore;
+        return 100;
+    }
+
     public async Task<int> CalculateRarityScoreAsync(string name)
     {
         if (string.IsNullOrEmpty(name))
@@ -156,6 +177,9 @@ public class RarityScoringEngine : IRarityScoringEngine
                 score = 90;
             }
         }
+
+        // 5단계: 출생 통계 — 실제로 많이 쓰인 이름이면 그 구간까지 낮춘다
+        score = Math.Min(score, BirthBandMax(name));
 
         return await Task.FromResult(Math.Max(0, Math.Min(100, score)));
     }

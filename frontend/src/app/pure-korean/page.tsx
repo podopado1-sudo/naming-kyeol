@@ -36,6 +36,7 @@ import {
 import { useCandidateDetail } from "@/lib/useCandidateDetail";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
 
 /**
  * 결과를 받은 요청의 입력 — 결과 화면(조건 칩·'상세 보기'·저장)은 이 값만 쓴다.
@@ -61,6 +62,7 @@ export default function PureKoreanPage() {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(result !== null && result.data.totalCount > 0);
   /** 성씨 칸의 문제(칸 아래에 그린다 — 칸에 aria-invalid·aria-describedby). 칸을 고치면 지운다 */
   const [surnameError, setSurnameError] = useState<string | null>(null);
 

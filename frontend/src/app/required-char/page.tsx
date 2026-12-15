@@ -46,6 +46,8 @@ import { useCandidateDetail } from "@/lib/useCandidateDetail";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
 import { requiredCharEmptyReason, requiredCharTailNotice } from "./empty-reason";
+import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 const POSITION_LABEL: Record<string, string> = {
   first: "첫글자",
@@ -146,6 +148,7 @@ function RequiredCharForm({
       [...prefill].length === 1 &&
       (prefill.codePointAt(0) ?? 0) <= 0xffff
     )
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 정적으로 만든 쪽이라 쿼리는 화면이 뜬 뒤 한 번만 읽는다
       setReqChar(prefill);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -162,6 +165,7 @@ function RequiredCharForm({
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useScrollToResult(result !== null && result.data.totalCount > 0);
   /** 성씨 칸의 문제(칸 아래에 그린다 — 칸에 aria-invalid·aria-describedby). 칸을 고치면 지운다 */
   const [surnameError, setSurnameError] = useState<string | null>(null);
   /** 필수 글자 칸의 문제(칸 아래에 그린다) — 쓸 수 없는 값·사전에 없는 한자 */
@@ -427,6 +431,7 @@ function RequiredCharForm({
               <Input
                 id="birthDate"
                 type="date"
+                {...BIRTH_DATE_RANGE}
                 value={birthDate}
                 onChange={(e) => {
                   setBirthDate(e.target.value);
