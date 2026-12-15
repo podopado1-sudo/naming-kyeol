@@ -24,6 +24,7 @@
 3. 테스트 `frontend/tests/drip-resume-1214.test.mjs` 5개(+ 헬퍼 `tests/app-at-build-date.mjs` — 앱 sitemap 을 그 날짜로 빌드한 것처럼 자식 프로세스에서 읽는다), `tests/ohaeng-privacy.test.mjs` 정규식 한 줄(같은 뜻, 새 꼴)
 **확인**: `npm test` 1,014/1,014 · `tsc --noEmit` · eslint(바꾼 파일) · `NEXT_BUILD_DATE_KST=2026-12-27 npx next build --webpack` 21,346쪽(지금 21,136 + 210)·/name 3,935쪽·
 sitemap 2,148(12/27 lastmod 71 = 70명 + /name 인덱스)·건령·금빛·아주·대선 쪽 생성. 운영 사이트맵을 지금 코드의 기대와 대조하는 `check-drip.py`(아래) 오늘 8/9 — 다른 1 은 /name lastmod(운영은 옛 코드 2026-09-03, push 뒤 2026-10-25)
+**커밋·운영 확인**: 0096db2 — **2026-12-15 push · Vercel 배포(00:47Z) · `check-drip.py` 9/9**(운영 sitemap 2,078 = 코드 기대, /name lastmod 2026-10-25, 10/25 코호트 70쪽 200, 12/27 코호트 앞 3명 404) · Render API 200(skip 표시 없는 커밋이라 다시 배포됨 — 백엔드 코드 그대로)
 **블로그 초안(저장소 밖 D:\MyDev\namingkyeol-blog)**: 7 하린·8 현·9 해온의 숫자를 12/14 데이터로 고침 — 12/08 이후 데이터 배포(12/08 저녁 제린·나온, 12/11 현오 炫五 → 賢娛)가 바꾼 몫.
 7: 594개·璘 104칸(75%)·麟 34칸·璘만 쓰는 11개 / 8: 炫 237칸·賢 152칸(127개)·앞자리 38.5%·남자 36.4%·4.8%p, 사진 02 다시 만듦 / 9: 溫 79칸. 각 초안 머리 메모도 고침.
 **세 편 모두 12/27 코호트가 숫자를 바꾸니 12/26 까지 발행** — 그 뒤면 발행일 데이터로 다시 센다: `python -I -X utf8 tmp/handoff-2026-11-26/research/drip1227/recount.py frontend/src/data/name-seo.json <발행일>`
