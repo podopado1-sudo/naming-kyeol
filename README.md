@@ -4,7 +4,7 @@
 > **"사주로 이름을 만들지 않는다"** — 먼저 미학적으로 좋은 이름을 고르고, 조화 점수로 추천률을 조정합니다.
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-blueviolet)](https://dotnet.microsoft.com/)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16.2-black)](https://nextjs.org/)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black)](https://nextjs.org/)
 [![Tests](https://img.shields.io/badge/tests-877_passing-brightgreen)]()
 
 ---
@@ -31,7 +31,7 @@ FinalScore = AestheticScore × 0.7 + HarmonyScore × 0.3
 | 영역 | 기술 |
 |------|------|
 | **백엔드** | ASP.NET Core Web API (.NET 10.0) |
-| **프론트엔드** | Next.js 16.2 (App Router) + React 19 + TypeScript 5 |
+| **프론트엔드** | Next.js 16.5 (App Router) + React 19 + TypeScript 5 |
 | **스타일** | Tailwind CSS 4 + shadcn/ui + Base UI |
 | **DB** | EF Core 10 (SQLite 개발 / PostgreSQL 운영) |
 | **로깅** | Serilog (Console + 일별 파일, PII 자동 마스킹) |

@@ -178,6 +178,9 @@ const nextConfig: NextConfig = {
   },
   // 응답 헤더에서 X-Powered-By 제거 (서버 정보 누설 방지)
   poweredByHeader: false,
+  // Next 16.5 의 업그레이드 알림을 끈다(2026-12-15) — 기본값이면 AGENTS.md 에 '알림의 지시를 따르라'는 블록을 넣고, 보안 권고가 나온 날
+  // 에이전트가 돌린 빌드를 멈춘다. 올릴지는 사람이 정한다(권고 확인은 npm audit)
+  experimental: { agentUpgrade: false },
 };
 
 export default nextConfig;
