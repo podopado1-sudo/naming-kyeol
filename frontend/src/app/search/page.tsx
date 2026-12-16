@@ -179,6 +179,8 @@ const RESTORE_STORAGE_KEY = "nameform:search-restore";
 const RESTORE_HISTORY_KEY = "nameformSearch";
 /** history.state 안의 탭 — 이 기록 칸의 결과에서 마지막으로 고른 탭(2026-12-16, 점검 목록 screen-4) */
 const RESTORE_TAB_HISTORY_KEY = "nameformSearchTab";
+/** 이 탭의 세션 저장 키 — 결과를 보다 문서를 떠날 때(새로 고침 등)의 스크롤 자리 하나. 값은 표와 숫자뿐이다 */
+const RESTORE_SCROLL_KEY = "nameform:search-scroll";
 
 // ---- 세션 저장 지도 (순수 함수 — 창·저장소를 만지지 않는다. tests/fix1127-search.test.mjs 가 이 구간을 떼어 돌린다) ----
 /** 저장 꼴의 판 — 꼴을 바꾸면 올린다(다른 판의 값은 읽지 않는다) */
@@ -315,6 +317,34 @@ function markEntryTab(tab: string) {
     window.history.replaceState({ ...window.history.state, [RESTORE_TAB_HISTORY_KEY]: tab }, "");
   } catch {
     // 못 적으면 첫 탭으로 되살아날 뿐이다
+  }
+}
+
+/** 문서를 떠날 때의 자리를 적는다 — 떠나는 중의 history.state 쓰기는 브라우저가 버릴 수 있어 세션 저장에 둔다 */
+function saveScroll(token: string | null) {
+  if (!token) return;
+  try {
+    window.sessionStorage.setItem(RESTORE_SCROLL_KEY, JSON.stringify({ token, y: Math.round(window.scrollY) }));
+  } catch {
+    // 못 적으면 브라우저가 맞춘 자리로 남는다
+  }
+}
+
+/** 이 기록 칸의 결과를 보다 떠난 자리 — 적어 둔 것이 없거나 다른 칸 것이면 null */
+function savedScroll(token: string | null): number | null {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(RESTORE_SCROLL_KEY) ?? "null") as { token?: unknown; y?: unknown } | null;
+    return token && saved?.token === token && typeof saved.y === "number" ? saved.y : null;
+  } catch {
+    return null;
+  }
+}
+
+function dropSavedScroll() {
+  try {
+    window.sessionStorage.removeItem(RESTORE_SCROLL_KEY);
+  } catch {
+    // 저장소를 못 쓰면 적힌 것도 없다
   }
 }
 
@@ -554,11 +584,34 @@ function SearchBody({
     root.style.setProperty("overflow-anchor", "none");
     const release = () => root.style.removeProperty("overflow-anchor");
     const timer = setTimeout(release, 1000);
+    // 짧은 첫 문서의 끝(PC 약 820)보다 깊은 자리는 브라우저가 거기서 멈추기도 한다(운영 PC 14번 중 5번) — 떠날 때 적어 둔 자리로 직접 옮긴다.
+    // 바깥 화면까지 결과 꼴로 바뀐 뒤, 그려지기 전에. 한 번 쓰고 지운다(뒤에 화면 안 이동으로 돌아올 때는 브라우저가 맞춘다)
+    const y = savedScroll(seed.token);
+    const frame = requestAnimationFrame(() => {
+      dropSavedScroll();
+      if (y !== null) window.scrollTo({ top: y, behavior: "instant" });
+    });
     return () => {
+      cancelAnimationFrame(frame);
       clearTimeout(timer);
       release();
     };
   }, []);
+
+  // 결과를 보다 문서를 떠날 때 자리를 적는다. 브라우저가 문서를 통째로 되살리면(bfcache) 자리도 그대로라 적은 것을 버린다
+  useEffect(() => {
+    if (!outcome) return;
+    const save = () => saveScroll(entryToken.current);
+    const restored = (e: PageTransitionEvent) => {
+      if (e.persisted) dropSavedScroll();
+    };
+    window.addEventListener("pagehide", save);
+    window.addEventListener("pageshow", restored);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pageshow", restored);
+    };
+  }, [outcome]);
 
   function currentForm(): SearchForm {
     return {

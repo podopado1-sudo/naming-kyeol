@@ -108,8 +108,20 @@ test("/search — 보던 탭을 이 기록 칸에 적고 되살릴 때 읽는다
 test("/search — 되살리는 동안만 브라우저의 스크롤 고정을 끈다(보던 자리가 맨 아래로 끌려가지 않게)", () => {
   assert.match(
     read("app/search/page.tsx"),
-    /if \(!seed\.outcome\) return;\s*onResultChange\(true\);\s*const root = document\.documentElement;\s*root\.style\.setProperty\("overflow-anchor", "none"\);\s*const release = \(\) => root\.style\.removeProperty\("overflow-anchor"\);\s*const timer = setTimeout\(release, 1000\);\s*return \(\) => \{\s*clearTimeout\(timer\);\s*release\(\);/
+    /if \(!seed\.outcome\) return;\s*onResultChange\(true\);\s*const root = document\.documentElement;\s*root\.style\.setProperty\("overflow-anchor", "none"\);\s*const release = \(\) => root\.style\.removeProperty\("overflow-anchor"\);\s*const timer = setTimeout\(release, 1000\);[\s\S]*?return \(\) => \{\s*cancelAnimationFrame\(frame\);\s*clearTimeout\(timer\);\s*release\(\);/
   );
+});
+
+test("/search — 떠날 때의 자리를 적어 두고 되살릴 때 한 번 쓴다(짧은 첫 문서 끝에서 멈추지 않게)", () => {
+  const page = read("app/search/page.tsx");
+  assert.match(page, /const y = savedScroll\(seed\.token\);\s*const frame = requestAnimationFrame\(\(\) => \{\s*dropSavedScroll\(\);\s*if \(y !== null\) window\.scrollTo\(\{ top: y, behavior: "instant" \}\);\s*\}\);/);
+  // 다른 기록 칸의 자리는 쓰지 않는다
+  assert.match(page, /return token && saved\?\.token === token && typeof saved\.y === "number" \? saved\.y : null;/);
+  // 결과가 떠 있을 때만 적고, 통째로 되살아난 문서(bfcache)에서는 버린다
+  assert.match(page, /if \(!outcome\) return;\s*const save = \(\) => saveScroll\(entryToken\.current\);\s*const restored = \(e: PageTransitionEvent\) => \{\s*if \(e\.persisted\) dropSavedScroll\(\);\s*\};\s*window\.addEventListener\("pagehide", save\);\s*window\.addEventListener\("pageshow", restored\);\s*return \(\) => \{\s*window\.removeEventListener\("pagehide", save\);\s*window\.removeEventListener\("pageshow", restored\);\s*\};\s*\}, \[outcome\]\);/);
+  assert.match(page, /function dropSavedScroll\(\) \{\s*try \{\s*window\.sessionStorage\.removeItem\(RESTORE_SCROLL_KEY\);/);
+  // 적는 값은 표와 숫자뿐 — 늘리면 처리방침 1항도
+  assert.match(page, /JSON\.stringify\(\{ token, y: Math\.round\(window\.scrollY\) \}\)/);
 });
 
 test("결과 화면 — 결과에 없는 탭이면 첫 탭, 되살린 탭은 새로 본 것으로 세지 않는다", () => {
