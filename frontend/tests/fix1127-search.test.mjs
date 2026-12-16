@@ -203,7 +203,7 @@ test("쿼리는 마운트 때 한 번만 읽는다 — 걷은 뒤에도 폼 값�
   // useSearchParams 로 읽는 값은 autoStart 하나뿐, 나머지는 처음 값(formFromQuery)으로
   const reads = [...page.matchAll(/searchParams\.get\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.deepEqual(reads, ["autoStart"]);
-  assert.match(page, /const \[seed, setSeed\] = useState<SearchSeed>\(\(\) => \(\{\s*token: null,\s*form: formFromQuery\(searchParams\),\s*outcome: null,\s*\}\)\);/);
+  assert.match(page, /const \[seed, setSeed\] = useState<SearchSeed>\(\(\) => \(\{\s*token: null,\s*form: formFromQuery\(searchParams\),\s*outcome: null,\s*tab: null,\s*\}\)\);/);
   // 폼은 처음 값을 마운트 때만 읽고, 되살린 값은 key 를 바꿔 새로 그린다
   assert.match(page, /<SearchBody\s+key=\{seed\.token \?\? ""\}\s+seed=\{seed\}/);
   assert.match(page, /const entryToken = useRef<string \| null>\(seed\.token\);/);

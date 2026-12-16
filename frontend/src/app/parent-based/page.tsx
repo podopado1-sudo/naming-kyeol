@@ -44,6 +44,7 @@ import {
 } from "@/components/design/SmartResultParent";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { useScrollToResult } from "@/lib/use-scroll-to-result";
 import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
@@ -685,6 +686,7 @@ export default function ParentBasedPage() {
       )}
       </div>
       <Footer />
+      <SlowServerNotice loading={loading} />
     </>
   );
 }

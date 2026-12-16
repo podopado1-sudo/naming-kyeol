@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { Button } from "@/components/design/Primitives";
 import { TwinResultPage } from "@/components/design/TwinResult";
 import type { TwinContext } from "@/components/design/TwinResultTop";
@@ -378,6 +379,7 @@ export default function TwinPage() {
         `}</style>
       </main>
       <Footer />
+      <SlowServerNotice loading={loading} />
     </>
   );
 }

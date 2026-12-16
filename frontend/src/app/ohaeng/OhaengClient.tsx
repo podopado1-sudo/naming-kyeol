@@ -14,6 +14,7 @@
  *   켜고, 그 칸을 고치면 오류와 함께 끈다(/dual-name·/parent-based·/rare-surname 과 같은 관례).
  * - 결과 영역을 aria-live 로 감싸지 않는다 — 원국·막대·한자 최대 60자를 화면 읽기 프로그램이 한꺼번에 읽어 내리고 포커스 이동 안내와 겹친다.
  *   결과가 뜨면 OhaengResult 가 제목(h2)으로 포커스를 옮기고, 짧은 상태 문장만 아래 role="status" 줄이 알린다.
+ *   5초 넘게 답이 없을 때의 '서버를 깨우는 중'은 이 줄이 아니라 하단 띠(SlowServerNotice)가 알린다 — 여기 또 적으면 두 번 읽힌다.
  *
  * 반쯤 친 날짜·시각(2026-12-14 — lib/partial-input): 폼이 noValidate 라 브라우저가 막지 않는다. Chrome 은 칸 조각을 다 채우기 전까지
  * value 가 "" 라 옛 화면은 반쯤 친 시각을 '모름'으로 알고 시주를 빼고 셌다(결과 문장도 '시각을 몰라 시주를 빼고'). 제출할 때와 칸을 떠날 때
@@ -21,11 +22,12 @@
  */
 "use client";
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/design/Primitives";
 import { OhaengResult } from "@/components/design/OhaengResult";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { spField, spHelper, spLabel } from "@/components/design/SpecialtyPrimitives";
 import { sajuElements } from "@/lib/api";
 import { BIRTHPLACES } from "@/lib/birthplaces";
@@ -40,9 +42,6 @@ import {
 } from "@/lib/ohaeng";
 import { PARTIAL_BIRTH_DATE, PARTIAL_BIRTH_TIME, fieldStateOf, isPartialInput } from "@/lib/partial-input";
 import type { SajuElementsResponse } from "@/lib/types";
-
-/** 이 시간이 지나도 응답이 없으면 콜드스타트 안내로 바꾼다(60초에서 api.ts 가 끊는다) */
-const SLOW_NOTICE_MS = 5_000;
 
 const emptySubscribe = () => () => {};
 
@@ -78,7 +77,6 @@ export function OhaengClient() {
 
   const [shown, setShown] = useState<Shown | null>(null);
   const [loading, setLoading] = useState(false);
-  const [slow, setSlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 오류 문장이 가리키는 칸 — 그 칸의 aria-invalid·aria-describedby 를 켠다(문장이 떠 있는 동안만)
   const errorField: ProblemField | null = problemField(error);
@@ -126,7 +124,6 @@ export function OhaengClient() {
     const id = ++reqIdRef.current;
     setShown(null);
     setError(null);
-    setSlow(false);
     setLoading(true);
     try {
       const data = await sajuElements(req);
@@ -136,10 +133,7 @@ export function OhaengClient() {
       if (id !== reqIdRef.current) return;
       setError(err instanceof Error ? err.message : "오행을 세지 못했어요. 잠시 후 다시 시도해 주세요.");
     } finally {
-      if (id === reqIdRef.current) {
-        setLoading(false);
-        setSlow(false);
-      }
+      if (id === reqIdRef.current) setLoading(false);
     }
   }
 
@@ -162,12 +156,6 @@ export function OhaengClient() {
     }
     void run();
   }
-
-  useEffect(() => {
-    if (!loading) return;
-    const timer = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [loading]);
 
   return (
     <>
@@ -300,7 +288,7 @@ export function OhaengClient() {
             {loading ? "세는 중..." : "오행 세어 보기"}
           </Button>
           <p role="status" aria-live="polite" style={{ ...spHelper, textAlign: "center", minHeight: 18 }}>
-            {loading ? (slow ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요." : "원국을 세우는 중이에요.") : ""}
+            {loading ? "원국을 세우는 중이에요." : ""}
           </p>
         </div>
 
@@ -308,6 +296,7 @@ export function OhaengClient() {
           양력 생년월일 기준입니다. 음력 생일은 양력으로 바꿔 넣어 주세요. 입력한 값은 결과를 만드는 데만 쓰고 저장하지 않습니다.
         </p>
       </form>
+      <SlowServerNotice loading={loading} />
 
       {shown && <OhaengResult key={shown.id} data={shown.data} birthDate={shown.birthDate} birthTime={shown.birthTime} />}
     </>

@@ -87,7 +87,8 @@
     결정적 엔진이라 '↻ 새로 생성'은 두지 않는다. 결과 꼬리말 링크는 /about·/contact. 추천 카드는 2위 이하도 '상세 보기'(onCandidateDetail(fullName, evaluateHanja)).
     결과의 조건 칩·상세·저장 값은 **제출 때 잡은 값**(SubmittedQuery 스냅샷) — 응답을 기다리는 동안 폼을 고친 값이 실리지 않게
   - **/search 주소 쿼리**: 추천 요청을 시작하면 주소에서 쿼리를 걷고(history.replaceState), 새로 고침·뒤로 가기는 기록 칸 표로 이 탭의 sessionStorage
-    (`nameform:search-restore`, 칸 최대 5개)에서 폼 값·결과를 되살린다(자동 재요청 없음). 처리방침 1항 '브라우저 저장 정보'가 이것을 적는다 — 저장 값을 늘리면 방침도
+    (`nameform:search-restore`, 칸 최대 5개)에서 폼 값·결과를 되살린다(자동 재요청 없음). 처리방침 1항 '브라우저 저장 정보'가 이것을 적는다 — 저장 값을 늘리면 방침도.
+    보던 탭은 sessionStorage 가 아니라 이 기록 칸의 `history.state.nameformSearchTab`(2026-12-16) — 탭을 바꿀 때 지금 state 를 펼쳐 담고, 새 추천을 시작하면 표만 남기고 지워진다(첫 탭부터)
   - **광고 경계 미리 받기**: `lib/ad-scope.ts` `adBoundaryPrefetch(from, href)` — 광고를 켠 빌드에서 광고 화면 ↔ 광고 밖 화면 링크만 `prefetch={false}`(가드가 새 문서로
     열어 미리 받은 RSC 를 버린다 — /name 인덱스 한 번에 약 200건). /name·/hanja 인덱스·상세, Header(usePathname), Footer(`components/AdBoundaryLink.tsx`)가 쓴다
   - **/favorites 는 일반 noindex**(`favorites/layout.tsx` robots index:false) + robots.txt 차단 없음 — 개인 저장 화면이라 네이버 색인도 필요 없다. 내용 쪽 숨김의
@@ -113,7 +114,7 @@
   - **날짜 칸에는 네 자리 연도의 `max` 를 단다** — 새 `type="date"` 칸은 `{...BIRTH_DATE_RANGE}`(`lib/birth-date-range.ts` 1900-01-01 ~ 2100-12-31). Chrome 은 max 가 없으면 연도를 여섯 자리까지
     받아 20240315 를 이어 치면 202403년이 되고 제출이 막힌다. 예정일을 막지 않게 끝을 넉넉히 두었다(서버 범위는 오늘 + 1년). /evaluate·/ohaeng 은 `max={today}`
   - **폼을 결과로 바꿔 그리는 도구는 `useScrollToResult(결과가 보이는 조건)`**(`lib/use-scroll-to-result.ts` — 이른 return 앞, 조건은 결과 분기의 if 와 같게). 결과가 없다가 생긴 순간에만 맨 위로 올리고
-    되살린 결과에는 손대지 않는다. 남은 것: 기다리다 다른 화면으로 갔다가 뒤로 오면 제출한 자리에서 열린다 · /search 결과를 새로 고치면 문서가 길어지며 브라우저가 아래로 옮긴다(목록 screen-4 — 로컬 빌드에서 옛 버전도 같다. 12/15 운영 확인에서는 자리를 지켰다)
+    되살린 결과에는 손대지 않는다. 남은 것: 기다리다 다른 화면으로 갔다가 뒤로 오면 제출한 자리에서 열린다
   - **/search 의 진행과 실패**: 홈에서 바로 시작한 요청(`runRecommend(true)`)은 폼 위, 폼에서 누른 요청은 단추 자리. 실패 문장(`RecommendFailure` role=alert)은 다시 요청할 때까지 남고 화면 밖이면 한 번 끌어온다 —
     사라지는 알림(toast)을 함께 띄우지 않는다(두 번 읽힌다)
   - **이중 이름은 '한글 표기'라고만 말한다** — 대응표(`data/english_korean_names.json`)에 뜻을 잇는 자료가 없고 소리가 다른 관용 표기(John → 요한)도 있다. '의미 연결'·'같은 소리'라고 쓰지 않는다
@@ -121,6 +122,12 @@
     `next dev` 가 켤 때마다 `frontend/AGENTS.md` 의 agent-rules 블록을 다시 쓴다 — 커밋된 것이 생성물 그대로라 바뀌지 않는다(버전을 올리면 한 번 켜고 함께 커밋). 빌드 캐시가 남아 있어도
     `NEXT_BUILD_DATE_KST` 가 바뀌면 이름 쪽이 새로 정해진다(12/15 빌드 뒤 12/27 빌드로 확인 — 3,935쪽).
     Vercel 에 올라간 스크립트 주소는 `/_next/static/immutable/chunks/…`(로컬은 `/_next/static/chunks/…`) — 운영을 읽는 점검 스크립트는 둘 다 찾을 것
+- **2026-12-16 기다림 안내·보던 탭(목록 screen-3·screen-4, 테스트 `tests/fix1216-slow-tab.test.mjs`)에서 정한 약속**:
+  - **백엔드를 부르는 새 도구 화면은 둘을 단다** — 레이아웃(또는 쪽)에 `<ApiWarmup />`(화면이 뜰 때 서버를 깨운다, 같은 탭에서 10분에 한 번. 열어 둔 채로는 다시 깨우지 않는다), 폼이 있는 가지에
+    조건 없이 `<SlowServerNotice loading={loading} />`(5초 넘게 답이 없으면 하단 띠). 문장·5초는 `lib/use-slow-notice.ts` 한 곳. 단추 아래 글로 두지 않는다 — 휴대폰에서는 누른 단추가 화면 맨 아래라 보이지 않는다.
+    예외: /company 는 업종 목록을 스스로 받아 깨우기를 대신하고, /evaluate 는 자기 하단 띠가 오류·진행·완료를 함께 싣는다. /search 는 홈에서 시작한 요청이면 폼 위 진행 줄, 폼에서 누른 요청이면 하단 띠
+  - **/search 를 되살리는 1초 동안 `overflow-anchor: none`** — 첫 문서(폼 자리)가 결과로 바뀔 때 브라우저가 푸터를 붙잡아 맨 아래로 끌고 갔다(운영에서도 가끔 900 → 4028). 남은 것: 문서를 다 받은 뒤에야
+    결과가 그려질 만큼 빨리 뜨면 첫 문서 높이보다 깊은 자리(휴대폰 약 1,550px 아래)는 그 높이에서 멈출 수 있다(로컬 빌드에서만 봄 — load 를 150ms 늦추면 정확하다)
 
 ## 빌드 명령어
 
@@ -162,7 +169,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 기다림 안내·보던 탭 뒤 1,031개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)

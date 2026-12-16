@@ -45,6 +45,7 @@ import {
 import { useCandidateDetail } from "@/lib/useCandidateDetail";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { requiredCharEmptyReason, requiredCharTailNotice } from "./empty-reason";
 import { useScrollToResult } from "@/lib/use-scroll-to-result";
 import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
@@ -545,6 +546,7 @@ function RequiredCharForm({
           </div>
         </div>
       )}
+      <SlowServerNotice loading={loading} />
     </div>
   );
 }

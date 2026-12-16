@@ -74,6 +74,7 @@ import { convertNameEntry, type NameEntryResult, type ReadingOverrides } from "@
 import { NAME_REREAD_PROGRESS, nameNoticeView, noticeGroups } from "@/lib/hanja-name-text";
 import { getReadingSnapshot, requestReadingTable, useReadingStore } from "@/lib/hanja-reading-store";
 import type { HanjaFact, NameEvaluationResponse } from "@/lib/types";
+import { SERVER_WAKING_NOTICE, SLOW_NOTICE_MS } from "@/lib/use-slow-notice";
 
 import {
   applyNameConversion,
@@ -90,8 +91,6 @@ import { EvaluateResultView, type EvalNameNotice } from "./EvaluateResult";
 
 const EMPTY_SIG = inputSignature(inputFromParams(new URLSearchParams()));
 
-/** 이 시간이 지나도 응답이 없으면 콜드스타트 안내로 바꾼다 */
-const SLOW_NOTICE_MS = 5_000;
 /** 한자를 바꾼 뒤 서버에 묻기까지의 틈 — 그 사이 또 바꾸면 다시 잰다(빠른 연속 변경을 요청 한 번으로 묶는다) */
 const RECALC_DEBOUNCE_MS = 400;
 /** 다시 계산이 끝났다는 한 줄을 띄워 두는 시간 */
@@ -594,7 +593,7 @@ export function EvaluateClient({ guide }: { guide?: ReactNode }) {
   const stripText = error
     ? error
     : slow
-      ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요."
+      ? SERVER_WAKING_NOTICE
       : pending
         ? pending.reread
           ? NAME_REREAD_PROGRESS

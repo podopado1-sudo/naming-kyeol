@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/results/EmptyState";
 
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import {
   SmartResultPage,
   type RequestSummary,
@@ -52,6 +53,7 @@ import type {
   SmartRecommendationResponse,
 } from "@/lib/types";
 import { useScrollToResult } from "@/lib/use-scroll-to-result";
+import { SERVER_WAKING_NOTICE, useSlowNotice } from "@/lib/use-slow-notice";
 import { BIRTH_DATE_RANGE } from "@/lib/birth-date-range";
 
 const HERO_SUBLINES = [
@@ -173,10 +175,10 @@ interface SearchOutcome {
 
 /** 이 탭의 세션 저장 키 — 기록 칸(표)마다 /search 요청의 폼 값과 결과(탭을 닫으면 브라우저가 지운다) */
 const RESTORE_STORAGE_KEY = "nameform:search-restore";
-/** 응답이 이보다 늦으면 콜드 스타트 안내로 바꾼다 — /evaluate 와 같은 값 */
-const SLOW_NOTICE_MS = 5_000;
 /** history.state 안의 표 — 이 기록 칸에서 보낸 요청의 저장 값을 찾는 열쇠 */
 const RESTORE_HISTORY_KEY = "nameformSearch";
+/** history.state 안의 탭 — 이 기록 칸의 결과에서 마지막으로 고른 탭(2026-12-16, 점검 목록 screen-4) */
+const RESTORE_TAB_HISTORY_KEY = "nameformSearchTab";
 
 // ---- 세션 저장 지도 (순수 함수 — 창·저장소를 만지지 않는다. tests/fix1127-search.test.mjs 가 이 구간을 떼어 돌린다) ----
 /** 저장 꼴의 판 — 꼴을 바꾸면 올린다(다른 판의 값은 읽지 않는다) */
@@ -292,11 +294,36 @@ function historyToken(): string | null {
   }
 }
 
-/** 폼·결과의 처음 값 — token 은 이 기록 칸의 세션 저장 표(쿼리로 새로 들어왔으면 null) */
+/** 이 기록 칸의 결과에서 보던 탭 — 고른 적이 없으면 null(첫 탭) */
+function historyTab(): string | null {
+  try {
+    const state = window.history.state as Record<string, unknown> | null;
+    const tab = state?.[RESTORE_TAB_HISTORY_KEY];
+    return typeof tab === "string" ? tab : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 보던 탭을 이 기록 칸에 적는다 — 새로 고침·뒤로 가기가 그 탭으로 되살린다. 세션 저장(결과 전체)을 다시 쓰지 않으려고 기록 칸에 둔다.
+ * 지금 state 를 그대로 펼쳐 담는다(표와 Next 내부 값 __NA 가 남는다). 주소를 바꾸지 않으니 라우터에 알릴 것이 없다 —
+ * 주소를 바꾸는 markEntryAndStripQuery 와 반대다. 새 추천을 시작하면 그 함수가 표만 남기고 state 를 새로 써서 탭은 지워진다
+ */
+function markEntryTab(tab: string) {
+  try {
+    window.history.replaceState({ ...window.history.state, [RESTORE_TAB_HISTORY_KEY]: tab }, "");
+  } catch {
+    // 못 적으면 첫 탭으로 되살아날 뿐이다
+  }
+}
+
+/** 폼·결과의 처음 값 — token 은 이 기록 칸의 세션 저장 표(쿼리로 새로 들어왔으면 null), tab 은 되살린 결과에서 보던 탭 */
 interface SearchSeed {
   token: string | null;
   form: SearchForm;
   outcome: SearchOutcome | null;
+  tab: string | null;
 }
 
 /** 이 기록 칸(새로 고침·뒤로 가기)의 표로 저장해 둔 폼 값·결과. 없으면 null */
@@ -309,7 +336,7 @@ function readRestorable(): SearchSeed | null {
     if (!found) return null;
     const form = storedForm(found.form);
     if (!form) return null;
-    return { token, form, outcome: storedOutcome(found.outcome) };
+    return { token, form, outcome: storedOutcome(found.outcome), tab: historyTab() };
   } catch {
     return null;
   }
@@ -392,6 +419,7 @@ function BabyNamingInner({
     token: null,
     form: formFromQuery(searchParams),
     outcome: null,
+    tab: null,
   }));
   const onClient = useSyncExternalStore(subscribeNothing, () => true, () => false);
   const [restoreChecked, setRestoreChecked] = useState(false);
@@ -510,19 +538,26 @@ function SearchBody({
   // 지금(또는 방금 실패한) 요청이 홈에서 바로 시작됐는지 — 그때는 화면이 폼 맨 위라 휴대폰에서는 제출 단추(진행 표시)가 화면 밖이다.
   // 진행과 실패를 폼 위에 그린다. 폼에서 누른 요청은 단추 자리에서 보이므로 실패도 단추 위에 그린다(2026-12-15)
   const [startedFromHome, setStartedFromHome] = useState(false);
-  // 응답이 5초 넘게 없을 때(/evaluate 와 같은 기준)
-  const [slow, setSlow] = useState(false);
+  // 응답이 5초 넘게 없을 때 — 홈에서 시작한 요청은 폼 위 진행 줄이, 폼에서 누른 요청은 하단 띠(SlowServerNotice)가 알린다
+  const slow = useSlowNotice(loading);
   // 추천 요청의 실패 문장 — 다시 요청할 때까지 남는다. 옛 화면은 몇 초 뒤 사라지는 알림(toast)뿐이었다
   const [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => {
-    if (!loading) return;
-    const timer = setTimeout(() => setSlow(true), SLOW_NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [loading]);
 
   // 되살린 결과가 있으면 바깥 화면도 결과 꼴로(그리기 전에 — 헤더·소개가 한 번 비치지 않게)
   useIsoLayoutEffect(() => {
-    if (seed.outcome) onResultChange(true);
+    if (!seed.outcome) return;
+    onResultChange(true);
+    // 첫 문서(폼 자리·소개·푸터)가 결과로 바뀌는 순간 브라우저의 스크롤 고정(overflow-anchor)이 푸터를 붙잡아 맨 아래로 끌고 간다.
+    // 문서를 다 받기 전이면 브라우저가 보던 자리로 되돌리지만, 받아 둔 파일로 빨리 뜨면 그대로 남는다(2026-12-16 — 900 → 4028).
+    // 되살리는 동안만 고정을 끈다
+    const root = document.documentElement;
+    root.style.setProperty("overflow-anchor", "none");
+    const release = () => root.style.removeProperty("overflow-anchor");
+    const timer = setTimeout(release, 1000);
+    return () => {
+      clearTimeout(timer);
+      release();
+    };
   }, []);
 
   function currentForm(): SearchForm {
@@ -634,7 +669,6 @@ function SearchBody({
 
     setStartedFromHome(fromHome);
     setFailure(null);
-    setSlow(false);
     setLoading(true);
     try {
       // 두 칸을 다 넣었으면 항렬자가 그 글자로 읽히는지 — 음절별 후보 파일(public/data/hanja-pick/v1, 독음과 두음 꼴 포함 — 林 은 '임'·'림')에
@@ -770,6 +804,8 @@ function SearchBody({
       <SmartResultPage
         data={result}
         requestSummary={requestSummary}
+        initialTab={outcome === seed.outcome ? (seed.tab ?? undefined) : undefined}
+        onTabSelect={markEntryTab}
         onRegenerate={handleReset}
         onCandidateDetail={(fullName, evaluateHanja) =>
           handleCandidateDetail(query, fullName, evaluateHanja)
@@ -793,7 +829,7 @@ function SearchBody({
             <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
             <span>
               {slow
-                ? "서버를 깨우는 중이에요. 길게는 1분 가까이 걸릴 수 있어요."
+                ? SERVER_WAKING_NOTICE
                 : "넣어 주신 조건으로 이름을 고르고 있어요. 잠시만 기다려 주세요."}
             </span>
           </div>
@@ -1124,6 +1160,7 @@ function SearchBody({
           )}
         </div>
       </form>
+      <SlowServerNotice loading={loading && !startedFromHome} />
     </div>
   );
 }

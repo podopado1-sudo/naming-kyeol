@@ -34,6 +34,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CompanyResultList } from "@/components/design/CompanyResult";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { COMPANY_FALLBACK_OPTIONS } from "./options";
 
 const MAX_KEYWORDS = 3;
@@ -409,6 +410,8 @@ export function CompanyForm() {
           />
         </div>
       )}
+
+      <SlowServerNotice loading={loading} />
     </>
   );
 }

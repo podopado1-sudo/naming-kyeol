@@ -165,7 +165,10 @@ test("결과는 aria-live 로 감싸지 않고(제목 포커스로 알림), 오�
   const client = code(FILES.find((f) => f.path.at(-1) === "OhaengClient.tsx"));
   const result = code(FILES.find((f) => f.path.at(-1) === "OhaengResult.tsx"));
   assert.doesNotMatch(client, /aria-live="polite">\s*\{shown/);
-  assert.equal([...client.matchAll(/aria-live=/g)].length, 1, "aria-live 는 짧은 상태 줄(role=status) 하나만");
+  assert.equal([...client.matchAll(/aria-live=/g)].length, 1, "이 파일의 aria-live 는 짧은 상태 줄(role=status) 하나만");
+  // 5초 넘게 답이 없을 때의 안내는 하단 띠가 따로 알린다 — 넘기는 것은 loading 뿐이다(2026-12-16)
+  assert.equal(client.split("<SlowServerNotice loading={loading} />").length - 1, 1);
+  assert.doesNotMatch(client, /서버를 깨우는 중|SERVER_WAKING_NOTICE/);
   assert.match(client, /role="status" aria-live="polite"/);
   assert.match(result, /headingRef\.current\?\.focus\(\)/);
   assert.match(result, /tabIndex=\{-1\}/);

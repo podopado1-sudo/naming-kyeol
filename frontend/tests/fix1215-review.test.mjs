@@ -106,10 +106,10 @@ test("/search — 홈에서 시작한 요청의 진행과 실패는 폼 위에, 
   // 요청이 실패했을 때 사라지는 알림을 함께 띄우지 않는다(두 번 읽힌다)
   const run = page.slice(page.indexOf("async function runRecommend("), page.indexOf("async function handleSubmit("));
   assert.match(run, /\} catch \(err\) \{\s*setFailure\(/);
-  assert.match(run, /setStartedFromHome\(fromHome\);\s*setFailure\(null\);\s*setSlow\(false\);\s*setLoading\(true\);/);
+  assert.match(run, /setStartedFromHome\(fromHome\);\s*setFailure\(null\);\s*setLoading\(true\);/);
   assert.equal(page.split("setFailure(null)").length - 1, 1, "실패 문장은 다시 요청할 때만 지운다");
-  assert.match(page, /const timer = setTimeout\(\(\) => setSlow\(true\), SLOW_NOTICE_MS\);/);
-  assert.match(page, /slow\s*\?\s*"서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."/);
+  assert.match(page, /const slow = useSlowNotice\(loading\);/);
+  assert.match(page, /slow\s*\?\s*SERVER_WAKING_NOTICE/);
 });
 
 test("/search — 실패 문장은 까닭을 읽어 주고, 화면 밖이면 한 번 끌어온다", () => {

@@ -35,6 +35,7 @@ import {
 import { useCandidateDetail } from "@/lib/useCandidateDetail";
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { useScrollToResult } from "@/lib/use-scroll-to-result";
 
 /**
@@ -265,6 +266,7 @@ export default function CreativePage() {
       )}
       </div>
       <Footer />
+      <SlowServerNotice loading={loading} />
     </>
   );
 }

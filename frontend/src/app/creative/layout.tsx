@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BASE_OPEN_GRAPH } from "@/lib/og";
+import { ApiWarmup } from "@/components/design/ApiWarmup";
 
 // 메타 설명은 page.tsx 안내와 같은 것을 말한다 — 엔진(CreativeNamingEngine)이 실제로 내는 것: 성씨와 이어 읽으면 낱말이 되는 이름
 // (검수한 낱말 VerifiedSurnameWords 가 있는 성씨만 — 한솔·정결)과 성씨와 발음이 어울리는 흔치 않은 실명.
@@ -18,5 +19,10 @@ export const metadata: Metadata = {
 };
 
 export default function CreativeLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <ApiWarmup />
+    </>
+  );
 }

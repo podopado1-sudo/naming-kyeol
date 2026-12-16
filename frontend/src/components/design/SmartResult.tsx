@@ -2098,6 +2098,7 @@ export function SmartResultPage({
   data,
   requestSummary,
   initialTab,
+  onTabSelect,
   onRegenerate,
   onSave,
   onCandidateDetail,
@@ -2105,7 +2106,10 @@ export function SmartResultPage({
 }: {
   data: SmartRecommendationResponse;
   requestSummary: RequestSummary;
+  /** 되살린 결과에서 보던 탭(/search 새로 고침) — 결과에 없는 탭이면 첫 탭. 그릴 때 한 번만 읽는다 */
   initialTab?: string;
+  /** 사용자가 탭을 바꿨을 때 — 새로 고침에 되살릴 탭을 적어 두는 데 쓴다 */
+  onTabSelect?: (type: string) => void;
   /** '← 조건 바꾸기' — 각 페이지의 handleReset(결과를 지우고 입력값이 남은 폼으로). 없으면 단추를 그리지 않는다 */
   onRegenerate?: () => void;
   /** 없으면 저장 버튼이 TopPick 이름을 즐겨찾기(/favorites)에 넣고 뺀다 */
@@ -2184,24 +2188,26 @@ export function SmartResultPage({
       : undefined;
   const saved = onSave ? undefined : topSaved;
 
-  const initialTabType = initialTab ?? categories[0]?.type ?? "standard";
+  const restoredTab = categories.some((c) => c.type === initialTab) ? initialTab : undefined;
+  const initialTabType = restoredTab ?? categories[0]?.type ?? "standard";
   const [tab, setTab] = useState(initialTabType);
   const headerRef = useRef<HTMLElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   // 세션 내 탭별 1회만 전송
   const trackedTabs = useRef<Set<string>>(new Set());
 
-  // 초기 탭(standard) 분모 확보
+  // 초기 탭(standard) 분모 확보 — 되살린 탭은 고를 때 이미 보냈으니 새로 본 것으로 세지 않는다
   useEffect(() => {
     if (!trackedTabs.current.has(initialTabType)) {
       trackedTabs.current.add(initialTabType);
-      trackTabView(initialTabType);
+      if (!restoredTab) trackTabView(initialTabType);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onTabChange = (t: string) => {
     setTab(t);
+    onTabSelect?.(t);
     if (!trackedTabs.current.has(t)) {
       trackedTabs.current.add(t);
       trackTabView(t);

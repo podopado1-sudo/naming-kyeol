@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { Button } from "@/components/design/Primitives";
 import { DualResultPage } from "@/components/design/DualResult";
 import type { DualCandidate } from "@/components/design/DualCard";
@@ -445,6 +446,7 @@ export default function DualNamePage() {
         </form>
       </main>
       <Footer />
+      <SlowServerNotice loading={loading} />
     </>
   );
 }

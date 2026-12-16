@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 
 import { Header } from "@/components/design/Header";
 import { Footer } from "@/components/design/Footer";
+import { SlowServerNotice } from "@/components/design/SlowServerNotice";
 import { Button } from "@/components/design/Primitives";
 import { SectionHead } from "@/components/design/DetailPrimitives";
 import { DetailHero, type DetailHeroData } from "@/components/design/DetailHero";
@@ -545,6 +546,7 @@ function AnalysisInner({
           {loading ? "분석 중..." : "이름 분석하기"}
         </Button>
       </form>
+      <SlowServerNotice loading={loading} />
     </div>
   );
 }

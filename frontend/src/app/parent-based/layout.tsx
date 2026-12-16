@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BASE_OPEN_GRAPH } from "@/lib/og";
+import { ApiWarmup } from "@/components/design/ApiWarmup";
 
 export const metadata: Metadata = {
   title: "부모 이름 기반 작명",
@@ -15,5 +16,10 @@ export const metadata: Metadata = {
 };
 
 export default function ParentBasedLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <ApiWarmup />
+    </>
+  );
 }

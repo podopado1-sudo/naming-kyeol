@@ -717,7 +717,7 @@ test("화면 상태 — 주소·서명·저장은 응답의 정규 꼴로, 재�
   // 하단 띠에 싣지 않는다 — 폼의 안내 묶음이 같은 문장을 알린다(옛 꼴은 알림 영역 두 곳에 같은 문장 — 검토 지적 12/03)
   assert.match(
     client,
-    /const stripText = error\s*\? error\s*: slow\s*\? "서버를 깨우는 중이에요\. 길게는 1분 가까이 걸릴 수 있어요\."\s*: pending\s*\? pending\.reread\s*\? NAME_REREAD_PROGRESS\s*: RECALC_PROGRESS\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
+    /const stripText = error\s*\? error\s*: slow\s*\? SERVER_WAKING_NOTICE\s*: pending\s*\? pending\.reread\s*\? NAME_REREAD_PROGRESS\s*: RECALC_PROGRESS\s*: loading\s*\? "평가 중\.\.\."\s*: notice;/
   );
   assert.doesNotMatch(client, /NAME_READING_LOADING|readingWait/);
   assert.match(client, /announce\(mode === "recalc" \? recalcDoneNotice\(entry\.data\) : seenShownNotice\(entry\.data\)\);/);

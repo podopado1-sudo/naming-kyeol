@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BASE_OPEN_GRAPH } from "@/lib/og";
+import { ApiWarmup } from "@/components/design/ApiWarmup";
 
 export const metadata: Metadata = {
   title: "희귀 성씨 이름",
@@ -15,5 +16,10 @@ export const metadata: Metadata = {
 };
 
 export default function RareSurnameLayout({ children }: { children: React.ReactNode }) {
-  return children;
+  return (
+    <>
+      {children}
+      <ApiWarmup />
+    </>
+  );
 }
