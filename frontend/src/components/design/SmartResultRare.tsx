@@ -10,6 +10,7 @@ import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { PhonologyNote } from "@/lib/types";
 import { josa } from "@/lib/josa";
+import { NamePhrase } from "./NamePhrase";
 
 // ============================================================
 // 데이터 타입
@@ -90,6 +91,8 @@ export interface RareUICandidate {
   tags: string[];
   /** 음절별 한자 옵션(첫 칸이 기본 선택) — 옛 응답은 syllable 이 빈 묶음 하나 */
   hanjaGroups: RareHanjaGroup[];
+  /** 이름 뜻 한 줄 — 기본으로 고른 한자(묶음마다 첫 칸)의 뜻이라 다른 칸을 고르면 그리지 않는다 */
+  meaningPhrase?: string | null;
   phonologyNotes: PhonologyNote[];
   /** '/evaluate?lastName=…&name=…' — 값이 있는 조건만 담는다 */
   evaluateHref: string;
@@ -655,6 +658,7 @@ function RareTopPickCard({
           )}
         </div>
       )}
+      <NamePhrase phrase={top.meaningPhrase} />
 
       {/* 줄바꿈 flex — 폰 폭(375px, 카드 안 ~216px)에서 점수 100 이면 '조화'가 혼자 내려가던 것을, 링크를 다음 줄로 보내 막는다.
           gap 대신 columnGap·rowGap(React 의 shorthand·longhand 충돌 경고 회피) */}
@@ -1185,6 +1189,7 @@ function RareCandidateCard({
               )}
             </div>
           )}
+          {picks.every((pick) => pick === 0) && <NamePhrase phrase={c.meaningPhrase} />}
           {/* 옛 '미학 · 조화' 줄 — 미학은 순위로 지어낸 70~92, 조화는 오른쪽 발음 조화의 복제였다.
               엔진이 미학을 매기지 않으니 같은 조건의 /evaluate(실제 미학·조화 평가)로 잇는다.
               일반 <a> — /evaluate 정적 라우트의 클라이언트 라우터 캐시 잔상 우회(next/link 금지). 새 탭 — 결과가 이 페이지

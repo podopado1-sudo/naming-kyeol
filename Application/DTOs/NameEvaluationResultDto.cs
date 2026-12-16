@@ -34,6 +34,9 @@ public class NameEvaluationResultDto
     /// </summary>
     public HanjaSummaryDto? HanjaSummary { get; set; }
 
+    /// <summary>이름 뜻 한 줄(2026-12-16) — 계산에 쓴 한자들의 뜻을 이은 말. 한자가 빈 음절이 있거나 말 조각이 없는 글자가 있으면 null</summary>
+    public NameMeaningDto? NameMeaning { get; set; }
+
     // 설명
     public string Summary { get; set; } = "";
     public List<string> Strengths { get; set; } = new();
@@ -47,6 +50,14 @@ public class NameEvaluationResultDto
 
     // 메타
     public bool UsedFallbackHanja { get; set; }
+}
+
+/// <summary>이름 뜻 한 줄 — 화면은 뒤에 '이름'을 붙여 읽는다("상서롭고 윤택한 이름"). 점수와 무관하다.</summary>
+public class NameMeaningDto
+{
+    public string Phrase { get; set; } = "";
+    /// <summary>pair = 이름 사전 페이지와 같은 조합 뜻 · composed = 글자마다 써 둔 말을 이은 뜻 · korean = 순우리말 이름의 뜻(한자와 무관)</summary>
+    public string Source { get; set; } = "";
 }
 
 /// <summary>

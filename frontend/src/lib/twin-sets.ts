@@ -151,6 +151,7 @@ export function mapTwinResponse(response: TwinNameResponse): TwinThemeBlock[] {
           harmony: n.harmonyScore,
           final: n.finalScore,
         },
+        meaningPhrase: n.meaningPhrase,
         reasons: n.reasons,
       })),
     };

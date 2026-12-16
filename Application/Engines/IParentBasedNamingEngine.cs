@@ -52,6 +52,16 @@ public class ParentBasedNameCandidate
     /// 실명 짝 글자를 더한 후보(키워드·성씨 뜻 한 자 + 짝 글자)는 짝 글자를 풀이하지 않으므로 null 이다
     /// </summary>
     public string? Hanja { get; set; }
+
+    /// <summary>
+    /// 설명이 풀이한 훈(<see cref="Hanja"/> 와 같은 차례) — 키워드 뜻 카드만. 같은 소리의 훈이 둘인 글자(旼 '화할 민'·'하늘 민')는 키워드에 맞은 훈이 그 글자의 첫 훈과
+    /// 달라, 이름 뜻도 이 훈으로 짓는다(없으면 첫 훈). 응답에는 싣지 않는다
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string>? HanjaGlosses { get; set; }
+
+    /// <summary>이름 뜻 한 줄 — <see cref="Hanja"/> 가 있는 후보만(설명이 풀이한 한자의 뜻을 이은 말). 지을 수 없으면 null(2026-12-16)</summary>
+    public string? MeaningPhrase => Utils.NameMeaningPhrase.ForCard(Name, Hanja, HanjaGlosses);
 }
 
 /// <summary>

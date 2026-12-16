@@ -64,6 +64,7 @@ function mapResponse(candidates: DualNameCandidate[]): DualCandidate[] {
       koreanSyllables,
       englishSyllables,
       hanja,
+      meaningPhrase: c.meaningPhrase,
       mappingNote: buildMappingNote(c),
       reasons: [],
     };

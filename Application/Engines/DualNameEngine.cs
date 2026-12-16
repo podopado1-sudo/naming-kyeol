@@ -274,7 +274,8 @@ public class DualNameEngine : IDualNameEngine
             KoreanName = koreanName,
             EnglishEquivalent = englishName,
             HanjaCharacters = hanjaChars,
-            HanjaMeaning = string.Join(" + ", meaningParts)
+            HanjaMeaning = string.Join(" + ", meaningParts),
+            MeaningPhrase = NameMeaningPhrase.ForCard(koreanName, selected)
         };
     }
 

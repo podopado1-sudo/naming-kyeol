@@ -6,6 +6,7 @@
  */
 "use client";
 
+import { NamePhrase } from "./NamePhrase";
 import type { TwinPairEntry, TwinThemeBlock } from "./TwinResultTop";
 
 // ============================================================
@@ -123,6 +124,7 @@ export function PairCard({
         </span>
         <SharedCharHighlight first={entry.first} sharedIndexes={sharedIdx} />
       </div>
+      <NamePhrase phrase={entry.meaningPhrase} style={{ marginTop: 2 }} />
 
       {theme.shared.type === "meaning" && entry.sharedMeaning && (
         <div

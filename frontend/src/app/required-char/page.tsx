@@ -74,6 +74,7 @@ function wrapAsSmartResponse(
     fullName: lastName + c.name,
     // 뜻 줄은 이름 순서로, 음절마다 그 소리의 훈 하나만 (아준 → "맑을 아 + 준걸 준")
     meaning: requiredCharMeaning(c.name, c.position, c.hanjaOptions, c.meaning),
+    meaningPhrase: c.meaningPhrase,
     tags: [
       c.fixedHanja ? `항렬:${c.fixedHanja}` : `필수:${c.requiredChar}`,
       POSITION_LABEL[c.position] ?? c.position,

@@ -75,6 +75,8 @@ public class SyllableHanjaDto
     public List<string> Fills { get; set; } = new();
     /// <summary>계산에 쓴 한자 — none·unavailable 이면 null</summary>
     public HanjaFactDto? Hanja { get; set; }
+    /// <summary>글자 풀이 한 줄(2026-12-16 — 이 음절로 읽히는 훈을 쉬운 말로 푼 것). 써 둔 풀이가 없는 글자·한자가 없는 칸은 null</summary>
+    public string? Note { get; set; }
 }
 
 /// <summary>출생일로만 정해지는 오행 쪽 사정(한자와 무관) — 조화 점수가 쓴 값 그대로.</summary>

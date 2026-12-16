@@ -73,6 +73,10 @@ public class TwinNameService : ITwinNameService
                     AestheticScore = score.AestheticScore,
                     HarmonyScore = score.HarmonyScore,
                     FinalScore = score.FinalScore,
+                    Hanja = PureKoreanNameEngine.IsPureKoreanSeoName(name) || score.AssignedHanja is not { Count: > 0 } assigned || assigned.Any(h => h == null)
+                        ? null
+                        : string.Concat(assigned.Select(h => h!.Character)),
+                    MeaningPhrase = NameMeaningPhrase.ForCard(name, score.AssignedHanja),
                     Reasons = reasons
                 });
             }

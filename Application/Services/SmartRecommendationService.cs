@@ -110,6 +110,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                 Name = c.Name,
                 FullName = lastName + c.Name,
                 Meaning = c.MeaningText ?? "", // 배정 한자에서 만든 뜻 한 줄 (상세 불릿과 일관)
+                MeaningPhrase = c.MeaningPhrase,
                 Hanja = c.Hanja,
                 EvaluateHanja = c.EvaluateHanja, // '담고 싶은 의미' 키워드 한자로 채점한 후보의 평가 링크 한자(2026-11-27)
                 Reasons = c.Reasons,
@@ -237,6 +238,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                     Name = c.Name,
                     FullName = lastName + c.Name,
                     Meaning = c.Description,
+                    MeaningPhrase = c.MeaningPhrase,
                     Hanja = c.Hanja,
                     Score = null,
                     Tags = string.IsNullOrEmpty(c.NamingLabel) ? new List<string>() : new List<string> { c.NamingLabel }
@@ -271,6 +273,8 @@ public class SmartRecommendationService : ISmartRecommendationService
                         Name = c.Name,
                         FullName = lastName + c.Name,
                         Meaning = "", // 이유는 Reasons 불릿으로 표시
+                        MeaningPhrase = c.MeaningPhrase,
+                        Hanja = c.Hanja, // 뜻 줄이 어느 한자의 뜻인지 카드에서 보이게(2026-12-16 — 옛 카드는 한자 자리에 한글 이름을 한 번 더 그렸다)
                         Reasons = c.Reasons,
                         Score = c.FinalScore,
                         AestheticScore = c.AestheticScore,
@@ -306,6 +310,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                     Name = c.Name,
                     FullName = lastName + c.Name,
                     Meaning = c.Meaning,
+                    MeaningPhrase = c.MeaningPhrase,
                     Score = null,
                     Tags = new List<string>
                         {
@@ -336,6 +341,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                     Name = c.KoreanName,
                     FullName = lastName + c.KoreanName,
                     Meaning = c.HanjaMeaning,
+                    MeaningPhrase = c.MeaningPhrase,
                     Hanja = string.Concat(c.HanjaCharacters),
                     Score = null,
                     Tags = new List<string> { $"EN:{c.EnglishEquivalent}" }
@@ -358,6 +364,7 @@ public class SmartRecommendationService : ISmartRecommendationService
                 Meaning = c.Hanja != null
                     ? string.Join(" · ", c.HanjaOptionsBySyllable.Select(s => s.Options.FirstOrDefault()?.Gloss).Where(g => !string.IsNullOrEmpty(g)))
                     : c.HarmonyReason,
+                MeaningPhrase = c.MeaningPhrase,
                 Hanja = c.Hanja,
                 Score = c.FinalScore,
                 AestheticScore = c.AestheticScore,

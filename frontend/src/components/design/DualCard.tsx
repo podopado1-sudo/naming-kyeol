@@ -27,6 +27,8 @@
 
 import { useState } from "react";
 
+import { NamePhrase } from "./NamePhrase";
+
 export interface DualCandidate {
   /** 응답 배열 순서(1부터) — key 용 식별자. 품질 순위가 아니니 카드에 순위처럼 그리지 않는다 */
   rank: number;
@@ -35,6 +37,8 @@ export interface DualCandidate {
   koreanSyllables: string[];
   englishSyllables: string[];
   hanja: { char: string; meaning: string }[];
+  /** 이름 뜻 한 줄(서버 meaningPhrase) */
+  meaningPhrase?: string | null;
   mappingNote: string;
   reasons: string[];
   note?: string;
@@ -202,6 +206,8 @@ export function DualCard({
               </div>
             ))}
           </div>
+          {/* 폭 0 + 최소 100% — 이 열은 max-content 이상으로 잡히므로(격자 minmax), 문장 길이가 열을 넓혀 카드마다 연결선 자리가 달라지지 않게 */}
+          <NamePhrase phrase={cand.meaningPhrase} fontSize={14} style={{ width: 0, minWidth: "100%" }} />
         </div>
 
         {/* Center: connector — 세로로 쌓는 휴대폰 폭에서는 숨긴다(장식 — 두 이름이 위아래로 이어져 보인다).

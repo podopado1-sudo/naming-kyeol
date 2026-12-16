@@ -21,6 +21,7 @@ import {
   type RefObject,
 } from "react";
 import { toast } from "sonner";
+import { NamePhrase } from "./NamePhrase";
 import { trackTabView } from "@/lib/api";
 import {
   FAVORITE_SAVE_FAILED,
@@ -57,6 +58,8 @@ interface UICandidate {
   name?: string;
   hanjaName?: string;
   meaning: string;
+  /** 이름 뜻 한 줄(서버 meaningPhrase) — 없으면 그 줄을 그리지 않는다 */
+  meaningPhrase?: string | null;
   /** 사람 서사형 코이닝 한 문장 (창의 한정). 없으면 숨김. */
   story?: string;
   /**
@@ -133,6 +136,7 @@ function mapCandidate(c: SmartNameCandidate): UICandidate {
     name: c.name,
     hanjaName,
     meaning: c.meaning,
+    meaningPhrase: c.meaningPhrase,
     story: c.story || undefined,
     hasScore: c.score != null,
     // 미학·조화는 백엔드 실제 값만 쓴다 — score에서 추정하지 않는다 (없으면 숨김)
@@ -991,6 +995,7 @@ function TopPickCard({
                 </span>
               )}
             </div>
+            <NamePhrase phrase={c.meaningPhrase} fontSize={17} style={{ marginTop: 10 }} />
             {c.story && (
               <p
                 style={{
@@ -1569,6 +1574,7 @@ function CandidateCard({
               </div>
             )}
           </div>
+          <NamePhrase phrase={c.meaningPhrase} />
           {c.story && (
             <p
               style={{

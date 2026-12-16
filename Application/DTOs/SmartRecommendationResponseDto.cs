@@ -48,6 +48,9 @@ public class SmartNameCandidateDto
     public string FullName { get; set; } = string.Empty;
     public string Meaning { get; set; } = string.Empty;
 
+    /// <summary>이름 뜻 한 줄 — 카드에 보이는 한자의 뜻을 이은 말("두루 미치고 아름다운", 화면은 뒤에 '이름'을 붙인다). 한자가 없는 카드·지을 수 없는 조합은 null(2026-12-16)</summary>
+    public string? MeaningPhrase { get; set; }
+
     /// <summary>사람 서사형 코이닝 한 문장(창의 카테고리 한정). 없으면 null → 프론트 숨김.</summary>
     public string? Story { get; set; }
 

@@ -139,6 +139,8 @@ public class RecommendationService : IRecommendationService
             ScoringService.NormalizeGender(request.Gender), ScoringService.NormalizeTone(request.Tone));
         var poolNames = new HashSet<string>(nameCandidates, StringComparer.Ordinal);
         var evaluateHanjaByName = new Dictionary<string, string>(StringComparer.Ordinal);
+        // 카드의 이름 뜻 한 줄 — DB 에 저장하는 Candidate 에 싣지 않고 응답에서만 붙인다(표 구조를 바꾸지 않는다)
+        var meaningPhraseByName = new Dictionary<string, string?>(StringComparer.Ordinal);
 
         // 3. 각 후보에 대해 점수 계산
         var scoredCandidates = new List<Candidate>();
@@ -169,6 +171,7 @@ public class RecommendationService : IRecommendationService
             // 카드 표시용 한자 + 뜻 한 줄 (배정된 그 한자에서 생성 → 상세와 일관)
             var hanjaChars = string.Concat(selectedHanja.Where(h => h != null).Select(h => h!.Character));
             var meaningText = BuildCardMeaning(name, selectedHanja);
+            meaningPhraseByName[name] = NameMeaningPhrase.ForCard(name, selectedHanja);
 
             // 부모 기반 후보인지 확인
             var (namingModel, nameType) = parentBasedCandidateInfo.TryGetValue(name, out var info)
@@ -253,6 +256,7 @@ public class RecommendationService : IRecommendationService
                 HanjaMeaning = c.HanjaMeaning,
                 Hanja = c.Hanja,
                 MeaningText = c.MeaningText,
+                MeaningPhrase = meaningPhraseByName.GetValueOrDefault(c.Name),
                 EvaluateHanja = evaluateHanjaByName.GetValueOrDefault(c.Name)
             }).ToList()
         };

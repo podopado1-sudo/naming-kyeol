@@ -65,6 +65,9 @@ public class RequiredCharCandidate
     /// </summary>
     public string Meaning { get; set; } = string.Empty;
 
+    /// <summary>이름 뜻 한 줄 — 칩의 짝 글자와 필수 글자 첫 칩(같은 조건의 /evaluate 배정)의 뜻을 이은 말. 한자가 없는 음절이 있으면 null(2026-12-16)</summary>
+    public string? MeaningPhrase { get; set; }
+
     /// <summary>
     /// 음운 노트 — 성 + 이름 전체(<c>KoreanUtils.DescribePhonology</c>, 3글자 엔진과 같은 꼴). 점수·순서와 무관한 참고 안내(2026-12-08 결정 10-1)
     /// </summary>

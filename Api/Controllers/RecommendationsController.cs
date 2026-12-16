@@ -749,6 +749,7 @@ public class RecommendationsController : ControllerBase
                     AestheticScore = c.AestheticScore,
                     BirthHarmonyScore = c.BirthHarmonyScore,
                     Hanja = c.Hanja,
+                    MeaningPhrase = c.MeaningPhrase,
                     HanjaOptions = c.HanjaOptions,
                     HanjaOptionsBySyllable = c.HanjaOptionsBySyllable.Select(s => new RareSurnameSyllableHanjaDto
                     {

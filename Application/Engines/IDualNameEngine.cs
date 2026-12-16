@@ -36,4 +36,7 @@ public class DualNameCandidate
 
     /// <summary>한자 의미 조합 — 음절마다 그 독음의 훈 하나(HanjaData.GlossForReading)를 " + " 로 잇는다 (예: 위 弼粒 → "도울 필 + 낟알 립(입)")</summary>
     public string HanjaMeaning { get; set; } = string.Empty;
+
+    /// <summary>이름 뜻 한 줄 — <see cref="HanjaCharacters"/> 의 뜻을 이은 말. 지을 수 없으면 null(2026-12-16)</summary>
+    public string? MeaningPhrase { get; set; }
 }

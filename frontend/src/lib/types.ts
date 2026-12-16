@@ -84,6 +84,8 @@ export interface SmartNameCandidate {
   meaning: string;
   /** 사람 서사형 코이닝 한 문장 (창의 카테고리 한정). 없으면 숨김. */
   story?: string;
+  /** 이름 뜻 한 줄("두루 미치고 아름다운" — 화면이 뒤에 '이름'을 붙인다, 2026-12-16). 한자가 없거나 지을 수 없으면 null, 옛 서버 응답에는 없다 */
+  meaningPhrase?: string | null;
   /** 배정된 음절별 한자 글자(예: "友晶"). 한자 카테고리 한정, 없으면 undefined. */
   hanja?: string;
   /**
@@ -229,6 +231,8 @@ export interface RequiredCharCandidate {
   fixedHanja: string | null;
   /** 이름 의미 — 이름 순서로 음절마다 훈 한 조각을 ' + '로 이은 것(예: "날랠 용 + 준걸 준", 한자가 없거나 한글로 두는 음절은 '{음절}(한글)') */
   meaning: string;
+  /** 이름 뜻 한 줄("두루 미치고 아름다운" — 화면이 뒤에 '이름'을 붙인다, 2026-12-16). 한자가 없거나 지을 수 없으면 null, 옛 서버 응답에는 없다 */
+  meaningPhrase?: string | null;
   /** 음운 노트 — 성 + 이름 전체(3글자와 같은 꼴, 점수·순서 무관 — 2026-12-08 결정 10-1). 옛 서버 응답에는 없다 */
   phonologyNotes?: PhonologyNote[];
 }
@@ -270,6 +274,8 @@ export interface ParentBasedCandidate {
    * 출생일을 넣은 /evaluate 의 용신 배정 한자와 다를 수 있다
    */
   hanja?: string | null;
+  /** 이름 뜻 한 줄("두루 미치고 아름다운" — 화면이 뒤에 '이름'을 붙인다, 2026-12-16). 한자가 없거나 지을 수 없으면 null, 옛 서버 응답에는 없다 */
+  meaningPhrase?: string | null;
 }
 
 // ============================================================
@@ -309,6 +315,8 @@ export interface TwinCandidate {
   aestheticScore: number;
   harmonyScore: number;
   finalScore: number;
+  /** 이름 뜻 한 줄("두루 미치고 아름다운" — 화면이 뒤에 '이름'을 붙인다, 2026-12-16). 한자가 없거나 지을 수 없으면 null, 옛 서버 응답에는 없다 */
+  meaningPhrase?: string | null;
   reasons: string[];
 }
 
@@ -371,6 +379,8 @@ export interface DualNameCandidate {
   hanjaCharacters: string[];
   /** 한자 의미 조합 — 음절마다 그 독음의 훈 하나를 " + " 로 잇는다 (예: "도울 필 + 낟알 립(입)") */
   hanjaMeaning: string;
+  /** 이름 뜻 한 줄("두루 미치고 아름다운" — 화면이 뒤에 '이름'을 붙인다, 2026-12-16). 한자가 없거나 지을 수 없으면 null, 옛 서버 응답에는 없다 */
+  meaningPhrase?: string | null;
 }
 
 // ============================================================
@@ -739,6 +749,8 @@ export interface SyllableHanja {
   fills: HanjaFill[];
   /** 계산에 쓴 한자 — none·unavailable 이면 null */
   hanja: HanjaFact | null;
+  /** 글자 풀이 한 줄(2026-12-16) — 써 둔 풀이가 없는 글자·한자가 없는 칸은 null, 옛 서버 응답에는 없다 */
+  note?: string | null;
 }
 
 /**
@@ -895,6 +907,13 @@ export interface GenerationFit {
   peakDecade: string | null;
 }
 
+/** 이름 뜻 한 줄(2026-12-16) — 화면 글은 lib/name-phrase.ts evaluationPhrase */
+export interface NameMeaning {
+  phrase: string;
+  /** pair = 이름 사전 페이지와 같은 조합 뜻 · composed = 글자 풀이를 이은 뜻 · korean = 순우리말 이름의 뜻(한자와 무관) */
+  source: "pair" | "composed" | "korean";
+}
+
 export interface NameEvaluationResponse {
   fullName: string;
   aestheticScore: number;
@@ -911,6 +930,8 @@ export interface NameEvaluationResponse {
    * 옛 백엔드(배포 순서가 어긋난 동안)면 필드가 없다 — 어느 쪽이든 화면은 블록을 그리지 않는다
    */
   hanjaSummary?: HanjaSummary | null;
+  /** 이름 뜻 — 한자가 빈 음절이 있거나 풀이가 없는 글자가 있으면 null, 옛 서버 응답에는 없다 */
+  nameMeaning?: NameMeaning | null;
   summary: string;
   strengths: string[];
   cautions: string[];

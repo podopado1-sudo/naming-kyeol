@@ -201,6 +201,10 @@ const PRINT_CSS = `
       background: transparent !important;
       box-shadow: none !important;
     }
+    /* 글자 한 칸(훈·글자 풀이·오행·꼬리표)은 쪽 경계에서 갈리지 않게 */
+    .eval-hanja-block [role="group"] > div {
+      break-inside: avoid;
+    }
   }
 `;
 
@@ -260,6 +264,8 @@ function NameDetail({
   return (
     <div>
       {fact && <p style={glossText}>{fact.gloss || "뜻 풀이 없음"}</p>}
+      {/* 글자 풀이 한 줄(2026-12-16) — 훈만으로는 알기 어려운 글자가 많다(상서 서·벼리 유). 방금 고른 글자는 다시 계산이 끝나면 나온다 */}
+      {fact && syllable.note && <p style={{ ...noteText, marginTop: 2 }}>{syllable.note}</p>}
       {fact && (
         <div style={factLine}>
           <FactChips fact={fact} />

@@ -222,6 +222,14 @@ public class EvaluateUserHanjaTests
                     pickedSummary.UserHanja = false;
                     pickedSummary.NameHanja = "";
 
+                    // 이름 뜻(2026-12-16) — 순우리말 이름(하늘·한빛)은 자동이면 한글 이름의 뜻, 한자를 고르면 그 한자의 뜻이다. 그 밖의 이름은 같아야 한다
+                    if (PureKoreanNameEngine.IsPureKoreanSeoName(name))
+                    {
+                        Assert.Equal(NameMeaningPhrase.SourceKorean, auto.NameMeaning?.Source);
+                        Assert.NotEqual(NameMeaningPhrase.SourceKorean, picked.NameMeaning?.Source);
+                        picked.NameMeaning = auto.NameMeaning;
+                    }
+
                     Assert.Equal(Json(auto), Json(picked));
                 }
 

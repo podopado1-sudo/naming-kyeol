@@ -68,6 +68,10 @@ public class NameEvaluationService : INameEvaluationService
             birthDate.HasValue, ScoringService.NormalizeTone(tone));
 
         var hanjaCandidates = BuildHanjaCandidates(name, selectedHanja);
+        var hanjaSummary = BuildHanjaSummary(name, lastName, score, picks);
+        // 이름 뜻 한 줄(2026-12-16) — 점수가 쓴 배정 한자(메모·'이 이름의 한자'와 같은 글자)로. 이름·성씨가 한글 음절만이 아니거나 한자 블록을 만들지 못했으면 없다.
+        // 한글로 둔 칸('-')만 있는 요청은 한자를 고른 것이 아니다 — 순우리말 이름이면 한글 뜻을 보인다
+        var nameMeaning = hanjaSummary == null ? null : NameMeaningPhrase.ForEvaluation(name, selectedHanja, picks?.AnyPicked == true);
 
         return new NameEvaluationResultDto
         {
@@ -132,7 +136,8 @@ public class NameEvaluationService : INameEvaluationService
             },
 
             HanjaCandidates = hanjaCandidates,
-            HanjaSummary = BuildHanjaSummary(name, lastName, score, picks),
+            HanjaSummary = hanjaSummary,
+            NameMeaning = nameMeaning == null ? null : new NameMeaningDto { Phrase = nameMeaning.Phrase, Source = nameMeaning.Source },
 
             Summary = explanation.Summary,
             Strengths = explanation.Strengths,
@@ -206,6 +211,7 @@ public class NameEvaluationService : INameEvaluationService
                     },
                     Fills = hanja == null || fit == null ? new List<string>() : fit.RolesOf(hanja.FiveElement).ToList(),
                     Hanja = hanja == null ? null : HanjaFactMapper.ToFact(hanja, syllable),
+                    Note = NameMeaningPhrase.NoteFor(hanja, syllable),
                 });
             }
 

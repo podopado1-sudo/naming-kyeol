@@ -98,6 +98,9 @@ public class RareSurnameCandidate
     /// </summary>
     public string? Hanja { get; set; }
 
+    /// <summary>이름 뜻 한 줄 — <see cref="Hanja"/> 의 뜻을 이은 말. 지을 수 없으면 null(2026-12-16)</summary>
+    public string? MeaningPhrase => Utils.NameMeaningPhrase.ForCard(Name, Hanja);
+
     /// <summary>
     /// 한자 옵션 목록(옛 평평한 꼴 — "元(으뜸 원)" 을 음절마다 최대 3개씩 음절 순서대로 이어 붙임). 호환을 위해 남긴다 —
     /// 음절 구분이 필요하면 <see cref="HanjaOptionsBySyllable"/> 를 쓴다

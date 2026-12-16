@@ -888,6 +888,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
             var c = Make(ParentNamingModels.KeywordMeaning, name,
                 $"키워드 '{label}'의 뜻을 담은 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
             c.Hanja = a.Hanja.Character + b.Hanja.Character;
+            c.HanjaGlosses = new[] { a.Gloss, b.Gloss };
             twoChar.Add(new HanjaPairCard(a.Hanja.Character, b.Hanja.Character, c));
         }
         AddByLeadRoundRobin(ctx, list, cap, twoChar, claim);
@@ -912,6 +913,7 @@ public class ParentBasedNamingEngine : IParentBasedNamingEngine
                 var c = Make(ParentNamingModels.KeywordMeaning, name,
                     $"키워드 '{label}'{KoreanUtils.GwaWa(label)} 이어지는 관용구 '{entry.Idiom}'에서 뜻을 딴 '{a.Syllable}'({a.Gloss}){KoreanUtils.GwaWa(a.Syllable)} '{second}'({b.Gloss}){KoreanUtils.EulReul(second)} 이은 이름");
                 c.Hanja = a.Hanja.Character + b.Hanja.Character;
+                c.HanjaGlosses = new[] { a.Gloss, b.Gloss };
                 idiomCards.Add(new HanjaPairCard(a.Hanja.Character, b.Hanja.Character, c));
             }
         }

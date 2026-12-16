@@ -50,6 +50,8 @@ export interface TwinPairEntry {
   sharedIndex?: number[];
   sharedMeaning?: string;
   scores: { aesthetic: number; harmony: number; final: number };
+  /** 이름 뜻 한 줄 — 이유 줄 '한자 뜻 — …'과 같은 한자(순우리말 이름은 없다) */
+  meaningPhrase?: string | null;
   reasons: string[];
 }
 

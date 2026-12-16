@@ -201,6 +201,7 @@ function buildParentResultData(
     fullName: `${surname}${c.name}`,
     hanjaName: c.hanja || undefined,
     meaning: c.description || "",
+    meaningPhrase: c.meaningPhrase,
     tags: parentTags(c.namingLabel),
     reasons: [],
     phonologyNotes: [],

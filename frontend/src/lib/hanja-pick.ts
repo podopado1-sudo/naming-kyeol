@@ -959,6 +959,8 @@ export interface BlockSyllable {
   source: SyllableHanjaSource;
   hanja: HanjaFact | null;
   fills: HanjaFill[];
+  /** 글자 풀이 한 줄 — 방금 고른 글자는 응답이 올 때까지 없다 */
+  note?: string | null;
   /** 대기 중의 자동 칸 — 직전 응답의 글자를 그대로 두되 꼬리를 '다시 고르는 중'으로 */
   waiting: boolean;
 }

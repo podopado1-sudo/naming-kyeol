@@ -403,7 +403,7 @@ test("푸터 '준비 중' 배지 — 검정 8% 바탕 위 text-3 가 4.5:1 아�
 
 test("부모 기반 의미축 연결선·주석 알약 테두리는 글자 색(gold-800)과 따로 — 선은 옛 gold-600 그대로", () => {
   const src = read("src", "components", "design", "SmartResultParent.tsx");
-  assert.match(src, /<ConnectorSVG color=\{bridge\.lineColor\} \/>/);
+  assert.match(src, /<ConnectorSVG color=\{bridge\.lineColor\} single=/);
   assert.match(src, /border: "1px solid " \+ bridge\.lineColor,/);
   assert.match(src, /color: "var\(--color-gold-800\)",\s*lineColor: "var\(--color-gold-600\)",/);
 });

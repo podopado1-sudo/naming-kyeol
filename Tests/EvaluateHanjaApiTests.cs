@@ -848,7 +848,7 @@ public class EvaluateHanjaApiTests
         Assert.Equal(new[] { "hangul", "source", "strokes", "chars" }, Names(summary.GetProperty("surname")));
         Assert.Equal(factNames, Names(summary.GetProperty("surname").GetProperty("chars")[0]));
         var syllable = summary.GetProperty("syllables")[0];
-        Assert.Equal(new[] { "syllable", "source", "fills", "hanja" }, Names(syllable));
+        Assert.Equal(new[] { "syllable", "source", "fills", "hanja", "note" }, Names(syllable));
         Assert.Equal(factNames, Names(syllable.GetProperty("hanja")));
         Assert.Equal(new[] { "yongshin", "heeshin", "gishin", "lacking", "excessive", "counts" }, Names(summary.GetProperty("elementFit")));
         Assert.Equal(FiveElements, Names(summary.GetProperty("elementFit").GetProperty("counts")));
@@ -1032,6 +1032,7 @@ public class EvaluateHanjaApiTests
 
         var result = await broken.EvaluateNameAsync("서윤", "이", DateTime.Parse("2024-03-15"), "female", "neutral");
         Assert.Null(result.HanjaSummary);
+        Assert.Null(result.NameMeaning);
         Assert.True(result.FinalScore > 0);
         Assert.Equal(2, result.HanjaCandidates.Count);
 

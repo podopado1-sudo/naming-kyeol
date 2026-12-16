@@ -60,6 +60,7 @@ import {
   shareNotice,
   shareOrCopy,
 } from "@/lib/hanja-summary-text";
+import { evaluationPhrase } from "@/lib/name-phrase";
 import { stripUrlForPrint } from "@/lib/print-url";
 import type { AestheticBreakdown, GenerationFit, NameEvaluationResponse } from "@/lib/types";
 
@@ -104,6 +105,7 @@ const RESULT_CSS = `
   @media (max-width: 480px) {
     .eval-result-main { padding-left: 16px !important; padding-right: 16px !important; }
     .eval-result-title { font-size: 32px !important; }
+    .eval-name-phrase { font-size: 17px !important; }
     .eval-score-grid { grid-template-columns: repeat(2, 1fr) !important; }
     .eval-score-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
     .eval-2col { grid-template-columns: 1fr !important; }
@@ -167,6 +169,8 @@ export function EvaluateResultView({
   // 블록과 같은 값 — 다시 계산하는 중이면 방금 고른 글자
   const view = summary && change ? blockView(summary, change.pending) : null;
   const waiting = view?.waiting ?? false;
+  // 이름 뜻 — 다시 계산하는 동안은 바로 앞 결과의 뜻이고, 줄 앞의 글자가 어느 한자의 뜻인지 말한다(lib/name-phrase.ts)
+  const phrase = evaluationPhrase(data.nameMeaning, summary);
   const confirmedChars = summary ? summary.syllables.map((s) => s.hanja?.character ?? null) : undefined;
   const currentChars = view ? view.syllables.map((s) => s.hanja?.character ?? null) : undefined;
   // 다시 계산하지 못한 이름 칸 — 후보 표의 '이 글자로'로 시작한 변경이면 표에도 블록과 같은 문장을 남긴다(블록은 화면 위쪽이다)
@@ -264,6 +268,32 @@ export function EvaluateResultView({
             onPick={nameNotice.onPick}
             error={nameNotice.error}
           />
+        )}
+        {/* 이름 뜻 한 줄 — 점수보다 먼저 읽히게 이름 바로 아래. 글자마다의 풀이는 아래 '이 이름의 한자' */}
+        {phrase && (
+          <p
+            className="eval-name-phrase"
+            style={{
+              margin: "12px 0 0",
+              fontSize: 20,
+              lineHeight: 1.55,
+              fontWeight: 500,
+              color: "var(--color-text)",
+              wordBreak: "keep-all",
+              overflowWrap: "anywhere",
+            }}
+          >
+            <span
+              style={{
+                fontFamily: phrase.hanja ? "var(--font-serif)" : "var(--font-sans)",
+                color: "var(--color-navy)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {phrase.lead}
+            </span>{" "}
+            — {phrase.text}
+          </p>
         )}
         <div
           style={{

@@ -87,6 +87,9 @@ public class RareSurnameCandidateDto
     /// <summary>종합 점수가 쓴 음절별 배정 한자(예: "元俊" — /evaluate 자동 배정과 같다). 배정할 한자가 없는 음절이 있으면 null</summary>
     public string? Hanja { get; set; }
 
+    /// <summary>이름 뜻 한 줄 — <see cref="Hanja"/> 의 뜻을 이은 말. 지을 수 없으면 null(2026-12-16)</summary>
+    public string? MeaningPhrase { get; set; }
+
     /// <summary>한자 옵션 목록 — 옛 평평한 꼴("元(으뜸 원)" 을 음절마다 최대 3개씩 이어 붙임). 호환을 위해 남긴다</summary>
     public List<string> HanjaOptions { get; set; } = new();
 

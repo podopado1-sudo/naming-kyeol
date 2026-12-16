@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (5,015 테스트, 2026-12-15 점검 묶음(review1215) 뒤 — 2026-12-14 저녁 버그·이름 묶음(review1214) 뒤 4,988, 같은 날 sb1214 둘째 결정 뒤 4,934, 같은 날 성 경계 목록(sb1214) 뒤 4,905, 같은 날 성명 두 개·3글자 폴백 넷째 판 nq1214 뒤 4,820, 2026-12-11 nq1211 뒤 4,813, 같은 날 nq1209 뒤 4,771, 2026-12-08 nq1208 뒤 4,367. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (5,029 테스트, 2026-12-16 이름 뜻 한 줄(mean1216) 뒤 — 2026-12-15 점검 묶음(review1215) 뒤 5,015, 2026-12-14 저녁 버그·이름 묶음(review1214) 뒤 4,988, 같은 날 sb1214 둘째 결정 뒤 4,934, 같은 날 성 경계 목록(sb1214) 뒤 4,905, 같은 날 성명 두 개·3글자 폴백 넷째 판 nq1214 뒤 4,820, 2026-12-11 nq1211 뒤 4,813, 같은 날 nq1209 뒤 4,771, 2026-12-08 nq1208 뒤 4,367. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.5 (App Router — 16.5.1 고정, 2026-12-15 보안 업그레이드) + React 19.2 + TypeScript 5
@@ -129,6 +129,15 @@
   - **/search 를 되살리는 1초 동안 `overflow-anchor: none`** — 첫 문서(폼 자리)가 결과로 바뀔 때 브라우저가 푸터를 붙잡아 맨 아래로 끌고 갔다(운영에서도 가끔 900 → 4028). 그래도 짧은 첫 문서의 끝
     (PC 약 820)보다 깊은 자리는 브라우저가 거기서 멈추기도 해(첫 배포 ce2e433 운영 PC 14번 중 5번), 결과를 보다 문서를 떠날 때(`pagehide`) 자리를 sessionStorage `nameform:search-scroll`(표와 숫자 하나뿐 —
     입력값이 아니라 처리방침은 그대로)에 적고 되살릴 때 한 번 쓰고 지운다. 문서가 통째로 되살아나면(bfcache, `pageshow` persisted) 버린다
+- **2026-12-16 이름 뜻 한 줄(mean1216, 테스트 `Tests/NameMeaningPhrase1216Tests.cs`·`frontend/tests/name-phrase-1216.test.mjs`)에서 정한 약속** — /evaluate 이름 아래와 한자가 있는 추천 카드에 '瑞潤 — 상서롭고 윤택한 이름' 한 줄,
+  /evaluate '이 이름의 한자' 칸에 글자 풀이 한 줄. **점수·순서에 쓰지 않는다**(dump-gen 전체 격자 494,379줄 차이 0). 규칙은 `Application/Engines/Utils/NameMeaningPhrase.cs` 한 곳, 화면 글은 `lib/name-phrase.ts` 한 곳:
+  - **고르는 차례**: ① 순우리말 이름(`IsPureKoreanSeoName`)은 사용자가 이름 칸의 한자를 고르지 않은 한 한글 뜻(`SeoMeaning`, '-' 로 둔 칸은 고른 것이 아니다). 추천 카드는 순우리말 이름에 뜻 줄을 붙이지 않는다
+    ② `data/name-pair-phrases.json`(이름 사전 조합의 문장 그대로) ③ `data/hanja-name-phrases.json` 의 글자 조각 잇기(한 글자 b · 두 글자 a+b · 세 글자 a+a+b, 같은 뜻이면 '옥에 옥을 더한'·'거듭 밝은').
+    글자 하나라도 조각이 없으면 줄 자체가 없다. 네 글자 이름은 ②에 없으면 없다
+  - **뜻이 없는 글자에 뜻을 지어 붙이지 않는다** — 훈이 사람 이름·여자의 자·어조사·어찌·성씨·음차뿐인 91자(哉·垞·乻·釗·伊 등)는 글자 풀이(`d`)만 있고 이름 뜻은 만들지 않는다
+  - **화면**: 한자 뜻은 뒤에 '이름'을 붙인다. 순우리말 뜻은 꾸미는 꼴이면 붙이고 이름씨로 끝나는 열 이름(한빛·샛별 등)은 그대로. 평가 화면은 줄 앞에 뜻을 푼 한자를 적는다 — 한자를 바꿔 다시 계산하는 동안 옛 뜻이 새 한자의 뜻으로 읽히지 않게
+  - **카드 설명이 다른 훈을 말하면 그 훈으로** — 부모 이름 키워드 카드는 키워드에 맞은 훈(旼 '하늘 민')으로 풀므로 `HanjaGlosses` 를 넘긴다. 그 훈의 조각이 없으면 줄을 숨긴다
+  - AI 도구로 쓴 문장이라는 공개는 /about 과 /method §05 에 있다. 새 자리에 뜻 줄을 내면 그 두 곳의 말도 맞는지 본다
 
 ## 빌드 명령어
 
@@ -141,7 +150,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 5,015개, 2026-12-15 점검 묶음 뒤)
+# 테스트 실행 (NameForm.slnx 경유 — 5,029개, 2026-12-16 이름 뜻 한 줄 뒤)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -170,7 +179,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 이름 뜻 한 줄 뒤 1,040개, 같은 날 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -667,7 +676,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | POST | `/api/v1/name-analysis` | 이름 분석 (한자/사주/음령오행) |
-| POST | `/api/v1/recommendations/evaluate` | 이름 상세 평가 (Aesthetic·Harmony Breakdown). 2026-11-25 한자 입력: 선택 요청 필드 `nameHanja`·`lastNameHanja`, 응답 `hanjaSummary`·`hanjaCandidates[].candidates[].fact` — 아래 계약 요약 |
+| POST | `/api/v1/recommendations/evaluate` | 이름 상세 평가 (Aesthetic·Harmony Breakdown). 2026-11-25 한자 입력: 선택 요청 필드 `nameHanja`·`lastNameHanja`, 응답 `hanjaSummary`·`hanjaCandidates[].candidates[].fact` — 아래 계약 요약. 2026-12-16: 응답 `nameMeaning{phrase,source}`(null 가능)·`hanjaSummary.syllables[].note`, 추천 응답의 후보마다 `meaningPhrase` |
 | POST | `/api/v1/saju/elements` | 부족한 오행 찾기(/ohaeng, 2026-11-25) — `birthDate`(필수, 1900-01-01~오늘 KST)·`birthTime`(선택 HH:mm)·`birthplaceCode`(선택, 17개 시·도)로 사주 원국·오행 개수·용신과 오행별 이름 한자 예. 이름·성별은 받지 않고, 입력값을 DB·서버 로그에 남기지 않는다(로그는 '오행 찾기 요청' 한 줄, 사용 통계는 키 `ohaeng` 만 — `SajuControllerLoggingTests`). 리미터 `expensive`(분 20회 — /evaluate·/search 와 한 버킷) |
 | POST | `/api/v1/hanja/resolve` | 한자 한 글자 판정(2026-11-25) — `text`·`syllable`(선택)·`target`(선택 `"surname"`). 그 음절 칸에 넣을 수 있는지(`ok`·`reading_mismatch`·`not_in_dictionary`·`not_hanja` — 모두 200). 전역 리미터만 받고 값은 로그·통계에 남기지 않는다 |
 
@@ -836,6 +845,11 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
   慧 U+6167 Female(惠·慧·蕙 한 성별 — `Hye_CommonHanja_ShareOneGender`), 纖 U+7E96 Female(10/26 유지 결정), 子 U+5B50 Neutral(자 음절 여 77%·22명 — 쓰임과 반대인 관례 값).
   고친 규칙이 넷을 Neutral 로 바꿔도 결정을 지키려고 여기 둔다(`HyeongCommonHanja_StayMale_ViaOverrideFile`·`PriorDecisionOrUsage_ViaOverrideFile`). 珊·瑚 F(10/26 사용자 결정)·菊·瑛 F(관례)는 규칙 값 그대로.
   결과 표: F 838→439·M 621→164·N 7,646→8,502(877자 — F→N 404·M→N 461·N→F 6·N→M 3·M→F 1(妃)·F→M 2(郞·萼)). 같은 줄 빈출 글자는 묶음으로 본다(學·鶴 / 彬·斌 / 亨·衡 / 惠·慧·蕙)
+- **data/hanja-name-phrases.json**: 이름 뜻을 잇는 글자 조각 5,200자·5,318개(2026-12-16, 서브에이전트가 쓰고 다른 서브에이전트가 전부 읽어 고침). `글자 → 훈 → {a: '윤택하고', b: '윤택한', n?: '옥', d: 글자 풀이}`.
+  **열쇠에 훈이 들어 있다** — 대표 훈을 바꾸면(오버라이드·사전 정정) 옛 조각은 쓰이지 않고 `CharPhrases_WellFormed_AndKeyedByCurrentGloss` 가 실패한다. 그때는 줄을 지우기만 하지 말고 새 훈으로 a·b·d 를 다시 쓴다
+  (지우기만 하면 그 글자가 든 이름의 뜻 줄이 사라진다 — 이름 사전 조합에서 30개를 넘으면 `NamePageCombos_AlmostAllHavePhrase` 가 잡는다). 이름에 피하는 글자는 넣지 않는다
+- **data/name-pair-phrases.json**: 이름 사전(/name)의 조합 문장 가운데 결과 화면에 올릴 것 4,676이름·10,914쌍(2026-12-16) — 손으로 고치지 않고 `python -X utf8 scripts/build_name_pair_phrases.py` 로 만든다(`--check` 로 대조).
+  빼는 것은 세 가지: '이름'을 꾸미는 꼴이 아닌 문장, 부풀린 말, `scripts/name-pair-exclusions.txt`(읽고 고른 777쌍 — /name 문장을 고치면 그 줄을 지운다. 두음만 다른 두 이름은 함께 뺀다)
 - **data/combo-meanings.json**: 한자쌍 자연어 뜻 32,708쌍 (LLM 배치 윤문 + 소량 인라인, 런타임 비용 0. 2026-12-11 nq1209 재생성의 새 쌍 54개·문장 교체는 손으로 — 조합이 바뀌면 새 쌍만이 아니라 1순위로 올라온 기존 문장과, 같은 쪽 네 칸 + 대표 뜻 사이의 비유 낱말(N처럼·N 같은)·머리 어절도 기점과 대조할 것(이주·리주 '구슬처럼' 등 12쪽을 이렇게 잡았다 — `ChangedPages_1211_NoRepeatedSimileOrHead`). 2026-12-08 weak 17자 재생성의 새 쌍 30개와 문장 교체 6쌍(俊霽·齊娥·齊馜·制彬 — 같은 페이지 머리·끝 겹침,
   輝昷 '얼굴' — 받치는 훈 없음, 制銀 — 같은 페이지 '은빛처럼' 겹침)과 반박 검토 뒤 은제·제은 세 쌍(銀齊·銀制·制銀 — 은제 네 칸 중 셋이 은 비유·'맑'이었고
   制銀 은 말 순서만 바꿔 霽銀 의 맑은 은빛을 되풀이했다 → 銀齊 '귀한 바탕을 가지런히 갖춘'·銀制 '스스로를 절제하며 값지게 다듬어 가는'·制銀 '절도 있는 몸가짐으로 귀하게 쓰이는')은 손으로 썼다. 같은 페이지 겹침은 머리·끝 네 글자만이 아니라 비유 명사(은빛·옥처럼)도 손으로 볼 것. 2026-12-01 이름 품질 묶음의 새 쌍 367개와 대표 훈을 바꾼 允·兌·原 쌍 312개는 손으로 썼다. 2026-10-27 성별 표 전면 적용 재생성의 새 쌍 3,507개는
@@ -1098,6 +1112,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
 `dotnet run -- dump-name-combos` → `dotnet run -- dump-name-scores` → `dotnet run -- dump-name-flags`(pk·fx, S7) →
 `python scripts/build_name_seo_data.py`(combos·scores·stories·flags 병합) → `dotnet run -- dump-combo-glosses`
 (글로스가 name-seo.json을 읽음 — 중간 누락 시 stale). 수록 이름 목록 자체가 변하면 build 2회.
+그 뒤 `python -X utf8 scripts/build_name_pair_phrases.py`(평가·추천 결과의 이름 뜻이 쓰는 조합 문장, 2026-12-16 — 안 돌리면 `dotnet test` 의 `PairPhrases_AreInSyncWithNamePageData` 가 실패한다).
 /hanja 는 `dotnet run -- dump-hanja-quality`(nf·wk, S7) → `python scripts/build_hanja_seo_data.py` (이 순서가 /name 체인보다 먼저 — name 빌드가 hanja-seo 를 읽는다).
 그 뒤 `dotnet run -- dump-hanja-pick`(2026-11 — /evaluate 한자 고르기의 음절별 후보 파일 `frontend/public/data/hanja-pick/v1/`, /hanja 체인 뒤에 돌린다).
 ⚠️ **한자 데이터(불용·약자 세트·자원오행·획수·성씨 대표 한자 표·뜻·빈출 목록)를 바꾸면 다시 덤프한다** — 안 하면 `dotnet test` 의 `HanjaPickStaticFilesTests` 가 실패하고,

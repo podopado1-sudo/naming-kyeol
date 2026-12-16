@@ -580,6 +580,9 @@ public class RequiredCharEngine : IRequiredCharEngine
             Position = pos,
             HanjaOptions = hanjaOptions,
             Meaning = meaning,
+            MeaningPhrase = NameMeaningPhrase.ForCard(name, first
+                ? new[] { requiredShown.FirstOrDefault(), otherHanja }
+                : new[] { otherHanja, requiredShown.FirstOrDefault() }),
             FixedHanja = fixedHanja?.Character
         };
     }

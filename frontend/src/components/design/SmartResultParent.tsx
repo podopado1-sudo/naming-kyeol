@@ -14,6 +14,7 @@ import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { PhonologyNote } from "@/lib/types";
 import { familyMeaningRoles } from "@/lib/parent-naming";
+import { NamePhrase } from "./NamePhrase";
 
 // ============================================================
 // 데이터 타입 (Parent variant 전용)
@@ -54,6 +55,8 @@ export interface ParentUICandidate {
   fullName: string;
   hanjaName?: string;
   meaning: string;
+  /** 이름 뜻 한 줄 — hanjaName 이 있는 후보만(서버 meaningPhrase) */
+  meaningPhrase?: string | null;
   tags: string[];
   reasons: string[];
   phonologyNotes: PhonologyNote[];
@@ -910,6 +913,7 @@ function ChildNode({
           </span>
         </div>
       )}
+      <NamePhrase phrase={top.meaningPhrase} fontSize={16} />
       {/* 옛 '92점' — 첫 번째 후보는 늘 92였다(지어낸 값). 그 자리에 실제 평가 링크 */}
       <div style={{ marginTop: 12 }}>
         <EvaluateLinkP href={top.evaluateHref} fullName={top.fullName} />
@@ -951,8 +955,8 @@ function ConnectorSVG({
         left: "20%",
         right: "20%",
         width: "60%",
-        top: "calc(50% - 30px)",
-        height: 80,
+        top: 0,
+        height: 58,
         pointerEvents: "none",
       }}
       aria-hidden="true"
@@ -1039,34 +1043,37 @@ function FamilyMappingBanner({
           />
         </div>
       )}
-      {parentCount === 2 && <ConnectorSVG color={bridge.lineColor} />}
-      {parentCount === 1 && <ConnectorSVG color={bridge.lineColor} single />}
-      {/* 주석 알약은 연결선 위 자리(배너 세로 가운데)라 부모가 없으면 아이 카드에 겹친다 — 연결선과 함께만 */}
-      {parentCount > 0 && bridge.annotation && (
-        <div
-          style={{
-            position: "absolute",
-            left: "50%",
-            top: "calc(50% - 6px)",
-            transform: "translate(-50%, -50%)",
-            background: "var(--color-surface)",
-            border: "1px solid " + bridge.lineColor,
-            padding: "4px 10px",
-            borderRadius: 999,
-            fontFamily: "var(--font-sans)",
-            fontSize: 11,
-            fontWeight: 500,
-            color: bridge.color,
-            whiteSpace: "nowrap",
-            boxShadow: "var(--shadow-sm)",
-          }}
-        >
-          {bridge.annotation}
+      {/* 부모 줄과 아이 카드 사이 70px 틈 — 연결선·주석 알약은 이 틈 안에 놓는다. 옛 자리는 배너 세로 가운데라, 아이 카드가 길어지면(이름 뜻 줄)
+          아이 카드와 '첫 번째 후보' 꼬리표(틈 아래 끝 9px)에 가려졌다(2026-12-16) */}
+      {parentCount > 0 && (
+        <div style={{ position: "relative", height: 70 }}>
+          <ConnectorSVG color={bridge.lineColor} single={parentCount === 1} />
+          {bridge.annotation && (
+            <div
+              style={{
+                position: "absolute",
+                left: "50%",
+                top: 26,
+                transform: "translate(-50%, -50%)",
+                background: "var(--color-surface)",
+                border: "1px solid " + bridge.lineColor,
+                padding: "4px 10px",
+                borderRadius: 999,
+                fontFamily: "var(--font-sans)",
+                fontSize: 11,
+                fontWeight: 500,
+                color: bridge.color,
+                whiteSpace: "nowrap",
+                boxShadow: "var(--shadow-sm)",
+              }}
+            >
+              {bridge.annotation}
+            </div>
+          )}
         </div>
       )}
       <div
         style={{
-          marginTop: parentCount > 0 ? 70 : 0,
           display: "flex",
           justifyContent: "center",
         }}
@@ -1701,6 +1708,7 @@ function ParentCandidateCard({
               </span>
             </div>
           )}
+          <NamePhrase phrase={c.meaningPhrase} />
         </div>
         <div style={{ marginLeft: "auto", flexShrink: 0 }}>
           <EvaluateLinkP href={c.evaluateHref} fullName={c.fullName} />
@@ -1975,6 +1983,7 @@ function GeneralCandidateCard({
               </span>
             </div>
           )}
+          <NamePhrase phrase={c.meaningPhrase} />
         </div>
         <div style={{ marginLeft: "auto", flexShrink: 0 }}>
           <EvaluateLinkP href={c.evaluateHref} fullName={c.fullName} />
