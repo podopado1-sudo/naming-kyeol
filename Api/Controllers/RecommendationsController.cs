@@ -969,6 +969,88 @@ public class RecommendationsController : ControllerBase
     }
 
     /// <summary>
+    /// 평가 요청 하나의 검사 — /evaluate 와 /compare 가 같은 차례·같은 문장으로 막는다(2026-12-16). 이름·성씨는 다듬은 값을 request 에 다시 넣는다.
+    /// 문제가 없으면 Problem 이 null 이고 나머지는 평가 서비스에 넘길 값이다(Picks null = 한자를 정하지 않은 요청).
+    /// </summary>
+    private static (BadRequestObjectResult? Problem, DateTime? BirthDate, TimeSpan? BirthTime, HanjaPicks? Picks) CheckEvaluation(
+        NameEvaluateRequestDto request)
+    {
+        static (BadRequestObjectResult?, DateTime?, TimeSpan?, HanjaPicks?) Fail(string message)
+            => (new BadRequestObjectResult(new { error = message }), null, null, null);
+
+        // 입력 검증
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return Fail("이름은 필수입니다.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.LastName))
+        {
+            return Fail("성씨는 필수입니다.");
+        }
+
+        // 이름·성씨 다듬기(NFC·앞뒤 공백) — 한자를 정한 요청도 다듬은 값으로 한자 칸을 센다('서윤 ' 끝 공백이 name_not_hangul 이 되지 않게)
+        request.Name = NameInput.Clean(request.Name);
+        request.LastName = NameInput.Clean(request.LastName);
+
+        // 한자를 정하지 않은 요청의 한글 검사(NameInput — 프런트 lib/name-input.ts 와 같은 문장). 옛 검사는 빈 값만 보아 이름 'ㅅ'·'瑞潤'·성 '金'이
+        // 그대로 채점됐다(rt-core/CF-11·fe-evaluate/EA-01). 한자를 정한 요청은 아래 HanjaInput.Resolve 가 같은 입력을 code 'name_not_hangul'
+        // (화면이 칸을 열지 않고 문장만 띄우는 slot -1)로 막는다 — 그 계약을 지키려고 여기서는 보지 않는다
+        bool hanjaSpecified = HanjaInput.Strip(request.NameHanja).Length > 0 || HanjaInput.Strip(request.LastNameHanja).Length > 0;
+        if (!hanjaSpecified)
+        {
+            var nameError = NameInput.CheckRequired(request.Name, "이름", NameInput.GivenNameMaxLength, "이름은 필수입니다.", out _);
+            if (nameError != null) return Fail(nameError);
+            var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out _);
+            if (surnameError != null) return Fail(surnameError);
+        }
+
+        // 출생일은 선택 사항 — 없으면 미학 점수만 평가한다(평가 서비스가 처리).
+        // 입력된 경우에만 형식(엄격 yyyy-MM-dd)과 범위(1900-01-01 ~ 오늘 + 1년)를 검증한다 — 옛 DateTime.TryParse 는 0025-03-02 를 서기 25년으로,
+        // 0001-01-01 을 프레임워크 영문 문구 400 으로 돌려줬다(be-scoring/SE-14)
+        DateTime? birthDate = null;
+        if (!string.IsNullOrWhiteSpace(request.BirthDate))
+        {
+            var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)", out var parsedBirth);
+            if (dateError != null) return Fail(dateError);
+            birthDate = parsedBirth;
+        }
+
+        var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
+        if (timeError != null) return Fail(timeError);
+
+        var validGenders = new[] { "male", "female", "none" };
+        if (!validGenders.Contains(request.Gender?.ToLower()))
+        {
+            return Fail($"성별은 다음 중 하나여야 합니다: {string.Join(", ", validGenders)}");
+        }
+
+        var validTones = new[] { "neutral", "soft", "strong" };
+        if (!validTones.Contains(request.Tone?.ToLower()))
+        {
+            return Fail($"톤은 다음 중 하나여야 합니다: {string.Join(", ", validTones)}");
+        }
+
+        // 사용자가 정한 한자(2026-11 한자 입력) — 지정이 없으면 picks 가 null 이고 아래는 예전과 같은 경로다.
+        // 문제가 있으면 예외를 던지지 않고 바로 400 으로 돌려준다: 아래 catch 의 LogWarning(ex, …) 에 사용자가 넣은 글자가 예외 문구로 남지 않게.
+        // 화면은 code·target·slot 으로 어느 칸인지 안다(slot 은 칸 하나의 문제가 아니면 -1).
+        var (picks, hanjaProblem) = HanjaInput.Resolve(
+            request.Name, request.LastName, request.NameHanja, request.LastNameHanja);
+        if (hanjaProblem != null)
+        {
+            return (new BadRequestObjectResult(new
+            {
+                error = hanjaProblem.Message,
+                code = hanjaProblem.Code,
+                target = hanjaProblem.Target,
+                slot = hanjaProblem.Slot,
+            }), null, null, null);
+        }
+
+        return (null, birthDate, birthTime, picks);
+    }
+
+    /// <summary>
     /// 이름 평가 — 미학/조화/희귀도 breakdown + 한자 후보 + 설명 통합 결과
     /// </summary>
     [HttpPost("evaluate")]
@@ -977,74 +1059,8 @@ public class RecommendationsController : ControllerBase
     {
         try
         {
-            // 입력 검증
-            if (string.IsNullOrWhiteSpace(request.Name))
-            {
-                return BadRequest(new { error = "이름은 필수입니다." });
-            }
-
-            if (string.IsNullOrWhiteSpace(request.LastName))
-            {
-                return BadRequest(new { error = "성씨는 필수입니다." });
-            }
-
-            // 이름·성씨 다듬기(NFC·앞뒤 공백) — 한자를 정한 요청도 다듬은 값으로 한자 칸을 센다('서윤 ' 끝 공백이 name_not_hangul 이 되지 않게)
-            request.Name = NameInput.Clean(request.Name);
-            request.LastName = NameInput.Clean(request.LastName);
-
-            // 한자를 정하지 않은 요청의 한글 검사(NameInput — 프런트 lib/name-input.ts 와 같은 문장). 옛 검사는 빈 값만 보아 이름 'ㅅ'·'瑞潤'·성 '金'이
-            // 그대로 채점됐다(rt-core/CF-11·fe-evaluate/EA-01). 한자를 정한 요청은 아래 HanjaInput.Resolve 가 같은 입력을 code 'name_not_hangul'
-            // (화면이 칸을 열지 않고 문장만 띄우는 slot -1)로 막는다 — 그 계약을 지키려고 여기서는 보지 않는다
-            bool hanjaSpecified = HanjaInput.Strip(request.NameHanja).Length > 0 || HanjaInput.Strip(request.LastNameHanja).Length > 0;
-            if (!hanjaSpecified)
-            {
-                var nameError = NameInput.CheckRequired(request.Name, "이름", NameInput.GivenNameMaxLength, "이름은 필수입니다.", out _);
-                if (nameError != null) return BadRequest(new { error = nameError });
-                var surnameError = CheckSurname(request.LastName, "성씨", compoundSurnames: false, out _);
-                if (surnameError != null) return BadRequest(new { error = surnameError });
-            }
-
-            // 출생일은 선택 사항 — 없으면 미학 점수만 평가한다(평가 서비스가 처리).
-            // 입력된 경우에만 형식(엄격 yyyy-MM-dd)과 범위(1900-01-01 ~ 오늘 + 1년)를 검증한다 — 옛 DateTime.TryParse 는 0025-03-02 를 서기 25년으로,
-            // 0001-01-01 을 프레임워크 영문 문구 400 으로 돌려줬다(be-scoring/SE-14)
-            DateTime? birthDate = null;
-            if (!string.IsNullOrWhiteSpace(request.BirthDate))
-            {
-                var dateError = BirthInput.CheckDate(request.BirthDate, "생년월일은 YYYY-MM-DD 형식이어야 합니다. (예: 2024-01-15)", out var parsedBirth);
-                if (dateError != null) return BadRequest(new { error = dateError });
-                birthDate = parsedBirth;
-            }
-
-            var timeError = BirthInput.CheckOptionalTime(request.BirthTime, out var birthTime);
-            if (timeError != null) return BadRequest(new { error = timeError });
-
-            var validGenders = new[] { "male", "female", "none" };
-            if (!validGenders.Contains(request.Gender?.ToLower()))
-            {
-                return BadRequest(new { error = $"성별은 다음 중 하나여야 합니다: {string.Join(", ", validGenders)}" });
-            }
-
-            var validTones = new[] { "neutral", "soft", "strong" };
-            if (!validTones.Contains(request.Tone?.ToLower()))
-            {
-                return BadRequest(new { error = $"톤은 다음 중 하나여야 합니다: {string.Join(", ", validTones)}" });
-            }
-
-            // 사용자가 정한 한자(2026-11 한자 입력) — 지정이 없으면 picks 가 null 이고 아래는 예전과 같은 경로다.
-            // 문제가 있으면 예외를 던지지 않고 바로 400 으로 돌려준다: 아래 catch 의 LogWarning(ex, …) 에 사용자가 넣은 글자가 예외 문구로 남지 않게.
-            // 화면은 code·target·slot 으로 어느 칸인지 안다(slot 은 칸 하나의 문제가 아니면 -1).
-            var (picks, hanjaProblem) = HanjaInput.Resolve(
-                request.Name, request.LastName, request.NameHanja, request.LastNameHanja);
-            if (hanjaProblem != null)
-            {
-                return BadRequest(new
-                {
-                    error = hanjaProblem.Message,
-                    code = hanjaProblem.Code,
-                    target = hanjaProblem.Target,
-                    slot = hanjaProblem.Slot,
-                });
-            }
+            var (problem, birthDate, birthTime, picks) = CheckEvaluation(request);
+            if (problem != null) return problem;
 
             // 로그 템플릿에 한자를 넣지 않는다(이름·성씨 평문은 기존 그대로 — 개인정보처리방침 1항 '서버 로그')
             _logger.LogInformation("이름 평가 요청: 이름={Name}, 성={LastName}, 성별={Gender}, 톤={Tone}",
@@ -1070,6 +1086,74 @@ public class RecommendationsController : ControllerBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "이름 평가 중 오류 발생");
+            return StatusCode(500, new { error = "서버 오류가 발생했습니다." });
+        }
+    }
+
+    /// <summary>한 번에 견주는 이름 수</summary>
+    private const int CompareMin = 2, CompareMax = 5;
+
+    /// <summary>
+    /// 이름 비교 — 후보 2~5개를 같은 성씨·출생 정보·성별·톤으로 평가해 나란히 돌려준다(/compare, 2026-12-16).
+    /// 이름마다 /evaluate 와 같은 검사·같은 평가 서비스를 거치므로 점수·한자·문장이 /evaluate 와 같다(한자 후보 표만 뺀다 — 비교 화면이 그리지 않는다).
+    /// 여러 이름을 한 요청으로 받아 분당 한도를 한 번만 쓴다. 서버 로그에는 개수만 남기고 이름·출생 정보를 적지 않는다.
+    /// </summary>
+    [HttpPost("compare")]
+    public async Task<ActionResult<NameCompareResultDto>> CompareNames([FromBody] NameCompareRequestDto request)
+    {
+        try
+        {
+            var entries = request.Names ?? new();
+            if (entries.Count < CompareMin || entries.Count > CompareMax || entries.Any(e => e is null))
+                return BadRequest(new { error = $"이름은 {CompareMin}~{CompareMax}개를 넣어 주세요." });
+
+            // 모두 검사한 뒤 평가한다 — 뒤쪽 이름이 틀리면 앞쪽 평가가 헛일이 된다
+            var ready = new List<(NameEvaluateRequestDto Request, DateTime? BirthDate, TimeSpan? BirthTime, HanjaPicks? Picks)>(entries.Count);
+            foreach (var entry in entries)
+            {
+                var one = new NameEvaluateRequestDto
+                {
+                    Name = entry.Name,
+                    NameHanja = entry.NameHanja,
+                    LastName = request.LastName,
+                    LastNameHanja = request.LastNameHanja,
+                    BirthDate = request.BirthDate,
+                    BirthTime = request.BirthTime,
+                    Gender = request.Gender,
+                    Tone = request.Tone,
+                };
+                var (problem, birthDate, birthTime, picks) = CheckEvaluation(one);
+                if (problem != null) return problem;
+                ready.Add((one, birthDate, birthTime, picks));
+            }
+
+            _logger.LogInformation("이름 비교 요청: {Count}개", ready.Count);
+
+            var items = new List<NameCompareItemDto>(ready.Count);
+            foreach (var (one, birthDate, birthTime, picks) in ready)
+            {
+                var evaluation = await _nameEvaluationService.EvaluateNameAsync(
+                    one.Name, one.LastName, birthDate, one.Gender.ToLower(), one.Tone.ToLower(), birthTime, picks);
+                evaluation.HanjaCandidates = new();
+                var births = NameGenderData.BirthCounts(one.Name);
+                items.Add(new NameCompareItemDto
+                {
+                    Evaluation = evaluation,
+                    Births = births is { } b ? new NameBirthCountDto { Male = b.m, Female = b.f } : null,
+                });
+            }
+
+            await _usageTracker.TrackAsync("endpoint", "compare");
+            return Ok(new NameCompareResultDto { Items = items });
+        }
+        catch (InputValidationException ex)
+        {
+            _logger.LogWarning("이름 비교 요청 검증 실패");
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "이름 비교 중 오류 발생");
             return StatusCode(500, new { error = "서버 오류가 발생했습니다." });
         }
     }

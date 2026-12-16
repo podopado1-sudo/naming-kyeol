@@ -15,6 +15,8 @@ interface FooterLink {
 const SERVICE_LINKS: FooterLink[] = [
   { label: "이름 추천", href: "/search" },
   { label: "이름 평가", href: "/evaluate" },
+  // 후보 이름 비교 — 이름을 거의 정한 부모가 2~5개를 나란히(2026-12-16)
+  { label: "후보 이름 비교", href: "/compare" },
   { label: "이름 분석", href: "/analysis" },
   { label: "쌍둥이 작명", href: "/twin" },
   { label: "한·영 이중 이름", href: "/dual-name" },

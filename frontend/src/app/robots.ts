@@ -46,8 +46,8 @@ const BLOCKED_AI_BOTS = [
 // 한자·이름 페이지의 CTA 링크를 타고 네이버가 /required-char?char= 118개를 따로 수집해
 // "동일 제목/설명 다수"로 진단(2026-09-26 사이트진단) — canonical(/required-char)만으로는
 // 네이버가 중복 집계를 멈추지 않았다. 접두 일치라 /required-char 자체는 허용된다.
-// /search?는 JSON-LD SearchAction 대상이라 막지 않는다.
-const TOOL_QUERY_VARIANTS = ["/required-char?", "/evaluate?", "/analysis?"];
+// /search?는 JSON-LD SearchAction 대상이라 막지 않는다. /compare? 는 결과 주소에 성씨·이름·생년월일이 들어간다(2026-12-16).
+const TOOL_QUERY_VARIANTS = ["/required-char?", "/evaluate?", "/analysis?", "/compare?"];
 
 // 화면이 fetch 로 읽는 정적 데이터(/data/hanja-pick/v1/*.json — /evaluate 한자 고르기의 음절별 후보 목록)는 수집 금지.
 // 색인할 본문이 아니라 화면 재료이고, 같은 사실(글자·훈·자원오행·획수·이름에 피하는 글자)은 /hanja 쪽마다 HTML 로 이미 공개돼 있다.

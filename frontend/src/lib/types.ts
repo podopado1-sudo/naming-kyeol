@@ -943,6 +943,46 @@ export interface NameEvaluationResponse {
   usedFallbackHanja: boolean;
 }
 
+// ------------------------------------------------------------
+// 후보 이름 비교(/compare, 2026-12-16) — 백엔드 Application/DTOs/NameCompareDto.cs 와 1:1.
+// 이름마다 /recommendations/evaluate 와 같은 검사·같은 결과(후보 표 hanjaCandidates 만 빈 목록)에 출생 통계 아기 수를 붙인다.
+// ------------------------------------------------------------
+
+/** 비교할 이름 하나 — 한자는 /evaluate 의 nameHanja 와 같은 꼴(전체 길이), 지정이 없으면 보내지 않는다 */
+export interface NameCompareEntry {
+  name: string;
+  nameHanja?: string;
+}
+
+/** POST /api/v1/recommendations/compare 요청 — 성씨·조건은 모든 이름에 같다. names 는 2~5개 */
+export interface NameCompareRequest {
+  names: NameCompareEntry[];
+  lastName: string;
+  lastNameHanja?: string;
+  birthDate?: string;
+  birthTime?: string;
+  gender: string;
+  tone: string;
+}
+
+/** 대법원 출생신고 이름 통계(2008~2019 합산)의 그 이름 아기 수 */
+export interface NameBirthCount {
+  male: number;
+  female: number;
+  total: number;
+}
+
+export interface NameCompareItem {
+  evaluation: NameEvaluationResponse;
+  /** null = 통계에 10명 미만이거나 없음 */
+  births: NameBirthCount | null;
+}
+
+/** 요청한 순서 그대로 */
+export interface NameCompareResponse {
+  items: NameCompareItem[];
+}
+
 // ============================================================
 // Company Naming (상호 — 회사명 · 가게명 · 브랜드명)
 //

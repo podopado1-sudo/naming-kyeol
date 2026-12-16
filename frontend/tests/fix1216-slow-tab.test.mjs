@@ -39,6 +39,8 @@ const STRIP = {
   "required-char": ["app/required-char/page.tsx", "loading"],
   company: ["app/company/CompanyForm.tsx", "loading"],
   ohaeng: ["app/ohaeng/OhaengClient.tsx", "loading"],
+  // 후보 이름 비교(2026-12-16) — 폼과 결과를 한 클라이언트가 바꿔 그려 띠는 두 가지 밖에 하나
+  compare: ["app/compare/CompareClient.tsx", "loading"],
 };
 /** 스스로 알리는 화면 — /evaluate 는 하단 띠 하나에 오류·다시 계산·완료까지 싣는다 */
 const OWN = { evaluate: "app/evaluate/EvaluateClient.tsx" };

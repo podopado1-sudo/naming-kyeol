@@ -129,7 +129,7 @@ test("개인정보처리방침 — 출생지(시·도)와 오행 찾기 입력�
   const src = read("src", "app", "privacy", "page.tsx");
   assert.match(src, /출생지\(시·도\)/);
   assert.match(src, /\/ohaeng\)에 넣은 출생일·출생 시각·출생지는 결과 계산에만 쓰고\s+데이터베이스와 서버 로그에 남기지 않습니다/);
-  assert.match(src, /이름 추천·평가·분석과 오행 찾기 결과의 생성/);
+  assert.match(src, /이름 추천·평가·비교·분석과 오행 찾기 결과의 생성/);
   // 백엔드가 실제로 입력값을 로그에 넣지 않는다 — SajuController 로그 템플릿은 고정 문장뿐(SajuControllerLoggingTests 가 실행으로 확인)
   const ctrl = readFileSync(fileURLToPath(new URL("../../Api/Controllers/SajuController.cs", import.meta.url)), "utf8");
   for (const [, tpl] of ctrl.matchAll(/_logger\.Log\w+\((?:ex, )?"([^"]*)"/g)) assert.doesNotMatch(tpl, /\{/, `로그 템플릿에 값 자리: ${tpl}`);

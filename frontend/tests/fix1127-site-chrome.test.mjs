@@ -156,7 +156,7 @@ test("/favorites 는 robots.txt 로 막지 않는다 — 다른 막는 길은 �
   const search = rules.find((r) => [].concat(r.userAgent).includes("Googlebot"));
   const other = rules.find((r) => r.userAgent === "*");
   for (const rule of [search, other]) {
-    assert.deepEqual(rule.disallow, ["/api/", "/data/", "/required-char?", "/evaluate?", "/analysis?"]);
+    assert.deepEqual(rule.disallow, ["/api/", "/data/", "/required-char?", "/evaluate?", "/analysis?", "/compare?"]);
     assert.equal(rule.allow, "/");
   }
   const ai = rules.find((r) => [].concat(r.userAgent).includes("GPTBot"));

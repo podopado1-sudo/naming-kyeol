@@ -260,6 +260,25 @@ test("shareHanja: 한자를 고르지 않은 결과·hanjaSummary 가 없는 응
   assert.equal(href, `/evaluate?lastName=${encodeURIComponent("이")}&name=${encodeURIComponent("서윤")}&gender=female`);
 });
 
+test("shareHanja: 순우리말 뜻으로 푼 이름은 한자를 골랐어도(성씨만·'-' 칸) 입력 그대로 — 박으면 받는 쪽이 한자 뜻으로 연다(2026-12-16)", () => {
+  const HA = U(0x590f); // 夏
+  const NEUL = U(0x4e7b); // 乻 — '늘' 자동 배정(계산용)
+  const surnameOnly = summary(true, [
+    { syllable: "하", source: "auto", fills: [], hanja: fact(HA, "火") },
+    { syllable: "늘", source: "auto", fills: [], hanja: fact(NEUL, "土") },
+  ]);
+  assert.deepEqual(shareHanja(surnameOnly, { hanja: "", lastHanja: LIU }, { source: "korean" }), { hanja: "", lastHanja: LIU });
+  const dash = summary(true, [
+    { syllable: "하", source: "none", fills: [], hanja: null },
+    { syllable: "늘", source: "auto", fills: [], hanja: fact(NEUL, "土") },
+  ]);
+  assert.deepEqual(shareHanja(dash, { hanja: "-", lastHanja: "" }, { source: "korean" }), { hanja: "-", lastHanja: "" });
+  // 한자 뜻(pair·composed)이나 뜻 줄이 없는 결과는 예전처럼 박는다
+  for (const meaning of [{ source: "pair" }, { source: "composed" }, null, undefined]) {
+    assert.deepEqual(shareHanja(surnameOnly, { hanja: "", lastHanja: LIU }, meaning), { hanja: HA + NEUL, lastHanja: LIU });
+  }
+});
+
 test("공유 링크 — 생년월일은 없고 보인 글자는 모두 있다. 받는 쪽이 읽으면 그 글자들이 고른 한자다", () => {
   const i = input({ hanja: SEO, birthTime: "09:30" });
   const shown = summary(true, [

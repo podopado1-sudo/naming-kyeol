@@ -13,7 +13,68 @@ import {
   type FavoriteName,
 } from "@/lib/favorites";
 import { favoriteHanjaLabel } from "@/lib/hanja-summary-text";
-import { splitFullName } from "@/lib/name-split";
+import { favoriteNameParts as nameParts } from "@/lib/favorite-parts";
+import { compareHref, savedCompareGroups } from "../compare/compare-params";
+
+/**
+ * 같은 성씨로 저장한 이름이 둘 이상이면 그 이름들을 /compare 로 보내는 줄(2026-12-16) — 성씨마다 하나, 목록 위에서부터 다섯까지.
+ * 조건(생년월일·시각·성별·톤·성씨 한자)은 보낼 이름이 모두 같을 때만 싣는다(compare-params savedCompareGroups). 고른 한자는 이름마다 그대로.
+ */
+function CompareGroups({ items }: { items: FavoriteName[] }) {
+  const groups = savedCompareGroups(
+    items.map((f) => ({
+      ...nameParts(f),
+      hanja: f.hanja,
+      lastHanja: f.lastHanja,
+      birthDate: f.birthDate,
+      birthTime: f.birthTime,
+      gender: f.gender,
+      tone: f.tone,
+    }))
+  );
+  if (groups.length === 0) return null;
+  return (
+    <section
+      aria-labelledby="favorites-compare"
+      style={{
+        background: "var(--color-surface-2)",
+        borderRadius: 10,
+        padding: "16px 20px",
+        marginBottom: 20,
+      }}
+    >
+      <h2 id="favorites-compare" style={{ fontSize: 15, fontWeight: 700, color: "var(--color-text)", margin: 0 }}>
+        같은 성씨 이름 나란히 비교하기
+      </h2>
+      <p style={{ fontSize: 12.5, lineHeight: 1.6, color: "var(--color-text-2)", margin: "4px 0 10px" }}>
+        뜻·점수·같은 이름 아기 수를 한 화면에서 견줘요. 생년월일·성별 같은 조건은 보낼 이름이 모두 같을 때만 함께 넣어요.
+      </p>
+      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {groups.map((g) => (
+          <li key={g.lastName}>
+            {/* 일반 <a> — 아래 '다시 보기'와 같은 까닭(정적 라우트의 클라이언트 라우터 캐시) */}
+            <a
+              href={compareHref(g.input, { withBirth: true })}
+              style={{
+                display: "inline-block",
+                fontSize: 13.5,
+                fontWeight: 600,
+                color: "var(--color-teal-800)",
+                background: "var(--color-surface)",
+                border: "1px solid var(--color-divider)",
+                borderRadius: 999,
+                padding: "7px 14px",
+                textDecoration: "none",
+              }}
+            >
+              {g.lastName} 씨 {g.input.entries.length}개 비교하기{g.total > g.input.entries.length ? ` (${g.total}개 중 위의 ${g.input.entries.length}개)` : ""} →
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export default function FavoritesPage() {
   const items = useFavorites();
@@ -61,6 +122,8 @@ export default function FavoritesPage() {
         >
           이 목록은 이 브라우저에만 저장됩니다. 회원가입이나 로그인은 필요 없어요.
         </p>
+
+        {items.length > 0 && <CompareGroups items={items} />}
 
         {items.length === 0 ? (
           <EmptyState />
@@ -143,23 +206,6 @@ export default function FavoritesPage() {
       <Footer />
     </>
   );
-}
-
-/**
- * 찜의 성·이름 — 저장된 값을 믿되 두 경우는 splitFullName으로 다시 나눈다 (감사 EV-6).
- * - 성·이름이 비었거나 합쳐도 fullName이 안 되는 항목
- * - 2026-10-21 이전 평가 화면 저장분: fullName[0]으로 성을 잘라 '남궁민'이 '남'+'궁민'으로 들어갔다.
- *   그때 저장분은 gender가 없으므로, gender 없는 1자 성 항목이 복성으로 읽히면 복성을 따른다
- *   (지금 저장분은 gender를 늘 담고, 입력한 성을 그대로 쓴다)
- */
-function nameParts(f: FavoriteName): { lastName: string; name: string } {
-  const split = splitFullName(f.fullName);
-  if (!f.lastName || !f.name || f.lastName + f.name !== f.fullName) return split;
-  const legacyCut =
-    f.gender === undefined &&
-    f.lastName.length === 1 &&
-    split.lastName.length === 2;
-  return legacyCut ? split : { lastName: f.lastName, name: f.name };
 }
 
 /**

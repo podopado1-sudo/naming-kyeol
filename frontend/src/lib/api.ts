@@ -18,6 +18,8 @@ import type {
   RareSurnameResponse,
   PureKoreanResponse,
   ThreeSyllableCandidate,
+  NameCompareRequest,
+  NameCompareResponse,
   NameEvaluationRequest,
   NameEvaluationResponse,
   CompanyNamingRequest,
@@ -308,6 +310,16 @@ export function evaluate(
   req: NameEvaluationRequest
 ): Promise<NameEvaluationResponse> {
   return request("/recommendations/evaluate", req);
+}
+
+/**
+ * 후보 이름 비교(/compare) — 2~5개 이름을 같은 성씨·조건으로 한 번에 평가한다(이름마다 /evaluate 와 같은 결과 + 출생 통계 아기 수).
+ * 'expensive' 리미터에서 요청 하나(이름 수와 무관)를 쓴다.
+ */
+export function compareNames(
+  req: NameCompareRequest
+): Promise<NameCompareResponse> {
+  return request("/recommendations/compare", req);
 }
 
 /**

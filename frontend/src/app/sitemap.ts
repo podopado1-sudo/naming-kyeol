@@ -49,6 +49,8 @@ const ROUTES: Array<{
   { path: "rare-surname", priority: 0.6, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 종합 점수·음절별 한자·출생일 안내·고려사항
   // 부족한 오행 찾기 — 이름 대신 생년월일만 받는 보조 도구(2026-11)
   { path: "ohaeng", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-26" }, // 11-25 첫 배포, 11-26 한자 예 설명 문장(3파)
+  // 후보 이름 비교 — 마음에 둔 이름 2~5개를 같은 조건으로 나란히(2026-12-16 첫 배포)
+  { path: "compare", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-12-16" },
 
   // 상호 작명 (인명과 별도 벌티컬)
   { path: "company", priority: 0.7, changeFrequency: "monthly" },
@@ -56,7 +58,7 @@ const ROUTES: Array<{
   // 운영 페이지
   { path: "about", priority: 0.4, changeFrequency: "yearly" },
   { path: "contact", priority: 0.4, changeFrequency: "yearly" },
-  { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-11-27" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27 — 시행일)
+  { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-16" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27)·후보 이름 비교(12-16 — 시행일)
 
   // 한자 사전 인덱스
   { path: "hanja", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-26 인덱스에 이름 평가 한 줄(HanjaEvaluateLine), 11-27 머리말 글자 수

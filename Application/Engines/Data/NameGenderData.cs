@@ -21,6 +21,7 @@ public static class NameGenderData
     private static Dictionary<string, (long m, long f)> _lastSyll = new();
     private static Dictionary<string, (long m, long f)> _firstSyll = new();
     private static Dictionary<string, (long m, long f)> _names = new();
+    private static Dictionary<string, (long m, long f)> _otherNames = new();
 
     /// <summary>data/name-gender-stats.json 로드 (idempotent). 파일 없으면 빈 상태 유지.</summary>
     public static void LoadExternalData()
@@ -41,9 +42,11 @@ public static class NameGenderData
                     var last = ParseSection(root, "lastSyllable");
                     var first = ParseSection(root, "firstSyllable");
                     var names = ParseSection(root, "names");
+                    var otherNames = ParseSection(root, "otherNames");
                     _lastSyll = last;
                     _firstSyll = first;
                     _names = names;
+                    _otherNames = otherNames;
                 }
                 catch
                 {
@@ -109,6 +112,16 @@ public static class NameGenderData
         if (!_names.TryGetValue(name, out var v)) return null;
         if (v.m + v.f < minTotal) return null;
         return v;
+    }
+
+    /// <summary>
+    /// 이름의 (남, 여) 출생신고 수 — 이름 비교 화면에 보이는 값(2026-12-16). 글자 수를 가리지 않는다: 한 글자·세 글자 이상은 파일의 otherNames 에서 읽는다.
+    /// 통계 파일이 10명 미만을 싣지 않으므로 null 은 '10명 미만'이다. 엔진의 판정은 2음절만 보는 <see cref="NameCounts"/> 그대로 — 이 값을 점수·생성에 쓰지 않는다.
+    /// </summary>
+    public static (long m, long f)? BirthCounts(string name)
+    {
+        if (!_loaded) LoadExternalData();
+        return _names.TryGetValue(name, out var v) || _otherNames.TryGetValue(name, out v) ? v : null;
     }
 
     /// <summary>끝음절의 여아 비율(0~1). 표본 부족이면 null.</summary>

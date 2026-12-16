@@ -633,7 +633,7 @@ test("저장·공유 — 저장 키와 저장분에 고른 한자, 공유 링크
   assert.match(result, /const ok = toggleFavorite\(\{\s*\.\.\.favKey,\s*lastName: input\.lastName,\s*name: input\.name,\s*finalScore: data\.finalScore,/);
   assert.match(
     result,
-    /const shared = \{ \.\.\.input, \.\.\.shareHanja\(data\.hanjaSummary, input\) \};\s*const url = `\$\{window\.location\.origin\}\$\{evaluateHref\(shared, \{ withBirth: false \}\)\}`;/
+    /const shared = \{ \.\.\.input, \.\.\.shareHanja\(data\.hanjaSummary, input, data\.nameMeaning\) \};\s*const url = `\$\{window\.location\.origin\}\$\{evaluateHref\(shared, \{ withBirth: false \}\)\}`;/
   );
   // /favorites — 조합마다 한자 한 줄, '다시 보기'·'제거'는 그 조합의 것
   const favorites = code(read(...FAVORITES));
@@ -1056,7 +1056,7 @@ test("/ohaeng 한자 예의 '맞춰 보기' — 글자와 독음만 해시에 �
 test("개인정보처리방침 — 고른 한자·판정 요청·음절 파일 요청·광고 요청의 화면 주소(설계 §10-4·§10-5, U15 (가))", () => {
   const policy = flat(read(...PRIVACY));
   // 1항 입력값 — 고른 한자, 목록에 없는 글자의 판정 요청
-  assert.ok(policy.includes("<strong>추천·평가·분석·오행 찾기 입력값</strong>: 성씨, 이름, 이름·성씨에 고른 한자, 출생일(시), 출생지(시·도), 성별, 선호 톤,"));
+  assert.ok(policy.includes("<strong>추천·평가·비교·분석·오행 찾기 입력값</strong>: 성씨, 이름, 이름·성씨에 고른 한자, 출생일(시), 출생지(시·도), 성별, 선호 톤,"));
   assert.ok(
     policy.includes(
       "&lsquo;이름 평가&rsquo;(/evaluate)의 한자 칸에 직접 넣은 한자를 그 음절 목록에서 바로 확인하지 못하면(목록에 없는 글자이거나 목록을 아직 받지 못한 경우) 그 한자 한 글자와 칸의 음절을 계산 서버로 보내 그 칸에 넣을 수 있는 글자인지 확인하며, 이 값도 데이터베이스와 서버 로그에 남기지 않습니다."

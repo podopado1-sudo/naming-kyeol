@@ -9,6 +9,8 @@
       - lastSyllable : 2음절 이름의 끝음절별 {m, f} 빈도 합 (성별 어미 신호)
       - firstSyllable: 첫음절별 {m, f} 빈도 합
       - names        : 2음절 이름 전체별 {m, f} 빈도 (임계 이상)
+      - otherNames   : 한 글자·세 글자 이상 한글 이름의 {m, f} 빈도 (임계 이상) — 이름 비교 화면의 아기 수에만 쓴다.
+                       엔진의 성별·실명 판정은 names(2음절)만 본다
 
 엔진(NamingPrinciples.EvalGenderSyllableFit)이 수동 큐레이션 대신 이 통계로
 성별 적합을 판정. 저장값은 빈도(사실 데이터)뿐이며 임계/판정은 엔진에서 수행.
@@ -51,6 +53,7 @@ def main():
     last_syll = defaultdict(lambda: {"m": 0, "f": 0})
     first_syll = defaultdict(lambda: {"m": 0, "f": 0})
     names = {}
+    other_names = {}
 
     for name in all_names:
         m = male.get(name, 0)
@@ -63,6 +66,8 @@ def main():
             last_syll[name[1]]["f"] += f
             if m + f >= MIN_NAME_TOTAL:
                 names[name] = {"m": m, "f": f}
+        elif m + f >= MIN_NAME_TOTAL and all("가" <= c <= "힣" for c in name):
+            other_names[name] = {"m": m, "f": f}
 
     data = {
         "source": "대법원 전자가족관계등록시스템 출생신고 통계(2008~2019 합산) — randkid/name 재가공",
@@ -71,6 +76,7 @@ def main():
         "lastSyllable": {k: v for k, v in sorted(last_syll.items())},
         "firstSyllable": {k: v for k, v in sorted(first_syll.items())},
         "names": {k: names[k] for k in sorted(names)},
+        "otherNames": {k: other_names[k] for k in sorted(other_names)},
     }
 
     out_path = os.path.join(out_dir, "name-gender-stats.json")

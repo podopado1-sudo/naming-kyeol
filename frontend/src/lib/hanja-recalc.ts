@@ -16,7 +16,7 @@ import {
   type PendingHanja,
   type SlotTarget,
 } from "./hanja-pick";
-import type { HanjaSummary } from "./types";
+import type { HanjaSummary, NameMeaning } from "./types";
 
 /** 한자 두 값(주소 꼴)을 가진 입력 — app/evaluate/evaluate-params.ts 의 EvalInput 이 이 꼴이다 */
 export interface HanjaInputLike {
@@ -137,12 +137,15 @@ export function cachePut<K, V>(cache: Map<K, V>, key: K, value: V, limit: number
  *   한자 없이 둔 칸은 `-`, 쓸 수 있는 한자가 없는 음절은 `*` 다. 받는 쪽에서는 그 글자들이 '고른 한자'로 보인다.
  * - 성씨 한자는 고른 것만 싣는다 — 기본으로 두는 한자·추정 한자는 생년월일과 무관해 받는 쪽에서도 같은 글자다.
  * - 한자를 고르지 않은 결과·hanjaSummary 가 없는 응답은 입력의 값 그대로다(한자 없는 링크는 예전과 글자 그대로 같다).
+ * - 순우리말 뜻으로 푼 이름(`meaning.source` 'korean' — 이름 칸 한자를 고르지 않은 순우리말 이름)도 입력의 값 그대로다. 박으면 받는 쪽 요청의 이름 칸에 한자가 생겨
+ *   한자 뜻으로 바뀐다(성씨 한자만 골라도 userHanja 라 하늘의 계산용 乻 이 박혔다 — 2026-12-16 /compare 검토). 받는 쪽 계산용 한자는 생년월일 없는 기본 배정이라 다를 수 있다
  */
 export function shareHanja(
   summary: HanjaSummary | null | undefined,
-  input: { hanja: string; lastHanja: string }
+  input: { hanja: string; lastHanja: string },
+  meaning?: Pick<NameMeaning, "source"> | null
 ): { hanja: string; lastHanja: string } {
-  if (!summary || !summary.userHanja) return { hanja: input.hanja, lastHanja: input.lastHanja };
+  if (!summary || !summary.userHanja || meaning?.source === "korean") return { hanja: input.hanja, lastHanja: input.lastHanja };
   const marks = summary.syllables.map((s) => s.hanja?.character ?? (s.source === "none" ? NONE : AUTO));
   return { hanja: encodeHanjaParam(marks), lastHanja: input.lastHanja };
 }

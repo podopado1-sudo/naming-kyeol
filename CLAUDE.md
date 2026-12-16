@@ -30,7 +30,7 @@
 - **로깅:** Serilog (Console + 파일 `logs/nameform-{date}.log`, 최근 30개 파일 보존 — 일 롤링)
 - **인증:** API Key 미들웨어 (`UseApiKeyAuthentication`)
 - **CORS:** `localhost:3000` 허용 (appsettings에서 환경별 오리진 관리)
-- **테스트:** xUnit (5,029 테스트, 2026-12-16 이름 뜻 한 줄(mean1216) 뒤 — 2026-12-15 점검 묶음(review1215) 뒤 5,015, 2026-12-14 저녁 버그·이름 묶음(review1214) 뒤 4,988, 같은 날 sb1214 둘째 결정 뒤 4,934, 같은 날 성 경계 목록(sb1214) 뒤 4,905, 같은 날 성명 두 개·3글자 폴백 넷째 판 nq1214 뒤 4,820, 2026-12-11 nq1211 뒤 4,813, 같은 날 nq1209 뒤 4,771, 2026-12-08 nq1208 뒤 4,367. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
+- **테스트:** xUnit (5,056 테스트, 2026-12-16 후보 이름 비교(compare1216) 뒤 — 같은 날 이름 뜻 한 줄(mean1216) 뒤 5,029, 2026-12-15 점검 묶음(review1215) 뒤 5,015, 2026-12-14 저녁 버그·이름 묶음(review1214) 뒤 4,988, 같은 날 sb1214 둘째 결정 뒤 4,934, 같은 날 성 경계 목록(sb1214) 뒤 4,905, 같은 날 성명 두 개·3글자 폴백 넷째 판 nq1214 뒤 4,820, 2026-12-11 nq1211 뒤 4,813, 같은 날 nq1209 뒤 4,771, 2026-12-08 nq1208 뒤 4,367. 엔진별 단위 테스트 + 품질 회귀 테스트 포함)
 
 ### 프론트엔드
 - **프레임워크:** Next.js 16.5 (App Router — 16.5.1 고정, 2026-12-15 보안 업그레이드) + React 19.2 + TypeScript 5
@@ -138,6 +138,29 @@
   - **화면**: 한자 뜻은 뒤에 '이름'을 붙인다. 순우리말 뜻은 꾸미는 꼴이면 붙이고 이름씨로 끝나는 열 이름(한빛·샛별 등)은 그대로. 평가 화면은 줄 앞에 뜻을 푼 한자를 적는다 — 한자를 바꿔 다시 계산하는 동안 옛 뜻이 새 한자의 뜻으로 읽히지 않게
   - **카드 설명이 다른 훈을 말하면 그 훈으로** — 부모 이름 키워드 카드는 키워드에 맞은 훈(旼 '하늘 민')으로 풀므로 `HanjaGlosses` 를 넘긴다. 그 훈의 조각이 없으면 줄을 숨긴다
   - AI 도구로 쓴 문장이라는 공개는 /about 과 /method §05 에 있다. 새 자리에 뜻 줄을 내면 그 두 곳의 말도 맞는지 본다
+- **2026-12-16 후보 이름 비교(/compare — compare1216, 테스트 `Tests/NameCompare1216Tests.cs`·`frontend/tests/compare-1216.test.mjs`)에서 정한 약속** — 이름을 거의 정한 부모가 후보 2~5개를 같은 조건(성·성씨 한자·생년월일·시각·성별·톤)으로 나란히 본다.
+  무료 도구 화면이고 광고 로더 없음. 얼마나 쓰이는지는 `GET /api/v1/usage/summary?days=N` 의 키 `compare`(결과를 만든 요청 하나에 1)
+  - **이긴 이름을 고르지 않는다** — 넣은 순서 그대로, 순위·우승 표시·'추천'·'더 좋은' 같은 말 없음. '한눈에 보는 차이'는 사실(점수 폭·아기 수의 많고 적음·10명 미만·반대 성별·참고할 점·받아 적기)만
+  - **점수·한자·뜻은 /evaluate 와 같은 계산** — 서버(`CompareNames`)가 이름마다 같은 검사(`CheckEvaluation` — /evaluate 와 한 함수)를 모두 지난 뒤 `EvaluateNameAsync` 를 부른다(한자 후보 표만 빈 배열). 비교 전용 점수를 만들지 말 것.
+    리미터 expensive(한 번 = 분 20회 가운데 1회 — 이름이 다섯이어도), 로그는 '이름 비교 요청: N개'뿐(처리방침이 그렇게 적는다 — 이름·생년월일을 로그 템플릿에 넣으면 프런트 compare-1216 테스트가 실패)
+  - **아기 수** = `data/name-gender-stats.json` 의 names(2음절) + otherNames(그 밖의 길이 492명 — `scripts/build_name_gender_data.py` 가 함께 만든다, 옛 칸은 바이트 그대로) — `NameGenderData.BirthCounts`, 10명 미만·통계 없음은 null → 화면 '10명 미만'. 2008~2019 합산이라 화면이 출처·2020년 이후 없음을 적는다
+  - **화면 문장은 `lib/compare-text.ts` 한 곳** — 부르는 꼴(받침 없으면 '-야', 있으면 '-아·-이')의 [소리]는 끝 받침이 넘어가는 자음이고 앞 음절에 받침이 없을 때만(석민 [성민]처럼 이름 안 소리가 바뀌는 꼴은 장담하지 않는다),
+    자음 뒤 ㅢ 는 [ㅣ]로 적는다(희진 [히지나] — 표준 발음법 제5항 다만 3). 받아 적기 안내는 ㅐ·ㅔ, '예·례' 밖의 ㅖ, ㅚ·ㅙ·ㅞ, 자음 뒤 ㅢ 만. '참고할 점'은 /evaluate cautions 에서 유니크 줄만 뺀다(아기 수를 그대로 보여 준다 —
+    세대 감각 줄은 서버 BuildCautions 가 이미 싣는다, 화면이 더하면 두 번 나온다). 아기 수의 '가장 많고·적어요'는 같은 수의 이름을 모두 적는다.
+    같은 이름을 한자만 달리 두 번 넣으면(서윤 瑞潤 · 서윤 序潤 — 넣을 수 있다) 아기 수·반대 성별·받아 적기 줄은 이름을 한 번만 적고, '참고할 점' 줄과 결과 칸 머리 여섯 곳은 같은 꼬리로 가른다
+    (`entryLabels` — 그 이름의 칸마다 보인 한자(`shownChars`)가 있고 모두 다르면 '서윤(瑞潤)', 같거나 없으면 넣은 차례 '서윤(2번째)' — 후보 카드는 차례 꼬리일 때만 이름 옆에). 순우리말 뜻으로 푼 이름 카드에는 계산용 한자를 이름 한자처럼 적지 않는다.
+    '기신(감점)' 꼬리표가 보이면 `GISHIN_NOTICE`(판정이 아니라는 문장 — /evaluate 와 같은 규칙), 생년월일 없는 줄의 '기본 글자' 문장은 자동으로 정한 칸이 있을 때만
+  - **주소** `/compare?lastName=김&names=서윤.瑞潤_하늘&birthDate=…`(이름은 '_', 고른 한자는 '.' 뒤 — `app/compare/compare-params.ts`), 이름이 둘 이상이면 주소로 와도 바로 견준다. 공유 링크는 생년월일·시각을 빼고 고른 한자만 보인 글자 그대로(`shareHanja`).
+    보인 글자를 박아 다른 칸과 같아진 칸만(서윤 '瑞' — 자동 칸이 潤 · 서윤 '瑞潤') 넣은 그대로 싣는다(`shareEntries` — 받은 쪽이 '두 번 넣었어요'로 막혔다. 겹치지 않은 칸은 박은 그대로).
+    순우리말 뜻으로 푼 이름(`nameMeaning.source` 'korean')은 박지 않고 넣은 그대로(`shareHanja` 셋째 인자 — 성씨 한자만 골라도 userHanja 라 계산용 乻 이 박혀 받는 쪽이 한자 뜻으로 열었다.
+    /evaluate 자기 공유 링크도 같은 규칙 — 2026-12-16). '자세히 보기'는 생년월일까지 같은 조건이라 박지 않는다(박으면 자동 칸이 /evaluate 에서 '고른 한자'로 보였다).
+    폼 검사 문장의 'N번째 이름'은 화면 칸 번호(`compareProblem` 둘째 인자 — 가운데 칸을 비우면 entries 자리와 다르다)
+    robots 가 `/compare?` 를 막는다. '자세히 보기'는 같은 조건의 /evaluate(plain `<a>` — next/link 금지, /evaluate 결과의 비교 링크·/favorites 묶음도 새 문서). PDF 는 /evaluate 와 같은 길(주소의 입력값을 걷고 제목을 '{성명들} 이름 비교'로)
+  - **들어오는 길**: 꼬리말 '후보 이름 비교', /evaluate 결과 '다음 단계'(그 이름·고른 한자를 첫 칸에 — 이름이 하나라 폼이 열린다), /favorites 의 같은 성씨 묶음(`savedCompareGroups` — 둘 이상인 성씨만, 목록 위에서부터 다섯,
+    생년월일·시각·성별·톤·성씨 한자는 보낼 이름이 모두 같을 때만). 비교 폼은 같은 성씨로 저장한 이름을 칩으로 보인다(브라우저 안에서만 읽는다 — 처리방침 1항). /favorites 의 성·이름 자르기는 `lib/favorite-parts.ts`(옛 nameParts 그대로)
+  - 폼 칸의 열쇠는 처음 칸 1부터(서버·브라우저가 같은 id — 모듈 전역 순번은 하이드레이션이 어긋났다). 시각 칸은 막지 않고, 생년월일이 없으면 반쯤 친 시각으로 막지 않는다(그 값은 버린다)
+  - 서버 DTO `NameCompareRequestDto.Names` 에는 개수 검사 특성을 달지 않고 널 허용 꼴이다 — 달면(또는 널 불가면 MVC 의 암묵적 [Required]) 모델 검증이 먼저 막아 `{error}` 가 아니라 ASP.NET 기본 꼴(errors.Names)이 나간다.
+    HTTP 층 회귀 `NameCompare1216Tests.Compare_Http_WrongCount_IsErrorShapedBody_LikeApiTable`
 
 ## 빌드 명령어
 
@@ -150,7 +173,7 @@ dotnet restore
 # 프로젝트 실행 (포트 5000/5001)
 dotnet run
 
-# 테스트 실행 (NameForm.slnx 경유 — 5,029개, 2026-12-16 이름 뜻 한 줄 뒤)
+# 테스트 실행 (NameForm.slnx 경유 — 5,056개, 2026-12-16 후보 이름 비교 뒤)
 dotnet test
 
 # 생성 결과 덤프(이름 품질 심사용, 2026-12-01) — 엔진 9종(/smart 탭 전부·쌍둥이·필수 글자·희귀 성씨·부모·이중·3글자·순우리말·창의)을 지어낸 입력 격자로,
@@ -179,7 +202,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 이름 뜻 한 줄 뒤 1,040개, 같은 날 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 후보 이름 비교 뒤 1,061개, 같은 날 이름 뜻 한 줄 뒤 1,040개, 같은 날 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -677,6 +700,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
 |--------|------|------|
 | POST | `/api/v1/name-analysis` | 이름 분석 (한자/사주/음령오행) |
 | POST | `/api/v1/recommendations/evaluate` | 이름 상세 평가 (Aesthetic·Harmony Breakdown). 2026-11-25 한자 입력: 선택 요청 필드 `nameHanja`·`lastNameHanja`, 응답 `hanjaSummary`·`hanjaCandidates[].candidates[].fact` — 아래 계약 요약. 2026-12-16: 응답 `nameMeaning{phrase,source}`(null 가능)·`hanjaSummary.syllables[].note`, 추천 응답의 후보마다 `meaningPhrase` |
+| POST | `/api/v1/recommendations/compare` | 후보 이름 비교(2026-12-16 — /compare) — 성·조건 하나에 `names[]{name, nameHanja?}` 2~5개. 응답 `{items:[{evaluation, births}]}`(넣은 차례) — evaluation 은 /evaluate 와 같은 평가(`hanjaCandidates` 는 빈 배열), `births{male,female,total}`(출생 통계, 10명 미만·없음은 null). 개수가 틀리면 400 `{error:'이름은 2~5개를 넣어 주세요.'}`, 이름 하나의 문제는 /evaluate 와 같은 400. 리미터 `expensive`(한 번에 1회), 사용 통계 키 `compare`, 로그는 개수만 |
 | POST | `/api/v1/saju/elements` | 부족한 오행 찾기(/ohaeng, 2026-11-25) — `birthDate`(필수, 1900-01-01~오늘 KST)·`birthTime`(선택 HH:mm)·`birthplaceCode`(선택, 17개 시·도)로 사주 원국·오행 개수·용신과 오행별 이름 한자 예. 이름·성별은 받지 않고, 입력값을 DB·서버 로그에 남기지 않는다(로그는 '오행 찾기 요청' 한 줄, 사용 통계는 키 `ohaeng` 만 — `SajuControllerLoggingTests`). 리미터 `expensive`(분 20회 — /evaluate·/search 와 한 버킷) |
 | POST | `/api/v1/hanja/resolve` | 한자 한 글자 판정(2026-11-25) — `text`·`syllable`(선택)·`target`(선택 `"surname"`). 그 음절 칸에 넣을 수 있는지(`ok`·`reading_mismatch`·`not_in_dictionary`·`not_hanja` — 모두 200). 전역 리미터만 받고 값은 로그·통계에 남기지 않는다 |
 
@@ -740,7 +764,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
   컴포넌트 `HanjaSlots`·`HanjaPickerPanel`(성씨는 글자 격자)·`HanjaSummaryBlock`·`OhaengRelationChip`, 설명 글 `app/evaluate/EvaluateHanjaGuide.tsx`(서버 컴포넌트 — page.tsx 가 그려 넘긴다).
   주소 `?hanja=瑞&lastHanja=劉`(끝의 `*` 생략·서명에 포함·평가 뒤 응답의 정규 꼴로 다시 쓴다), 글자 하나를 들고 오는 진입은 해시 `/evaluate#pick=글자&as=독음`(서버로 가지 않고, 읽은 뒤 주소에서 지운다).
   결과 화면의 한자 바꾸기는 제자리 재계산(0.4초 묶기·응답 캐시 8·실패하면 마지막으로 계산된 조합으로 복귀 — 흐림(opacity) 대신 글 배지). 즐겨찾기 키에 한자(2026-12-14 부터 키는 `이름|생년월일|시각|성별|톤|이름 한자|성씨 한자` — 위 12/14 저녁 버그 묶음 줄),
-  공유 링크는 생년월일을 빼고 화면에 보인 글자를 모두 싣는다. 클라이언트 컴포넌트는 큰 JSON 을 읽는 서버 전용 모듈(`lib/hanja-seo`·`lib/name-seo`)을 import 하지 않는다
+  공유 링크는 생년월일을 빼고 화면에 보인 글자를 모두 싣는다(순우리말 뜻으로 푼 이름은 넣은 그대로 — 2026-12-16 `shareHanja` 셋째 인자). 클라이언트 컴포넌트는 큰 JSON 을 읽는 서버 전용 모듈(`lib/hanja-seo`·`lib/name-seo`)을 import 하지 않는다
 - **들어오는 길**: `/ohaeng` 한자 예 칸의 '맞춰 보기'(해시 링크·새 창 — 생년월일은 넘기지 않는다). `/name` 조합 카드의 '이 한자로 평가 →'(`/evaluate?name=…&hanja=…` — 성·성별 없음,
   `rel="nofollow"`, 순우리말 pk 의 참고 조합에는 없다 — 관계 칩은 공용 `OhaengRelationChip`), `/hanja` 글자 상세 배너의 첫째 버튼 '‘瑞’ 글자로 이름 맞춰 보기 →'(`/evaluate#pick=…&as=독음 전부`,
   피하는 글자는 배너 없음, BMP 밖 글자는 이 버튼만), 독음 쪽(배너와 같은 조건)·인덱스의 한 줄 `HanjaEvaluateLine`(쿼리·해시 없는 `/evaluate`, nofollow 없음) — 2026-11-23 세 커밋(설계 §26).
@@ -1270,6 +1294,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 /analysis          이름 분석
 /ohaeng            부족한 오행 찾기 (2026-11-25 — 생년월일·시각·출생지로 원국 오행 개수·용신·오행별 이름 한자 예, 정적 설명 글 + POST /saju/elements.
                    입력값은 주소·저장소에 남기지 않는다. 설계·검증 기록 docs/plan-ohaeng-2026-11.md)
+/compare           후보 이름 비교 (2026-12-16 — 후보 2~5개의 뜻·한자·점수·같은 이름 아기 수·부르는 소리·사주 오행을 나란히, POST /recommendations/compare. `/compare?…` 는 robots 가 막는다)
 /twin              쌍둥이
 /dual-name         한·영 이중 이름
 /parent-based      부모 이름 기반

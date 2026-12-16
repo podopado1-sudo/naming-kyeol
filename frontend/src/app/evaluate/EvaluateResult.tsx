@@ -16,6 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { Clock, Download, Heart, Share2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { withJosa } from "@/lib/josa";
 
 import { Button } from "@/components/design/Primitives";
 import { ScoreTile, SectionHead } from "@/components/design/DetailPrimitives";
@@ -65,6 +66,7 @@ import { stripUrlForPrint } from "@/lib/print-url";
 import type { AestheticBreakdown, GenerationFit, NameEvaluationResponse } from "@/lib/types";
 
 import { evaluateHref, similarSearchHref, type EvalInput } from "./evaluate-params";
+import { compareHref, compareSeedFromEval } from "../compare/compare-params";
 
 /**
  * 미학 응답의 2026-11-27 추가 필드(백엔드 AestheticBreakdownDto) — 옛 백엔드면 없다.
@@ -642,6 +644,21 @@ function NextSteps({ input }: { input: EvalInput }) {
           </span>
         </Link>
       )}
+      {/* 후보 이름 비교(2026-12-16) — 이 이름을 첫 칸에 넣은 비교 폼(같은 성씨·조건·고른 한자). 이름이 하나라 바로 견주지 않고 폼이 열린다.
+          새 문서로 연다(next/link 금지 — /favorites 의 비교 링크와 같은 약속, 쿼리로 상태를 받는 정적 라우트의 클라이언트 라우터 캐시) */}
+      <a href={compareHref(compareSeedFromEval(input), { withBirth: true })} style={linkStyle}>
+        <span>
+          <span style={{ fontSize: 14.5, fontWeight: 600 }}>
+            다른 후보와 나란히 비교하기
+          </span>
+          <span style={subStyle}>
+            {withJosa(`‘${input.name}’`, "과/와")} 다른 후보 1~4개의 뜻·점수·같은 이름 아기 수를 같은 조건으로 나란히 봐요
+          </span>
+        </span>
+        <span aria-hidden style={{ color: "var(--color-teal)" }}>
+          →
+        </span>
+      </a>
       <Link href={similarSearchHref(input)} style={linkStyle}>
         <span>
           <span style={{ fontSize: 14.5, fontWeight: 600 }}>
@@ -764,12 +781,12 @@ function ResultActions({
   // 공유 링크는 생년월일을 뺀다(아이 생년월일 노출 방지). 받는 쪽은 출생일 없이 평가되므로
   // 조화가 들어간 종합 점수는 문구에 쓰지 않는다 — 받은 화면과 숫자가 달라지기 때문.
   // 한자를 하나라도 고른 결과는 화면에 보인 이름 글자를 모두 싣는다(자동 칸도 그 글자로) — 고른 칸만 실으면 받는 쪽 자동 칸이
-  // 생년월일 없는 기본 배정으로 채워져 다른 조합으로 열린다. 한자를 고르지 않은 결과의 링크는 예전과 같다(lib/hanja-recalc.ts shareHanja).
+  // 생년월일 없는 기본 배정으로 채워져 다른 조합으로 열린다. 한자를 고르지 않은 결과·순우리말 뜻으로 푼 이름의 링크는 넣은 그대로다(lib/hanja-recalc.ts shareHanja).
   // 공유 시트 → (없거나 취소가 아닌 까닭으로 실패하면) 링크 복사 → 둘 다 안 되면 '링크를 복사하지 못했어요'와 주소(lib/hanja-summary-text.ts shareOrCopy).
   // 공유 시트를 닫은 것(AbortError)만 조용히 넘긴다. 생년월일을 넣은 결과는 두 길 모두에서 '생년월일은 빠진 링크'라고 알린다
   async function onShare() {
     if (typeof window === "undefined") return;
-    const shared = { ...input, ...shareHanja(data.hanjaSummary, input) };
+    const shared = { ...input, ...shareHanja(data.hanjaSummary, input, data.nameMeaning) };
     const url = `${window.location.origin}${evaluateHref(shared, { withBirth: false })}`;
     const text =
       data.birthDateProvided === false
