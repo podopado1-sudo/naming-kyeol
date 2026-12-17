@@ -796,9 +796,12 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
   ResourceGrade (R 확정/V 이견 있음/X 예외 적용/U 미상), RadicalNumber·RadicalChar·AltRadicalElements·AltCharElements, Rationale(부수 근거 한 줄 = 결과 파일 note),
   YinYang (陽/陰 — StrokeCount 홀짝, 홀수 陽, 2026-10-22 S5c-1), StrokeCount (Unicode 18.0 kTotalStrokes — `data/hanja_strokes.json`, /hanja 와 같은 파일, S5c-2·3),
   KangxiStrokes(Core 강희 원획 — 보존·표시만, 원획법 수리·음양은 D10 별도 결정)
+  ⚠️ Core `kangxi_strokes` 는 약자 부수(氵忄艹阝礻…)를 원획·필획 섞어 셌다(2026-12-17 실측 — 氵 원획 75·필획 43자, 艹 37·12자).
+  같은 날 이체자·일본 자형 획수가 들어간 13자(緖 14→15·諸·卽·强·昻·槪·霽·墻·婷·瘦·贈·却·覇)만 고쳤다. 원획법에 달린 나머지 의심 글자
+  (社·祥·芽·薰·蕊·蕾·阿·懶·饉·初, 자형 갈림 熙·晩·御·紫·誕·嘯·衛)는 그 커밋 메시지에 근거와 함께 있다 — D10 때 함께 정한다
 - 옛 뜻 기반 오행(D4 — 보존만, 화면·점수에 안 씀): MeaningElement·MeaningRationale(core_v1 → radical_map, 옛 획수 대체값 D 는 없음),
   ConfidenceGrade(옛 S/C/D — FiveElement 와 무관). 옛 S 에 기대던 가중치(관련도 +100)는 `IsCoreData`(Source == Core_v1, 옛 S 와 같은 집합)로 옮겼다.
-  옛 '획수 조화 감산(Core 아니면 ×0.85)'은 2026-10-26 폐기(B3) — `IsCoreData` 를 획수 신뢰도 신호로 쓰지 말 것(Core 2,054자 중 404자는 점수 획수 ≠ Core 강희 획수)
+  옛 '획수 조화 감산(Core 아니면 ×0.85)'은 2026-10-26 폐기(B3) — `IsCoreData` 를 획수 신뢰도 신호로 쓰지 말 것(Core 2,054자 중 391자는 점수 획수 ≠ Core 강희 획수 — 2026-12-17 緖 등 13자 정정 전 404자)
 - 카테고리: Category (자연/덕목/개념), CategoryMajor/Minor, Tags, Evidence, Confidence
 - 선호: GenderPref (Neutral/Male/Female), TonePref (Neutral/Soft/Strong)
 

@@ -264,7 +264,7 @@ public static class HanjaData
         /// 옛 ConfidenceGrade S 와 같은 집합(2026-10-22 2,054자).
         /// ⚠️ 획수 신뢰도 신호로 쓰지 말 것 — 옛 '획수 조화 감산 면제'(Core 아니면 ×0.85·'획수 자료 미검수' 노트)는 2026-10-26 폐기(B3, API-4).
         /// S5c-2 부터 점수에 쓰는 StrokeCount 는 Core 든 아니든 data/hanja_strokes.json(kTotalStrokes) 한 출처이고,
-        /// Core 로더는 KangxiStrokes(보존·표시)만 채운다 — Core 2,054자 중 404자는 점수 획수와 Core 강희 획수가 다르다(道 13/16 등).
+        /// Core 로더는 KangxiStrokes(보존·표시)만 채운다 — Core 2,054자 중 391자는 점수 획수와 Core 강희 획수가 다르다(道 13/16 등 — 2026-12-17 강희 획수 13자 정정 전 404자).
         /// </summary>
         public bool IsCoreData => Source == "Core_v1";
     }
