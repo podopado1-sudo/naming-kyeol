@@ -367,6 +367,8 @@ test("아기 수 — 쉼표, 10명 미만, 남녀 나눔", () => {
   assert.equal(T.birthsSplitText({ male: 1303, female: 639, total: 1942 }), "남 1,303명 · 여 639명");
   assert.equal(T.oppositeGenderNote({ male: 5, female: 5, total: 10 }, "male"), null, "같은 수는 해당 없음");
   assert.match(T.BIRTHS_SOURCE, /2008~2019년 합산/);
+  assert.match(T.BIRTHS_SOURCE, /아기가 10명 이상인 이름만/, "자료 문턱도 '10명 미만'과 같은 단위(명)");
+  assert.doesNotMatch(T.BIRTHS_SOURCE, /10건/);
 });
 
 test("화면 — 결과 뿌리 data-print-result, 조작 단추 data-hide-print, 이긴 이름 표시 없음, 광고 로더 없음", () => {
