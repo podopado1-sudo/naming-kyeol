@@ -4,7 +4,7 @@
 // 단추는 탭마다 하나만 고른다 — 고르면 두 상자 모두 같은 문장이 된다. 입력 칸 없음, 연락처를 받지 않는다.
 // 끝 시각 판단은 처음 그림(서버) 뒤 브라우저에서만 한다(useSyncExternalStore — 하이드레이션이 어긋나지 않게).
 
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import { useSeenOnce } from "@/components/ReportSampleEntry";
 import { trackInterest } from "@/lib/api";
@@ -62,18 +62,31 @@ export function SampleEndMarker() {
 export function SampleChoiceBox({ place }: { place: ChoicePlace }) {
   const phase = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
   const boxRef = useRef<HTMLElement | null>(null);
+  const checkPlace = useRef(false);
   useEffect(
     () => () => {
       pickedPlace = null;
     },
     [],
   );
+  // 고르면 상자가 질문·단추에서 감사 한 줄로 줄어든다 — 휴대폰에서 단추만 보이게 내려 둔 채 누르면 남은 문장이 화면 위로 숨는다.
+  // 그려진 직후(칠하기 전) 이 상자가 머리말 아래 화면 안에 다 있지 않으면 가운데로 옮긴다
+  useLayoutEffect(() => {
+    if (!checkPlace.current) return;
+    checkPlace.current = false;
+    const el = boxRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const headerBottom = Math.max(0, document.querySelector("header")?.getBoundingClientRect().bottom ?? 0);
+    if (r.top < headerBottom || r.bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+  }, [phase]);
 
   const pick = (choice: SampleChoice) => {
     if (sampleOpen() && takeChoice(choice)) {
       pickedPlace = place;
       trackInterest(choiceKey(choice, place));
     }
+    checkPlace.current = true;
     window.dispatchEvent(new Event(CHOICE_EVENT));
     // 누른 단추는 사라진다 — 초점을 이 상자로 옮겨 키보드 자리를 잃지 않게(감사 문장은 알림 영역이 읽는다)
     boxRef.current?.focus({ preventScroll: true });

@@ -93,7 +93,8 @@ const sentInThisDocument = new Set<string>();
 let choiceInThisDocument: SampleChoice | null = null;
 
 /** 견본이 열린 횟수는 탭마다 하나 — 안(in)·밖(out) 가운데 처음 것만 센다.
- *  새로 고치면 Chrome 이 그 화면 주소를 referrer 로 실어, 밖에서 연 탭이 '안'으로 한 번 더 세였다(2026-12-18 확인) */
+ *  스크립트로 새로 고치면(location.reload) Chrome 이 그 화면 주소를 referrer 로 실어, 밖에서 연 탭이 '안'으로 한 번 더 세였다(2026-12-18 헤드리스 확인 —
+ *  주소창 새로 고침은 보지 않았다). 같은 탭에서 다시 그려지는 길(새로 고침·뒤로·화면 안 이동)은 한 번만 */
 const VIEW_KEYS: readonly InterestKey[] = ["sample-view-in", "sample-view-out"];
 
 /** 이 키를 지금 보내도 되면 true 를 돌려주고 '보냈음'을 적는다 */

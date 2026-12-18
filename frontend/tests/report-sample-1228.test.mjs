@@ -45,14 +45,17 @@ const withoutAllowed = (t) => ALLOWED_LABELS.reduce((acc, w) => acc.split(w).joi
 const FORBIDDEN = [
   "가격", "유료", "결제", "구매", "주문", "신청", "구독", "알림", "출시", "전문가", "작명가", "감수", "사람이 검토",
   "좋은 이름", "나쁜 이름", "흉한 이름",
+  // 계획 9절의 '받아 보기'와 값·출시 약속의 흔한 말(지금 화면·본문에 없다 — 급히 문장을 고칠 때 새지 않게)
+  "받아 보기", "무료", "공짜", "할인", "정가", "오픈 예정", "₩",
 ];
 
 function forbiddenHits(text) {
   const t = withoutAllowed(text);
   const hits = FORBIDDEN.filter((w) => t.includes(w));
-  if (/(^|[^가-힣])곧([^가-힣]|$)|곧바로|곧\s*나|조만간|머지않/.test(t)) hits.push("곧");
-  // 숫자·천·만 + 원 — 조사가 붙어도('원이에요'·'원으로') 잡는다. '원격'(81수리 네 격의 이름)·'원획'(강희 원획 — 표 칸)만 밖
-  if (/(\d[\d,]*|천|만)\s*원(?!격|획)/.test(t)) hits.push("숫자+원");
+  if (/(^|[^가-힣])곧([^가-힣]|$)|곧바로|곧\s*나|조만간|머지않|알려\s*드릴/.test(t)) hits.push("곧·알림 약속");
+  // 숫자·천·만 + 원 — 원 뒤가 끝·한글 밖·조사(이·으로·에·을·은·도·만·짜리·대·씩·부터·까지·정도·쯤·가·과·와·어치)일 때만 값으로 본다.
+  // 그래서 '원격'(81수리 네 격)·'원획'(강희 원획 — 표 칸)·'…만 원하는'(이 화면의 말)·'2원칙'은 걸리지 않는다
+  if (/(\d[\d,]*|천|만)\s*원(?=$|[^가-힣]|이|으|에|을|은|도|만|짜리|대|씩|부터|까지|정도|쯤|가|과|와|어치)/.test(t)) hits.push("숫자+원");
   if (/흉하|흉한|흉해|길하|길한|길해/.test(t)) hits.push("길흉 꼴");
   // '판매'는 '판매하지 않'(묶음 머리 줄 SECTION_LINE)만 허용
   if (/판매(?!하지 않)/.test(t)) hits.push("판매");
@@ -67,13 +70,16 @@ test("화면 문장 — 값·판매·알림·출시 약속, 사람 검토, 이�
   // 검사기 자체 — 걸러야 할 꼴을 잡는다
   // (보기 금액은 일부러 0 — 공개 저장소에 값처럼 읽히는 숫자를 두지 않는다)
   for (const bad of [
-    "0원", "0원이에요", "0원으로", "0,000원에", "0천 원", "0만 원",
-    "곧 나와요", "곧나와요", "조만간 나와요", "머지않아",
+    "0원", "0원이에요", "0원으로", "0,000원에", "0천 원", "0만 원", "0천원", "0만원대", "0원짜리", "₩0",
+    "곧 나와요", "곧나와요", "조만간 나와요", "머지않아", "결과가 나오면 알려 드릴게요", "오픈 예정이에요", "지금은 무료예요", "받아 보기",
     "길한 이름", "흉하다", "길해요", "흉해요", "좋은 이름", "알림 받기", "전문가가", "판매 예정", "판매를 시작하면",
   ]) {
     assert.ok(forbiddenHits(bad).length > 0, bad);
   }
-  for (const ok of ["곧게 자라는", "원격 14", "36 원획(14·16)", "비교적 길한 수", "다소 꺼리는 수", "판매하지 않는 시험판", "예로 정한 값"]) {
+  for (const ok of [
+    "곧게 자라는", "원격 14", "36 원획(14·16)", "비교적 길한 수", "다소 꺼리는 수", "판매하지 않는 시험판", "예로 정한 값",
+    "이런 문서만 원하는 분", "견본만 원하시면", "2원칙", "따로 알려 드리지 않아요",
+  ]) {
     assert.deepEqual(forbiddenHits(ok), [], ok);
   }
 });
@@ -107,19 +113,32 @@ test("화면이 문장 상수를 실제로 그린다 — 상수만 남고 JSX �
   ]) {
     assert.ok(page.includes(w), w);
   }
+  // 차례 — 위 상자 · 묶음들 · 끝 표지 · 끝 상자(끝 표지가 묶음 앞에 오면 열자마자 '끝까지 내려옴'이 세진다)
+  const order = ['<SampleChoiceBox place="top" />', "SAMPLE_SECTIONS.map", "<SampleEndMarker />", '<SampleChoiceBox place="end" />'].map((w) => page.indexOf(w));
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "위 상자 → 묶음 → 끝 표지 → 끝 상자");
   const box = stripComments(INTEREST);
   for (const w of [
     "{CHOICE_QUESTION}", "{CHOICE_QUESTION_TOP_TAIL}", "{CHOICE_EXPLAIN}", "{CHOICE_WANT}", "{CHOICE_ENOUGH}", "{CHOICE_ENDED}",
-    "CHOICE_THANKS", "CHOICE_ALREADY", 'role="status"',
+    'role="status"',
   ]) {
     assert.ok(box.includes(w), w);
   }
+  // 감사·'이미 골랐어요' 문장 — import 줄이 아니라 그리는 식에 있어야 한다(누른 상자는 알림 영역, 다른 상자는 조용한 문장)
+  assert.match(box, /const announced = phase === "chosen" && pickedPlace === place \? CHOICE_THANKS : "";/);
+  assert.match(box, /const quiet = phase === "chosen" && pickedPlace !== place \? CHOICE_THANKS : phase === "before" \? CHOICE_ALREADY : "";/);
+  assert.match(box, /<p role="status" className="rs-choice-status">\s*\{announced\}\s*<\/p>/);
+  assert.match(box, /<p className="rs-choice-done">\{quiet\}<\/p>/);
+  // 고른 뒤 줄어든 상자를 화면 안으로(휴대폰에서 단추만 보이게 내려 두고 눌렀을 때)
+  assert.match(box, /el\.scrollIntoView\(\{ block: "center" \}\)/);
   // 두 상자는 이름이 다른 영역(같은 이름의 영역 둘은 화면 읽기 프로그램이 가르지 못한다)
   assert.match(box, /aria-label=\{place === "top" \? "견본을 보고 고르기\(위\)" : "견본을 보고 고르기\(끝\)"\}/);
   // 끝 표지는 판정 상자를 위로 넓힌다 — 한 번에 맨 아래로 가도 센다(아래 단추를 누른 탭은 늘 끝 도달)
   assert.match(box, /useSeenOnce<HTMLDivElement>\("sample-end", 0, "\d+px 0px 0px 0px"\)/);
   const entry = stripComments(ENTRY);
   for (const w of ["{CARD_TITLE}", "{CARD_LINE2}", "{CARD_LINE3}", "{COMPARE_LINK_TEXT}", "{COMPARE_LINK_TAIL}"]) assert.ok(entry.includes(w), w);
+  // 넓힌 판정 상자가 실제로 IntersectionObserver 에 들어간다(인자만 받고 버리면 위 검사가 헛돈다)
+  assert.match(entry, /useSeenOnce<T extends Element>\(key: InterestKey, threshold = 0\.5, rootMargin\?: string\)/);
+  assert.match(entry, /\{ threshold, rootMargin \}/);
 });
 
 test("견본 본문 — 8묶음(1~5, A~C), '부모가' 없음, 지어낸 아기 한 줄, 숫자 계산 날, 링크·그림·스크립트 없음", () => {
