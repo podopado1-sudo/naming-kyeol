@@ -49,6 +49,7 @@ import type { ElementFit, NameCompareResponse, NameEvaluationResponse } from "@/
 
 import { evaluateHref } from "../evaluate/evaluate-params";
 import { compareHref, entryEvalInput, shareEntries, type CompareEntry, type CompareInput } from "./compare-params";
+import { ReportSampleCompareLine } from "@/components/ReportSampleEntry";
 
 interface Item {
   entry: CompareEntry;
@@ -489,6 +490,8 @@ export function CompareResult({
           </Link>
           에 있어요.
         </p>
+        {/* 리포트 견본(2027-01-17 까지 — lib/report-sample.ts) — 쿼리 없는 새 창 링크, 끝나면 그리지 않는다 */}
+        <ReportSampleCompareLine style={{ ...smallNote, marginTop: 8 }} />
         <p data-hide-print style={{ ...smallNote, marginTop: 8 }}>
           <Link href="/search" className="underline underline-offset-2">
             다른 후보 찾기

@@ -67,6 +67,7 @@ import type { AestheticBreakdown, GenerationFit, NameEvaluationResponse } from "
 
 import { evaluateHref, similarSearchHref, type EvalInput } from "./evaluate-params";
 import { compareHref, compareSeedFromEval } from "../compare/compare-params";
+import { ReportSampleCard } from "@/components/ReportSampleEntry";
 
 /**
  * 미학 응답의 2026-11-27 추가 필드(백엔드 AestheticBreakdownDto) — 옛 백엔드면 없다.
@@ -674,6 +675,8 @@ function NextSteps({ input }: { input: EvalInput }) {
           →
         </span>
       </Link>
+      {/* 리포트 견본(2027-01-17 까지 — lib/report-sample.ts) — 쿼리 없는 새 창 링크, 끝나면 그리지 않는다 */}
+      <ReportSampleCard linkStyle={linkStyle} subStyle={subStyle} />
     </nav>
   );
 }

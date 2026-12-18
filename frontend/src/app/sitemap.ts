@@ -58,7 +58,7 @@ const ROUTES: Array<{
   // 운영 페이지
   { path: "about", priority: 0.4, changeFrequency: "yearly" },
   { path: "contact", priority: 0.4, changeFrequency: "yearly" },
-  { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-16" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27)·후보 이름 비교(12-16 — 시행일)
+  { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-28" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27)·후보 이름 비교(12-16)·리포트 견본 사용 통계(12-28 — 시행일)
 
   // 한자 사전 인덱스
   { path: "hanja", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-26 인덱스에 이름 평가 한 줄(HanjaEvaluateLine), 11-27 머리말 글자 수

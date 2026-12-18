@@ -162,6 +162,26 @@
   - 서버 DTO `NameCompareRequestDto.Names` 에는 개수 검사 특성을 달지 않고 널 허용 꼴이다 — 달면(또는 널 불가면 MVC 의 암묵적 [Required]) 모델 검증이 먼저 막아 `{error}` 가 아니라 ASP.NET 기본 꼴(errors.Names)이 나간다.
     HTTP 층 회귀 `NameCompare1216Tests.Compare_Http_WrongCount_IsErrorShapedBody_LikeApiTable`
 
+- **2026-12-28 리포트 견본 화면(/report-sample — 2027-01-17 까지, 끝나면 걷는다. 테스트 `frontend/tests/report-sample-1228.test.mjs`)에서 정한 약속** — 후보 2~3개를 한 문서로 정리한 견본을 보여 주고,
+  그런 문서를 원하는 분이 있는지 횟수만 센다. 화면은 지금 팔지 않는다고 먼저 말한다 — 값·결제·연락처·출시 시기 없음
+  - **자리**: 광고 밖(`lib/ad-scope.ts` 목록에 넣지 않는다 — /guide 아래도 아님), 일반 noindex(follow — `page.tsx` metadata, 레이아웃 없음), 사이트맵·robots 에 없음, ApiWarmup·광고 로더 없음.
+    들어오는 길은 /evaluate 결과 '다음 단계' 카드와 /compare 결과 꼬리말 한 줄뿐(`components/ReportSampleEntry.tsx`) — 쿼리 없는 새 창 `<a target="_blank" rel="noopener">`(next/link 아님), 끝 시각 뒤에는 그리지 않는다
+  - **본문** = 저장소 밖 견본 생성기가 만든 고정 HTML(`app/report-sample/sample-content.ts` — 손으로 고치지 않는다. 예로 지어낸 아기, 숫자는 `SAMPLE_COMPUTED_ON` 에 로컬 API 로 계산).
+    `dangerouslySetInnerHTML` 로 싣고(사용자 입력 없음 — /guide/[slug] 선례), 클래스는 생성기의 것 그대로 `report-sample.css`(.rs-page 아래로만). 계산 규칙을 바꾸면 숫자가 낡는다 — 시험 기간에 바꾸면 다시 만들어 옮길 것
+  - **세는 것** = 사용 통계 종류 `interest` 의 키 12개(`lib/report-sample.ts` INTEREST_KEYS = 서버 `UsageController.AllowedInterestKeys` — 테스트가 C# 소스로 대조, `ops-check` 는 배포 확인 curl 전용):
+    입구가 화면에 절반 넘게 보임·누름·견본 열림(referrer origin 이 같으면 in)·끝 도달·위/아래 단추. 서버에 남는 것은 종류·키·시각뿐. 보내기는 `trackInterest`(fetch keepalive),
+    보낼지는 `claimInterest` — 끝 시각(`SAMPLE_END_ISO` 2027-01-18 00:00 KST, 기기 시계) 뒤 없음 · 운영자 기기 표시 localStorage `nameform:interest-off` = '1' 이면 없음(사이트는 읽기만) ·
+    같은 탭에서 키마다 한 번(sessionStorage `nameform:interest:{키}`, 단추는 `nameform:interest:choice` 하나로 잠금, 견본 열림 in·out 은 둘 중 처음 것 하나 — 새로 고치면 Chrome 이 그 화면 주소를 referrer 로 싣는다).
+    끝 도달 표지는 판정 상자를 위로 넓혀(rootMargin) 한 번에 맨 아래로 가도 센다. 두 단추 상자는 이름이 다른 영역(위·끝), 고르면 초점이 그 상자로 간다. **화면이 '센다'고 말하는 범위(안내 상자 `NOTICE_COUNTS`·처리방침 1항) = 실제로 보내는 키** —
+    키를 더하면 그 두 곳도 함께 고칠 것
+  - **문장**은 `lib/report-sample.ts` 한 곳(화면이 상수를 실제로 그리는지도 테스트가 본다) — 금지 말(가격·유료·결제·구매·주문·신청·구독·알림·출시·곧·조만간·머지않·전문가·작명가·감수·사람이 검토·
+    좋은/나쁜/흉한 이름, 숫자·천·만 + 원(원격·원획 밖), '판매'('판매하지 않'만 — 묶음 머리 줄), 길하·길한·길해·흉하·흉한·흉해 — 81수리 분류 이름만 허용)·필수 말('아직 팔지 않'·'예로 지어낸'·'AI 도구'·끝나는 날·'이름·생년월일을 싣지 않')을 테스트가 본다.
+    '값'이라는 낱말은 보지 않는다(견본 본문의 '예로 정한 값') — 값 이야기는 숫자 꼴과 위 낱말로만 막는다.
+    결과 화면은 이름·생년월일을 서버로 보낸 화면이라 '받지 않아요'가 아니라 '이 횟수에는 싣지 않아요'
+  - **걷을 때**(2027-01-18~19, 한 배포): 화면·입구·`lib/report-sample.ts`·`trackInterest`·훅·테스트를 지우고 adsense-placement 목록에서도 뺀다. 처리방침 1항·2항·브라우저 저장 문장을 되돌리고
+    **시행일·사이트맵 privacy lastmod 는 그날로 올린다**(되돌리지 않는다 — 12-28 판이 있었다). 서버 `interest` 종류·키도 **같은 날** 지운다(끝 시각 뒤 화면은 이미 보내지 않아 순서 무관 — 지우기 전까지는 누구나 POST 할 수 있다).
+    이 절과 API 표 문장은 한 줄 기록('2026-12-28~2027-01-17 리포트 견본 화면 시험 — 1/18 걷음')만 남긴다
+
 ## 빌드 명령어
 
 ### 백엔드 (루트 디렉토리)
@@ -202,7 +222,7 @@ npm run build
 # 린트
 npm run lint
 
-npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-16 후보 이름 비교 뒤 1,061개, 같은 날 이름 뜻 한 줄 뒤 1,040개, 같은 날 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
+npm test   # 테스트 — node --test "tests/*.test.mjs" (Node 22.18+, lib/*.ts 를 타입 지우기로 바로 읽는다 — 2026-12-28 리포트 견본 화면 뒤 1,074개, 2026-12-16 후보 이름 비교 뒤 1,061개, 같은 날 이름 뜻 한 줄 뒤 1,040개, 같은 날 기다림 안내·보던 탭 뒤 1,032개, 2026-12-15 점검 묶음 뒤 1,023개, 2026-12-14 저녁 버그 묶음 뒤 1,009개, 2026-12-11 nq1211 뒤 975개, 같은 날 nq1209 뒤 963개, 2026-12-08 949개, 2026-11-27 861개)
            # 대비 테스트: tests/amber-contrast.test.mjs(amber-warm-700)·tests/palette-contrast.test.mjs(text-3·오행·골드·결과 화면 글자 토큰),
            # 공용 헬퍼 tests/color-utils.mjs(globals.css·Tailwind theme.css 실제 값, WCAG 대비, CIEDE2000 — *.test.mjs 가 아니라 따로 돌지 않는다)
            # 앱 코드(.ts)를 읽는 테스트는 tests/resolve-ts.mjs 훅을 먼저 import 하고 앱 모듈을 동적 import 한다(확장자 없는 상대 import 풀기)
@@ -1297,6 +1317,7 @@ Home v2 / Badges / Spacing & Typography). `docs/claude-design-brief.md` 참조.
 /analysis          이름 분석
 /ohaeng            부족한 오행 찾기 (2026-11-25 — 생년월일·시각·출생지로 원국 오행 개수·용신·오행별 이름 한자 예, 정적 설명 글 + POST /saju/elements.
                    입력값은 주소·저장소에 남기지 않는다. 설계·검증 기록 docs/plan-ohaeng-2026-11.md)
+/report-sample     리포트 견본 (2026-12-28 ~ 2027-01-17 — 일반 noindex·사이트맵 없음·광고 밖, 들어오는 길은 /evaluate·/compare 결과의 새 창 링크뿐)
 /compare           후보 이름 비교 (2026-12-16 — 후보 2~5개의 뜻·한자·점수·같은 이름 아기 수·부르는 소리·사주 오행을 나란히, POST /recommendations/compare. `/compare?…` 는 robots 가 막는다)
 /twin              쌍둥이
 /dual-name         한·영 이중 이름

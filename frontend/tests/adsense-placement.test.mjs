@@ -73,7 +73,7 @@ test("광고 화면 판정 — 정확한 경로와 /guide 아래만", () => {
     assert.equal(isAdPage(p), true, p);
   }
   for (const p of ["/name/서윤", "/name/%EC%84%9C%EC%9C%A4", "/hanja/가", "/hanja/瑞", "/evaluate", "/search", "/analysis", "/twin",
-    "/three-syllable", "/pure-korean", "/ohaeng", "/company", "/favorites", "/privacy", "/contact", "/guidebook", "/abc", "", null, undefined]) {
+    "/three-syllable", "/pure-korean", "/ohaeng", "/company", "/favorites", "/privacy", "/contact", "/report-sample", "/guidebook", "/abc", "", null, undefined]) {
     assert.equal(isAdPage(p), false, String(p));
   }
 });

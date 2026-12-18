@@ -33,6 +33,7 @@ import type {
 } from "./types";
 import { josa, type JosaPair } from "./josa";
 import { normalizeDualNameResponse } from "./dual-name-empty";
+import { claimInterest, type InterestKey } from "./report-sample";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
@@ -381,6 +382,20 @@ export function trackTabView(key: string): void {
   fetch(`${API_BASE}/usage/event`, {
     method: "POST",
     body: JSON.stringify({ eventType: "tab_view", key }),
+    headers: { "Content-Type": "application/json" },
+    keepalive: true,
+  }).catch(() => {});
+}
+
+// 리포트 견본 화면 관심 이벤트(2027-01-17 까지 — lib/report-sample.ts). 보낼지는 claimInterest 가 정한다:
+// 끝 시각 뒤·운영자 기기 표시(localStorage nameform:interest-off = '1')면 보내지 않고, 같은 탭에서 키마다 한 번만(sessionStorage 표시).
+// 서버가 받는 것은 종류·키뿐이다 — 키는 고정 목록이라 입력값이 실리지 않는다. trackTabView 와 같이 fetch keepalive·실패 무시.
+export function trackInterest(key: InterestKey): void {
+  if (typeof window === "undefined") return;
+  if (!claimInterest(key)) return;
+  fetch(`${API_BASE}/usage/event`, {
+    method: "POST",
+    body: JSON.stringify({ eventType: "interest", key }),
     headers: { "Content-Type": "application/json" },
     keepalive: true,
   }).catch(() => {});
