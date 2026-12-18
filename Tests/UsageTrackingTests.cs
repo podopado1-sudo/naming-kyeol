@@ -96,6 +96,56 @@ public class UsageTrackingTests
         Assert.IsType<NoContentResult>(result);
     }
 
+    // ── 3-1. interest 종류 — 리포트 견본 화면 키만 ──────────────────────
+
+    public static IEnumerable<object[]> InterestKeys() =>
+        UsageController.AllowedInterestKeys.Select(k => new object[] { k });
+
+    [Theory]
+    [MemberData(nameof(InterestKeys))]
+    public async Task UsageController_Post_InterestKey_Returns204_AndSavesTypeKeyOnly(string key)
+    {
+        using var db = CreateInMemoryDb();
+        var tracker = new EfUsageTracker(db, NullLogger<EfUsageTracker>.Instance);
+        var controller = new UsageController(tracker, db);
+
+        var result = await controller.TrackEvent(new TrackEventRequest("interest", key));
+
+        Assert.IsType<NoContentResult>(result);
+        var row = await db.UsageEvents.SingleAsync();
+        Assert.Equal("interest", row.EventType);
+        Assert.Equal(key, row.Key);
+    }
+
+    [Theory]
+    [InlineData("interest", "hack")]
+    [InlineData("interest", "standard")]          // 탭 키는 interest 로 받지 않는다
+    [InlineData("interest", "")]
+    [InlineData("tab_view", "sample-want-top")]   // 견본 키는 tab_view 로 받지 않는다
+    [InlineData("tab_view", "ops-check")]
+    [InlineData("Interest", "sample-end")]        // 종류는 대소문자까지 그대로
+    [InlineData("endpoint", "smart")]             // 서버가 쓰는 종류는 밖에서 받지 않는다
+    public async Task UsageController_Post_WrongTypeKeyPair_Returns400_AndSavesNothing(string type, string key)
+    {
+        using var db = CreateInMemoryDb();
+        var tracker = new EfUsageTracker(db, NullLogger<EfUsageTracker>.Instance);
+        var controller = new UsageController(tracker, db);
+
+        var result = await controller.TrackEvent(new TrackEventRequest(type, key));
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Empty(await db.UsageEvents.ToListAsync());
+    }
+
+    [Fact]
+    public void InterestKeys_FitColumn_AndAreTwelve()
+    {
+        // AppDbContext — Key VARCHAR(40), EventType VARCHAR(30)
+        Assert.Equal(12, UsageController.AllowedInterestKeys.Count);
+        Assert.All(UsageController.AllowedInterestKeys, k => Assert.InRange(k.Length, 1, 40));
+        Assert.Contains("ops-check", UsageController.AllowedInterestKeys);
+    }
+
     // ── 4. GET summary — 기간 필터 + 카운트 정확성 ──────────────────────
 
     [Fact]
