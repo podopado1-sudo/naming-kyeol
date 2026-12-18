@@ -178,8 +178,9 @@ public class UsageTrackingTests
     }
 
     /// <summary>
-    /// HTTP 층(Program.cs 그대로 — 모델 검증 포함): 빈 키·빠진 칸도 컨트롤러의 한국어 {error} 400 이고 아무것도 저장하지 않는다.
+    /// HTTP 층(Program.cs 그대로 — 모델 검증 포함): 빈 키·빠진 칸·null 도 컨트롤러의 한국어 {error} 400 이고 아무것도 저장하지 않는다(DB 를 읽어 확인).
     /// 요청 레코드가 널 불가 꼴이면 암묵적 [Required] 가 먼저 막아 ASP.NET 기본 영문 꼴(errors.Key)이 나갔다(2026-12-18 검토).
+    /// 본문이 아예 비었거나 JSON 이 깨졌거나 칸의 형이 틀린 요청('key':5)은 바인딩에서 막혀 지금도 기본 영문 꼴이다 — 화면은 그런 요청을 보내지 않는다.
     /// </summary>
     [Fact]
     public async Task UsageEvent_Http_EmptyOrMissingFields_KoreanErrorShape()
@@ -202,10 +203,20 @@ public class UsageTrackingTests
             Assert.StartsWith(cases[i].Error, doc.RootElement.GetProperty("error").GetString());
             Assert.False(doc.RootElement.TryGetProperty("errors", out _), cases[i].Json);
         }
+        Assert.Empty(await SavedEventsAsync(factory));
 
-        // 맞는 요청은 204 — 배포 확인용 키
+        // 맞는 요청은 204 — 배포 확인용 키, 저장은 종류·키 한 줄
         var (okStatus, _) = await PostEventAsync(factory, "203.0.113.150", "{\"eventType\":\"interest\",\"key\":\"ops-check\"}");
         Assert.Equal(204, okStatus);
+        var saved = Assert.Single(await SavedEventsAsync(factory));
+        Assert.Equal(("interest", "ops-check"), (saved.EventType, saved.Key));
+    }
+
+    private static async Task<List<NameForm.Domain.Models.UsageEvent>> SavedEventsAsync(ApiHostFactory factory)
+    {
+        using var scope = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.CreateScope(factory.Services);
+        var db = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AppDbContext>(scope.ServiceProvider);
+        return await db.UsageEvents.AsNoTracking().ToListAsync();
     }
 
     private static async Task<(int Status, string Body)> PostEventAsync(ApiHostFactory factory, string visitor, string json)

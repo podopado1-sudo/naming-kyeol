@@ -722,7 +722,7 @@ standard 가 비면 다른 탭(카테고리 정렬 순)의 최고점(카테고�
 ### 사용량
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| POST | `/api/v1/usage/event` | 프론트 사용 이벤트 수신 — 종류 `tab_view`(결과 탭 클릭 — 탭 키 9개)·`interest`(리포트 견본 화면 — 키 12개 `UsageController.AllowedInterestKeys`, `ops-check` 는 배포 확인 curl 전용)만, 종류마다 제 키만 받고 나머지는 400 `{error}`(빈 키·빠진 칸도 — 요청 레코드가 널 허용 꼴이라 모델 검증의 영문 꼴이 나가지 않는다). 저장은 종류·키·시각뿐(IP 없음). 프런트는 fetch keepalive(sendBeacon 금지 — api.ts 주석) |
+| POST | `/api/v1/usage/event` | 프론트 사용 이벤트 수신 — 종류 `tab_view`(결과 탭 클릭 — 탭 키 9개)·`interest`(리포트 견본 화면 — 키 12개 `UsageController.AllowedInterestKeys`, `ops-check` 는 배포 확인 curl 전용)만, 종류마다 제 키만 받고 나머지는 400 `{error}`(빈 키·빠진 칸·null 도 — 요청 레코드가 널 허용 꼴이라 암묵적 [Required] 의 영문 꼴이 나가지 않는다. 빈 본문·깨진 JSON·형이 틀린 칸은 바인딩에서 막혀 지금도 ASP.NET 기본 꼴). 저장은 종류·키·시각뿐(IP 없음). 프런트는 fetch keepalive(sendBeacon 금지 — api.ts 주석) |
 | GET | `/api/v1/usage/summary` | 기간별 사용량 집계 조회 (`days` 기본 30, 최대 365) |
 
 ### 한자 입력 계약 요약 (2026-11, 2026-11-26 배포 — /evaluate 음절별 한자 고르기)
