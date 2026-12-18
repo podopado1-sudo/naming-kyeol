@@ -120,7 +120,7 @@ public class UsageTrackingTests
     [Theory]
     [InlineData("interest", "hack")]
     [InlineData("interest", "standard")]          // 탭 키는 interest 로 받지 않는다
-    [InlineData("interest", "")]
+    [InlineData("interest", "")]                  // 컨트롤러 직접 — HTTP 층의 빈 키·빠진 칸은 UsageEvent_Http_EmptyOrMissingFields_KoreanErrorShape
     [InlineData("tab_view", "sample-want-top")]   // 견본 키는 tab_view 로 받지 않는다
     [InlineData("tab_view", "ops-check")]
     [InlineData("Interest", "sample-end")]        // 종류는 대소문자까지 그대로
@@ -175,6 +175,55 @@ public class UsageTrackingTests
         Assert.Equal("smart", smartKey);
         Assert.Equal(2, smartCount);
         Assert.Equal(2, list.Count); // smart + creative
+    }
+
+    /// <summary>
+    /// HTTP 층(Program.cs 그대로 — 모델 검증 포함): 빈 키·빠진 칸도 컨트롤러의 한국어 {error} 400 이고 아무것도 저장하지 않는다.
+    /// 요청 레코드가 널 불가 꼴이면 암묵적 [Required] 가 먼저 막아 ASP.NET 기본 영문 꼴(errors.Key)이 나갔다(2026-12-18 검토).
+    /// </summary>
+    [Fact]
+    public async Task UsageEvent_Http_EmptyOrMissingFields_KoreanErrorShape()
+    {
+        using var factory = new ApiHostFactory("Development");
+        var cases = new (string Json, string Error)[]
+        {
+            ("{\"eventType\":\"interest\",\"key\":\"\"}", "알 수 없는 이벤트 키입니다."),
+            ("{\"eventType\":\"interest\"}", "알 수 없는 이벤트 키입니다."),
+            ("{\"eventType\":\"interest\",\"key\":null}", "알 수 없는 이벤트 키입니다."),
+            ("{\"eventType\":\"tab_view\",\"key\":\"\"}", "탭 키는 다음 중 하나여야 합니다: "),
+            ("{\"key\":\"sample-end\"}", "이벤트 종류는 'tab_view'·'interest'만 허용됩니다."),
+            ("{}", "이벤트 종류는 'tab_view'·'interest'만 허용됩니다."),
+        };
+        for (var i = 0; i < cases.Length; i++)
+        {
+            var (status, text) = await PostEventAsync(factory, $"203.0.113.{140 + i}", cases[i].Json);
+            Assert.Equal(400, status);
+            using var doc = System.Text.Json.JsonDocument.Parse(text);
+            Assert.StartsWith(cases[i].Error, doc.RootElement.GetProperty("error").GetString());
+            Assert.False(doc.RootElement.TryGetProperty("errors", out _), cases[i].Json);
+        }
+
+        // 맞는 요청은 204 — 배포 확인용 키
+        var (okStatus, _) = await PostEventAsync(factory, "203.0.113.150", "{\"eventType\":\"interest\",\"key\":\"ops-check\"}");
+        Assert.Equal(204, okStatus);
+    }
+
+    private static async Task<(int Status, string Body)> PostEventAsync(ApiHostFactory factory, string visitor, string json)
+    {
+        var ctx = await factory.Server.SendAsync(c =>
+        {
+            c.Request.Method = "POST";
+            c.Request.Scheme = "https";
+            c.Request.Host = new HostString("localhost");
+            c.Request.Path = "/api/v1/usage/event";
+            c.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.21.157.68");
+            c.Request.Headers["CF-Connecting-IP"] = visitor;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            c.Request.ContentType = "application/json";
+            c.Request.ContentLength = bytes.Length;
+            c.Request.Body = new MemoryStream(bytes);
+        });
+        return (ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync());
     }
 
     [Fact]

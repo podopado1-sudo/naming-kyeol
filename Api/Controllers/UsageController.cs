@@ -88,4 +88,6 @@ public class UsageController : ControllerBase
     }
 }
 
-public record TrackEventRequest(string EventType, string Key);
+// 두 칸은 널 허용 꼴이다 — 널 불가면 [ApiController] 의 암묵적 [Required] 가 먼저 막아 빈 키·빠진 칸에 ASP.NET 기본 영문 400(errors.Key)이 나간다.
+// 이 꼴이라야 위 검사가 한국어 {error} 로 답한다(HTTP 층 회귀 UsageTrackingTests.UsageEvent_Http_EmptyOrMissingFields_KoreanErrorShape).
+public record TrackEventRequest(string? EventType, string? Key);
