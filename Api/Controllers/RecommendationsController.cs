@@ -104,6 +104,10 @@ public class RecommendationsController : ControllerBase
                 return BadRequest(new { error = $"톤은 다음 중 하나여야 합니다: {string.Join(", ", validTones)}" });
             }
 
+            // 담고 싶은 의미 — 낱말마다 30자(MeaningKeywordHanja.LengthProblem). DTO 특성은 목록의 원소를 보지 않는다(2026-12-28)
+            if (MeaningKeywordHanja.LengthProblem(request.PreferredMeanings) is { } meaningProblem)
+                return BadRequest(new { error = meaningProblem });
+
             // 생년월일은 로그에 남기지 않는다 — 개인정보처리방침 '서버 로그' 항목(성씨·이름·영어 이름·성별·톤 등과 추천 1위 이름)에 출생일이 없다
             // (2026-11-19 D4 권고안 — 설계 docs/plan-ohaeng-2026-11.md §8·§16, frontend/tests/ohaeng-privacy.test.mjs 가 모든 컨트롤러 로그 템플릿을 본다)
             _logger.LogInformation("이름 추천 요청: 성={LastName}, 성별={Gender}, 톤={Tone}",
@@ -927,6 +931,10 @@ public class RecommendationsController : ControllerBase
             // 필수 글자와 항렬자를 함께 넣었으면 글자가 그 한자의 독음이어야 한다 — 아니면 필수 글자 탭이 말없이 빠지지 않게 400(2026-11-27)
             if (RequiredCharEngine.RequiredReadingProblem(request.RequiredChar, request.RequiredHanja) is { } readingProblem)
                 return BadRequest(new { error = readingProblem });
+
+            // 담고 싶은 의미 — 낱말마다 30자(MeaningKeywordHanja.LengthProblem). DTO 특성은 목록의 원소를 보지 않는다(2026-12-28)
+            if (MeaningKeywordHanja.LengthProblem(request.PreferredMeanings) is { } meaningProblem)
+                return BadRequest(new { error = meaningProblem });
 
             var result = await _smartRecommendationService.GenerateSmartRecommendationsAsync(request);
             // 사용량은 결과를 만든 요청만 센다(옛 위치는 계산 앞 — 400·500 요청까지 셌다)

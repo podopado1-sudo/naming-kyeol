@@ -458,12 +458,56 @@ public static class CompanyNamingData
         public List<string> GenericWords { get; init; } = new();
 
         /// <summary>
+        /// 이 업종에서 흔한 말 가운데 <see cref="GenericWords"/>·라벨·접미어에 없는 것 — 키워드 판정에만 쓴다.
+        /// 후보 점수(식별력)에는 넣지 않는다 — 축 어휘로는 이런 말이 나오지 않아 볼 일이 없다.
+        /// 한 글자 말(맛·밥·빵·카·미)은 그 글자 하나만 넣었을 때 걸린다(<see cref="OneSyllableAtStart"/>·<see cref="OneSyllableAtEnd"/> 에 있으면 처음·끝도).
+        /// </summary>
+        public List<string> KeywordGenericWords { get; init; } = new();
+
+        /// <summary>
+        /// 이름에 넣지 않는 업종어 전부 — 일반어 + 라벨을 가운뎃점으로 나눈 말 + 사용 예시 접미어(주식회사 제외) + 키워드 전용 목록.
+        /// 라벨·접미어를 자동으로 합치는 까닭: 손 목록에 '치과'·'투자'·'소매'·'디저트' 등 14개 업종 22개가 빠져
+        /// '치과샘 치과'가 식별력 만점 1위로 나왔다(2026-12-28).
+        /// </summary>
+        public IReadOnlyList<string> RefusedKeywordWords => _refusedKeywordWords ??= GenericWords
+            .Concat(Label.Split('·', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .Concat(Suffixes.Where(s => s != "주식회사"))
+            .Concat(KeywordGenericWords)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        private IReadOnlyList<string>? _refusedKeywordWords;
+
+        /// <summary>
         /// 사용 예시의 법인 표기 앞말 (예: "주식회사 온담"). null이면 법인 예시 대신 업종 접미를 하나 더 쓴다.
         /// 의원은 의료법상 개설 주체가 의료인·의료법인 등으로 제한되고, 법률·세무 사무소도
         /// 변호사법·세무사법상 개인 사무소나 법무법인·세무법인 형태라 '주식회사 OO'는 쓸 수 없는 표기다.
         /// </summary>
         public string? CorporateForm { get; init; } = "주식회사";
     }
+
+    /// <summary>낱말 처음에 와도 업종어로 읽히는 한 글자 외래어 — 홈카페·펫샵·샵인샵·팜스토리. 그 밖의 한 글자 업종어는 그 글자 하나일 때만 본다</summary>
+    public static readonly HashSet<string> OneSyllableAtStart = new(StringComparer.Ordinal) { "펫", "샵", "팜", "홈" };
+
+    /// <summary>
+    /// 낱말 끝에 와도 업종어로 읽히는 한 글자 말 — 북샵·스마트팜·푸드랩·식빵·찹쌀떡.
+    /// '랩'·'빵'·'떡'은 처음에는 보지 않는다(랩소디·떡잎), '빈'·'짐'·'독'·'캣'은 어느 쪽도 보지 않는다(다빈·다짐·고독·스캣).
+    /// </summary>
+    public static readonly HashSet<string> OneSyllableAtEnd = new(StringComparer.Ordinal) { "펫", "샵", "숍", "팜", "홈", "랩", "빵", "떡" };
+
+    /// <summary>세 글자부터만 낱말 끝에서 보는 한 글자 말 — 키즈몰·데일리룩. 두 글자(일몰·골몰·얼룩·누룩)는 다른 낱말이다</summary>
+    public static readonly HashSet<string> OneSyllableAtEndOfLong = new(StringComparer.Ordinal) { "몰", "룩" };
+
+    /// <summary>
+    /// 업종어를 글자로는 품지만 뜻이 다른 낱말 — 판정할 때 이 낱말 자리는 빼고 본다(자수정 ⊅ 자수, 스타일 ⊅ 타일).
+    /// 업종어를 '품으면 거절'(맛있는김밥 ⊃ 김밥)로 두는 대신 두는 예외다. 그 낱말이 그 업종의 업종어이면(패션의 '스타일') 빼지 않는다.
+    /// </summary>
+    public static readonly string[] NotIndustryWords =
+    {
+        "자수성가", "은행나무", "가죽나무", "국수나무", "필라테스", "요리조리", "브루클린", "바디나무",
+        "자수정", "은행잎", "은행알", "스타일", "한복판", "한방울", "한식구", "원두막", "다방면", "옷소매", "수산나", "세상속", "일상속",
+        "카펫", "트럼펫", "퍼펫", "홈런", "팜파스", "스크랩", "오버랩", "스트랩", "트랩", "비숍", "일몰",
+    };
 
     public static readonly Dictionary<string, IndustryProfile> Industries = new()
     {
@@ -473,6 +517,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WARMTH", "CALM", "LIGHT", "TIME" },
             Suffixes = new() { "카페", "커피", "로스터스" },
             GenericWords = new() { "커피", "카페", "원두", "로스팅", "브루", "라떼", "에스프레소", "빈" },
+            KeywordGenericWords = new() { "카", "차", "티", "음료", "홍차", "녹차", "말차", "밀크티", "라테", "아메리카노", "바리스타", "찻집", "다방", "티룸", "브런치", "케이크", "빙수" },
         },
         ["food"] = new()
         {
@@ -480,6 +525,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "HARVEST", "CRAFT", "WARMTH", "EARTH" },
             Suffixes = new() { "식당", "키친", "밥상" },
             GenericWords = new() { "맛집", "식당", "키친", "미식", "요리", "주방", "푸드", "다이닝" },
+            KeywordGenericWords = new() { "맛", "밥", "음식", "한식", "중식", "일식", "양식", "분식", "김밥", "국밥", "치킨", "피자", "국수", "냉면", "떡볶이", "고깃집", "고기집", "불고기", "삼겹살", "갈비", "족발", "보쌈", "횟집", "술집", "밥집", "순대", "라면", "우동", "버거", "초밥", "만두", "덮밥", "곱창", "짜장", "짬뽕", "파스타", "돈가스", "돈까스", "도시락", "뷔페", "포차", "주점" },
         },
         ["bakery"] = new()
         {
@@ -487,6 +533,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "HARVEST", "START", "WARMTH", "LIGHT" },
             Suffixes = new() { "베이커리", "제과", "빵집" },
             GenericWords = new() { "베이커리", "제과", "브레드", "케이크", "오븐", "파티세리" },
+            KeywordGenericWords = new() { "빵", "떡", "떡집", "빵가게", "빵굽는", "제빵", "베이커", "과자", "쿠키", "도넛", "타르트", "마카롱", "디저트" },
         },
         ["beauty"] = new()
         {
@@ -494,6 +541,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "LIGHT", "CALM", "WATER", "CRAFT" },
             Suffixes = new() { "헤어", "살롱", "뷰티" },
             GenericWords = new() { "헤어", "뷰티", "미용", "살롱", "네일", "에스테틱", "스킨" },
+            KeywordGenericWords = new() { "미", "미용실", "피부", "메이크업", "왁싱", "속눈썹", "두피" },
         },
         ["fashion"] = new()
         {
@@ -501,6 +549,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "CRAFT", "LIGHT", "CALM", "START" },
             Suffixes = new() { "스튜디오", "아뜰리에", "상점" },
             GenericWords = new() { "패션", "의류", "웨어", "클로짓", "스타일", "룩" },
+            KeywordGenericWords = new() { "옷", "옷가게", "의상", "한복", "양장", "원피스", "신발", "구두", "양말", "가방", "주얼리", "액세서리", "룩북" },
         },
         ["it"] = new()
         {
@@ -508,6 +557,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WISDOM", "LINK", "START", "LIGHT" },
             Suffixes = new() { "랩", "테크", "주식회사" },
             GenericWords = new() { "테크", "랩", "소프트", "디지털", "데이터", "시스템", "솔루션", "아이티" },
+            KeywordGenericWords = new() { "인공지능", "프로그램", "플랫폼", "클라우드", "네트워크", "코딩", "개발", "앱", "웹" },
         },
         ["edu"] = new()
         {
@@ -515,6 +565,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WOOD", "WISDOM", "WARMTH", "TIME" },
             Suffixes = new() { "학원", "교육", "아카데미" },
             GenericWords = new() { "학원", "교육", "아카데미", "스쿨", "러닝", "에듀" },
+            KeywordGenericWords = new() { "수학", "영어", "국어", "과학", "논술", "코딩", "과외", "공부", "학교", "입시", "수업", "학습", "교습", "독서실", "유치원", "어린이집" },
         },
         ["health"] = new()
         {
@@ -522,6 +573,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WATER", "CALM", "WARMTH", "TIME" },
             Suffixes = new() { "의원", "한의원", "치과", "클리닉" },
             GenericWords = new() { "의원", "병원", "클리닉", "메디", "케어", "헬스" },
+            KeywordGenericWords = new() { "내과", "외과", "안과", "소아과", "산부인과", "피부과", "이비인후과", "한방", "한의", "진료", "치료", "의료", "검진", "요양", "약국" },
             CorporateForm = null,
         },
         ["wellness"] = new()
@@ -530,6 +582,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "EARTH", "CALM", "START", "WATER" },
             Suffixes = new() { "필라테스", "스튜디오", "요가" },
             GenericWords = new() { "짐", "피트니스", "필라테스", "요가", "헬스", "바디" },
+            KeywordGenericWords = new() { "운동", "체육", "수영", "발레", "댄스", "복싱", "골프", "태권도", "클라이밍", "크로스핏", "근육", "다이어트", "재활", "스포츠", "주짓수", "탁구", "테니스" },
         },
         ["retail"] = new()
         {
@@ -537,6 +590,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "HARVEST", "CALM", "CRAFT", "LIGHT" },
             Suffixes = new() { "상점", "스토어", "마켓" },
             GenericWords = new() { "마트", "스토어", "샵", "상점", "몰", "마켓" },
+            KeywordGenericWords = new() { "숍", "가게", "매장", "쇼핑", "잡화", "소품", "도매", "편의점", "문구" },
         },
         ["interior"] = new()
         {
@@ -544,6 +598,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "EARTH", "CRAFT", "WOOD", "TIME" },
             Suffixes = new() { "디자인", "건축", "공간" },
             GenericWords = new() { "인테리어", "디자인", "건축", "공간", "하우스", "홈" },
+            KeywordGenericWords = new() { "가구", "조명", "목공", "시공", "설계", "도배", "타일", "건설", "주택", "리모델링" },
         },
         ["consulting"] = new()
         {
@@ -551,6 +606,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WISDOM", "TIME", "EARTH", "CRAFT" },
             Suffixes = new() { "파트너스", "컨설팅", "주식회사" },
             GenericWords = new() { "컨설팅", "파트너스", "어드바이저", "매니지먼트", "그룹" },
+            KeywordGenericWords = new() { "자문", "상담", "경영", "마케팅", "전략", "세무", "회계", "법률", "노무" },
         },
         ["culture"] = new()
         {
@@ -558,6 +614,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "CRAFT", "CALM", "WOOD", "TIME" },
             Suffixes = new() { "공방", "스튜디오", "서재" },
             GenericWords = new() { "공방", "스튜디오", "아트", "갤러리", "문화" },
+            KeywordGenericWords = new() { "공예", "도예", "도자기", "목공", "가죽", "미술", "예술", "화실", "책방", "서점", "전시", "공연", "자수", "뜨개", "사진" },
         },
         ["pet"] = new()
         {
@@ -567,6 +624,7 @@ public static class CompanyNamingData
             // 등이라 '주식회사'와 나란히 세우지 않는다 — 주식회사로 열 수 있는 펫샵·살롱을 앞에 둔다.
             Suffixes = new() { "펫샵", "살롱", "동물병원" },
             GenericWords = new() { "펫", "동물", "반려", "애견", "독", "캣" },
+            KeywordGenericWords = new() { "애완", "훈련", "사료", "간식", "미용", "캣닢" },
         },
         ["travel"] = new()
         {
@@ -574,6 +632,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "WATER", "START", "EARTH", "CALM" },
             Suffixes = new() { "스테이", "게스트하우스", "여행" },
             GenericWords = new() { "여행", "투어", "스테이", "호텔", "펜션", "트래블" },
+            KeywordGenericWords = new() { "게스트", "민박", "숙소", "모텔", "리조트", "관광", "캠핑", "글램핑" },
         },
         ["agri"] = new()
         {
@@ -581,6 +640,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "HARVEST", "EARTH", "WATER", "TIME" },
             Suffixes = new() { "농장", "식품", "주식회사" },
             GenericWords = new() { "농장", "식품", "팜", "농산", "수산", "푸드" },
+            KeywordGenericWords = new() { "농업", "농원", "농산물", "수산물", "과수원", "과일", "채소", "축산", "목장", "쌀" },
         },
         ["finance"] = new()
         {
@@ -588,6 +648,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "HARVEST", "TIME", "EARTH", "LINK" },
             Suffixes = new() { "자산운용", "인베스트", "주식회사" },
             GenericWords = new() { "금융", "자산", "인베스트", "캐피탈", "펀드", "파이낸스" },
+            KeywordGenericWords = new() { "증권", "보험", "은행", "대출", "신탁", "저축", "주식", "재무", "재테크", "캐피털" },
         },
         ["law"] = new()
         {
@@ -595,6 +656,7 @@ public static class CompanyNamingData
             AxisKeys = new() { "EARTH", "TIME", "WISDOM", "CALM" },
             Suffixes = new() { "법률사무소", "세무회계", "노무법인" },
             GenericWords = new() { "법률", "세무", "회계", "법무", "로펌" },
+            KeywordGenericWords = new() { "변호", "법무사", "세무사", "노무", "회계사", "특허", "변리", "상속", "등기", "소송", "법인", "법" },
             CorporateForm = null,
         },
     };
@@ -870,6 +932,23 @@ public static class CompanyNamingData
         "솔밭", "물길", "뱃길", "돌솔", "잎새", "배움터", "일터", "삶터",
         // 2026-10-21 감사 — 식별력 만점으로 상위에 올라왔던 사전어
         "새터", "새길", "곁채", "담채", // 담채 = 淡彩(엷은 채색)
+        // 2026-12-28 — 한 글자 키워드(집·산·물 …)를 일반어로 잘못 거절하던 것을 풀자 앞에 설 수 있게 된 사전어. 넣은 말 + 어미로만 만들어진다
+        "집채", "집터", "산채", "산길", "산마루", "물결", "물빛", "꽃길", "꽃빛", "꽃샘", "달빛", "별빛", "별채", "눈길", "눈빛",
+        "손길", "손결", "발길", "발품", "꿈결", "꿈길", "숨결", "숨길", "불빛", "밤길", "봄빛", "대숲", "안채", "안뜰", "앞뜰", "뒤뜰",
+        "장터", "놀이터", "사랑채", "살결", "바람결", "하늘길", "하늘빛", "물마루", "금빛", "은빛", "은결", "해빛", "배길", "공터", "몸채", "원채",
+        // 넣은 말의 한 글자가 어미와 만나 다른 뜻의 한자어가 되는 것 — 미담(美談)·미결(未決)·동결(凍結)·의결(議決)·정결(淨潔)·복채(卜債)
+        "미담", "미결", "미채", "동결", "의결", "예결", "정결", "정담", "공채", "공결", "집결", "산담", "복채", "약품",
+        // 2026-12-28 검토 — 한 글자 + 어미 15개(결·채·담·길·빛·터·온·샘·품·솔·마루·우리 …)가 사전에 있는 말이 되는 것. 몇 개만 두면 다음 순번이 1위로 올라온다(해빛 → 해결)
+        "해결", "완결", "연결", "종결", "판결", "표결", "가결", "부결", "순결", "청결", "간결", "단결", "타결", "체결", "대결", "고결",
+        "직결", "귀결", "빙결", "응결", "선결", "처결", "속결", "보결", "잠결", "수채", "부채", "국채", "외채", "야채", "색채", "광채",
+        "생채", "유채", "다채", "이채", "오채", "풍채", "가채", "특채", "본채", "냉채", "잡채", "총채", "농담", "잡담", "속담", "여담",
+        "상담", "진담", "면담", "회담", "대담", "분담", "부담", "전담", "가담", "덕담", "괴담", "장담", "사담", "밀담", "만담", "야담",
+        "재담", "용담", "소담", "혼담", "한담", "청담", "앞길", "뒷길", "찻길", "논길", "빗길", "살길", "철길", "한길", "큰길", "옆길",
+        "외길", "갓길", "둘레길", "골목길", "오솔길", "지름길", "바닷길", "햇빛", "쪽빛", "옥빛", "낯빛", "풀빛", "산빛", "잿빛", "먹빛", "절터",
+        "성터", "옛터", "모터", "버터", "센터", "필터", "미터", "리터", "부터", "카터", "체온", "기온", "고온", "보온", "저온", "수온",
+        "상온", "평온", "네온", "이온", "항온", "냉온", "미온", "지온", "시샘", "땀샘", "밤샘", "작품", "상품", "제품", "식품", "부품",
+        "명품", "소품", "물품", "반품", "경품", "진품", "용품", "비품", "정품", "하품", "성품", "기품", "인품", "거품", "납품", "신품",
+        "금품", "유품", "칫솔", "비결", "무결", "재결", "토담", "고담", "기담", "후담", "거담", "노담", "북채", "벽채", "전채", "석채", "정채", "치솔", "용마루", "등마루", "봉우리",
     };
 
     /// <summary>
@@ -913,6 +992,14 @@ public static class CompanyNamingData
 
         // 같은 검토에서 본 널리 알려진 상표 — 음식점(맥주 '테라')·금융(2022 테라·루나 폭락)에서 EARTH 축으로 나온다
         "테라",   // terra + a
+
+        // 2026-12-28 — 같은 기준으로 셋 더. '담터'는 카페 따뜻함 11위(두 글자로 고르면 6위), '그라티스'는 카페 모던 네 글자 1위였다
+        "담터",     // 담+터 — 율무차·쌍화차를 파는 차 상표
+        "그라티스", // grata → gratis — '공짜로'를 뜻하는 실제 낱말
+        "노비스",   // nova → novis — novice(초보)와 소리가 같다('노비스 의원')
+
+        // 넣은 한 글자 + 어미가 불쾌한 한자어·낱말이 되는 것 — 自決·私債·險談·惡談·淫談·흉터·盜品. 감점만 하면 넣은 말 자리로 목록에 남는다
+        "자결", "사채", "험담", "악담", "음담", "흉터", "도품",
     };
 
     // ============================================================
@@ -963,6 +1050,25 @@ public static class CompanyNamingData
     public static readonly Dictionary<string, string> AxisSamePhrase = new()
     {
         ["LIGHT"] = "환히 빛나는 곳",
+    };
+
+    /// <summary>
+    /// 한 글자 키워드가 가리키는 축 — 뜻풀이 낱말 일치만으로는 닿지 않거나 엉뚱한 축에 닿는 흔한 말. 여기 있으면 이 표만 본다(빈 배열 = 어느 축도 아님).
+    /// '달'·'별'은 축 어휘에 없고, '길'·'손'·'숨'·'풀'은 두 글자 말(손길·숨결·수풀) 속에만 있으며, '비'는 비가 아니라 '비춤'·'비워'에 걸렸다.
+    /// '집'은 '집 앞 뜰'(초목)에, '참'은 洌 '맑고 참(차갑다)'(물)에, '티'는 澄 '티 없이 맑음'(물)에 낱말로도 걸려 여기서 바로잡는다.
+    /// </summary>
+    public static readonly Dictionary<string, string[]> OneSyllableKeywordAxes = new(StringComparer.Ordinal)
+    {
+        ["달"] = new[] { "LIGHT" },
+        ["별"] = new[] { "LIGHT" },
+        ["비"] = new[] { "WATER" },
+        ["풀"] = new[] { "WOOD" },
+        ["손"] = new[] { "CRAFT" },
+        ["길"] = new[] { "LINK" },
+        ["숨"] = new[] { "CALM" },
+        ["집"] = new[] { "EARTH" },
+        ["참"] = System.Array.Empty<string>(),
+        ["티"] = System.Array.Empty<string>(),
     };
 
     /// <summary>업종 목록 (프론트 셀렉트 구성용)</summary>

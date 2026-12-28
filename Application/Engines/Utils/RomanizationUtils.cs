@@ -210,29 +210,55 @@ public static class RomanizationUtils
         ["ㅌ"] = "t", ["ㅍ"] = "p", ["ㅎ"] = "t",
     };
 
+    /// <summary>모음 앞 받침 — 넘어가는 소리는 초성 글자로. ㅇ은 넘어가지 않고(ng) ㅎ은 소리가 나지 않는다. 겹받침은 뒤 자음만 넘어간다</summary>
+    private static readonly Dictionary<string, string> RomanLinkedFinal = new()
+    {
+        [""] = "", ["ㄱ"] = "g", ["ㄲ"] = "kk", ["ㄳ"] = "ks", ["ㄴ"] = "n",
+        ["ㄵ"] = "nj", ["ㄶ"] = "n", ["ㄷ"] = "d", ["ㄹ"] = "r", ["ㄺ"] = "lg",
+        ["ㄻ"] = "lm", ["ㄼ"] = "lb", ["ㄽ"] = "ls", ["ㄾ"] = "lt", ["ㄿ"] = "lp",
+        ["ㅀ"] = "r", ["ㅁ"] = "m", ["ㅂ"] = "b", ["ㅄ"] = "ps", ["ㅅ"] = "s",
+        ["ㅆ"] = "ss", ["ㅇ"] = "ng", ["ㅈ"] = "j", ["ㅊ"] = "ch", ["ㅋ"] = "k",
+        ["ㅌ"] = "t", ["ㅍ"] = "p", ["ㅎ"] = "",
+    };
+
     /// <summary>
     /// 한글 상호를 로마자로 표기한다 (첫 글자 대문자).
     /// 음절 간 자음동화는 적용하지 않는다 — 상표·도메인 표기는 철자를 그대로 살리는
     /// 관행이 일반적이고, 원 한글을 되짚기도 쉽다.
-    /// 예) 온담 → Ondam / 한결 → Hangyeol
+    /// 다만 받침 뒤에 모음이 오면 넘어가는 소리로 적는다(이어 적기 — 로마자 표기법이 모음 앞 ㄱ·ㄷ·ㅂ을 g·d·b, ㄹ을 r로 적는다).
+    /// 옛 표기는 받침 자리 글자를 그대로 써 맺음담이 Maeteumdam(매틈담)이었다(2026-12-28). ㄹㄹ은 ll, 'ㄷ·ㅌ + 이'는 구개음화(해돋이 → Haedoji).
+    /// 예) 온담 → Ondam / 한결 → Hangyeol / 이삭온 → Isagon / 맺음담 → Maejeumdam
     /// </summary>
     public static string ToRoman(string hangul)
     {
         if (string.IsNullOrWhiteSpace(hangul)) return string.Empty;
 
         var sb = new StringBuilder();
-        foreach (var ch in hangul)
+        var previousFinal = ""; // 앞 음절의 받침 (한글이 아니거나 받침이 없으면 빈 값)
+        for (int i = 0; i < hangul.Length; i++)
         {
+            var ch = hangul[i];
             var (init, vowel, final) = KoreanUtils.Decompose(ch);
             if (string.IsNullOrEmpty(vowel))
             {
                 // 한글이 아닌 문자는 그대로 (영문 조어에 섞인 경우)
                 sb.Append(ch);
+                previousFinal = "";
                 continue;
             }
-            sb.Append(RomanInitial.GetValueOrDefault(init, ""));
+            sb.Append(init == "ㄹ" && previousFinal == "ㄹ" ? "l" : RomanInitial.GetValueOrDefault(init, ""));
             sb.Append(RomanVowel.GetValueOrDefault(vowel, ""));
-            sb.Append(RomanFinal.GetValueOrDefault(final, ""));
+
+            var (nextInit, nextVowel, _) = i + 1 < hangul.Length ? KoreanUtils.Decompose(hangul[i + 1]) : ("", "", "");
+            bool beforeVowel = nextInit == "ㅇ" && !string.IsNullOrEmpty(nextVowel);
+            sb.Append((beforeVowel, final, nextVowel) switch
+            {
+                (true, "ㄷ", "ㅣ") => "j",
+                (true, "ㅌ", "ㅣ") => "ch",
+                (true, _, _) => RomanLinkedFinal.GetValueOrDefault(final, ""),
+                _ => RomanFinal.GetValueOrDefault(final, ""),
+            });
+            previousFinal = final;
         }
 
         var result = sb.ToString();

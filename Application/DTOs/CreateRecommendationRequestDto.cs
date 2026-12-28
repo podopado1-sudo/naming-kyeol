@@ -52,7 +52,7 @@ public class CreateRecommendationRequestDto
     [StringLength(1, ErrorMessage = "선호 오행은 木·火·土·金·水 중 한 글자여야 합니다.")] public string? PreferredFiveElement { get; set; }
 
     /// <summary>
-    /// 의미 선호 키워드 (예: ["지혜", "용기", "맑음"]). 최대 10개.
+    /// 의미 선호 키워드 (예: ["지혜", "용기", "맑음"]). 최대 10개, 각 30자 이내(컨트롤러가 본다 — MeaningKeywordHanja.LengthProblem).
     /// 한자의 Meaning/CategoryTags와 매칭되는 후보에 가산점 부여.
     /// </summary>
     [MaxLength(10, ErrorMessage = "선호 의미 키워드는 최대 10개입니다.")] public List<string>? PreferredMeanings { get; set; }

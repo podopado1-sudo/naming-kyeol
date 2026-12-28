@@ -189,7 +189,10 @@ export function CompanyNameCard({
             {p.reading && p.reading !== p.symbol && (
               <span className="ml-1 text-text-3">{p.reading}</span>
             )}
-            <span className="ml-1.5 text-text-3">· {p.meaning}</span>
+            {/* 뜻이 표기와 같은 어미(빛 '빛'·길 '길')는 되풀이하지 않는다 */}
+            {p.meaning && p.meaning !== p.symbol && (
+              <span className="ml-1.5 text-text-3">· {p.meaning}</span>
+            )}
           </li>
         ))}
       </ul>

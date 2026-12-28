@@ -1337,6 +1337,8 @@ public class CompanyNamingEngineTests
     [InlineData("메세나")] // 문화예술 후원 활동
     [InlineData("리본")]   // ribbon
     [InlineData("테라")]   // 맥주 상표 · 테라·루나 사태
+    [InlineData("그라티스")] // gratis — '공짜로'(2026-12-28)
+    [InlineData("노비스")] // novice — 초보와 같은 소리(2026-12-28)
     public void BlockedNames_ReviewedTransliterationsStayBlocked(string name)
     {
         // 2026-10-21 검토 BCF-4 — 차단한 자리에 같은 부류(한국어 활용형·사전어로 읽히는 음차)가 다음 순번으로 올라왔다.

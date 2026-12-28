@@ -65,6 +65,9 @@ const HERO_SUBLINES = [
 
 /** 스토리 키워드 글자 수 — 백엔드 SmartRecommendationRequestDto.StoryKeyword 의 StringLength(50) */
 const STORY_KEYWORD_MAX = 50;
+/** 담고 싶은 의미 — 낱말 수와 낱말 하나의 길이 상한 */
+const MEANING_MAX_COUNT = 10;
+const MEANING_MAX_LENGTH = 30;
 /** 부모 이름 칸(성 포함 한 칸)의 글자 수 — 서버의 부모 성 2 + 부모 이름 10 */
 const PARENT_FULL_NAME_MAX_LENGTH = 12;
 /** '추가 옵션' 접기 칸의 값 */
@@ -720,6 +723,18 @@ function SearchBody({
       return;
     }
 
+    // 담고 싶은 의미 — 낱말 10개·낱말마다 30자(서버 SmartRecommendationRequestDto·MeaningKeywordHanja 와 같은 수)
+    const meanings = preferredMeaningsInput.split(/[,\s]+/).filter((s) => s.length > 0);
+    if (meanings.length > MEANING_MAX_COUNT || meanings.some((s) => s.length > MEANING_MAX_LENGTH)) {
+      toast.error(
+        meanings.length > MEANING_MAX_COUNT
+          ? `담고 싶은 의미는 낱말 ${MEANING_MAX_COUNT}개까지 넣을 수 있어요.`
+          : `담고 싶은 의미는 낱말마다 ${MEANING_MAX_LENGTH}자 이내로 입력해 주세요.`
+      );
+      focusField("preferredMeanings");
+      return;
+    }
+
     setStartedFromHome(fromHome);
     setFailure(null);
     setLoading(true);
@@ -768,13 +783,7 @@ function SearchBody({
             ? requiredCharPosition
             : undefined,
         requiredHanja: reqHanja || undefined,
-        preferredMeanings: (() => {
-          const parsed = preferredMeaningsInput
-            .split(/[,\s]+/)
-            .map((s) => s.trim())
-            .filter((s) => s.length > 0);
-          return parsed.length > 0 ? parsed : undefined;
-        })(),
+        preferredMeanings: meanings.length > 0 ? meanings : undefined,
       };
       const query: SubmittedQuery = {
         lastName: ln,
@@ -1272,10 +1281,11 @@ function SearchIntro() {
         </h2>
         <p>
           성씨와 생년월일을 넣으면 한자 이름·순우리말·3글자·창의적 작명 후보를
-          탭으로 나눠 한 번에 보여드려요. 한자 이름은 성씨와 이어 부를 때의 발음과
-          리듬, 어느 세대에도 어색하지 않은지, 한자의 뜻을 보는 미학 점수로 먼저
-          고르고, 출생 정보로 계산한 오행 조화 점수는 보조로 더해요(종합 = 미학
-          70% + 조화 30%).
+          탭으로 나눠 한 번에 보여드려요. 한자 이름은 성씨와 이어지는 소리까지 보고
+          후보를 모은 뒤, 이름 글자의 발음과 리듬, 어느 세대에도 어색하지 않은지, 그
+          소리로 쓸 수 있는 한자의 뜻을 보는 미학 점수로 먼저 고르고, 출생 정보로
+          계산한 오행 조화 점수는 보조로 더해요(종합 = 미학 70% + 조화 30%). 미학
+          점수에서 성씨는 부정 연상과 복성·흔하지 않은 성씨의 리듬 보정에만 들어가요.
         </p>
         <p>
           사주는 이름을 만드는 출발점이 아니라, 미학으로 고른 후보의 순서와 한자

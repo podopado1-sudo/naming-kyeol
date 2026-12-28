@@ -77,6 +77,18 @@ public static class MeaningKeywordHanja
         ["산"] = new[] { "嵌" },
     };
 
+    /// <summary>키워드 하나의 최대 길이 — 요청 DTO 의 [MaxLength]·[StringLength] 는 목록의 원소를 보지 않아 컨트롤러가 <see cref="LengthProblem"/> 로 막는다</summary>
+    public const int MaxKeywordLength = 30;
+
+    /// <summary>
+    /// 너무 긴 키워드가 있으면 돌려줄 문장, 없으면 null. 뜻 찾기는 키워드의 활용형을 사전 글자마다 견주므로,
+    /// 길이를 막지 않으면 긴 글 하나(본문 상한까지)로 계산이 길어진다(2026-12-28).
+    /// </summary>
+    public static string? LengthProblem(IEnumerable<string?>? keywords)
+        => keywords != null && keywords.Any(k => (k ?? string.Empty).Trim().Length > MaxKeywordLength)
+            ? $"담고 싶은 의미는 낱말마다 {MaxKeywordLength}자 이내로 입력해 주세요."
+            : null;
+
     // '다'로 끝나지만 용언이 아닌 낱말 — 어간 규칙을 쓰면 바다 → '발'이 맞는다
     private static readonly HashSet<string> NounsEndingInDa = new(StringComparer.Ordinal) { "바다" };
 
@@ -102,7 +114,7 @@ public static class MeaningKeywordHanja
             var keyword = (raw ?? string.Empty).Trim();
             if (keyword.Length == 0) continue;
             var found = new List<(MeaningKeywordMatch m, bool direct)>();
-            var words = WordsFor(keyword).ToList();
+            var words = WordsFor(keyword).Select(w => (word: w, forms: WordForms(w))).ToList(); // 활용형은 키워드마다 한 번만 만든다
             foreach (var h in pool)
             {
                 foreach (var syllable in HanjaInput.AcceptedSyllables(h))
@@ -111,7 +123,7 @@ public static class MeaningKeywordHanja
                     // 그 음절로 읽는 훈(카드 뜻 줄 RecommendationService.BuildCardMeaning 과 같은 HanjaData.GlossForReading)에 낱말이 있어야 한다 —
                     // 다른 독음의 훈으로 맞추면 카드에는 엉뚱한 훈이 보인다(番 '차례 번'·瑩 '의혹할 형'·旼 '화할 민' 이 '용기'·'맑음'·'하늘'로 잡혔다)
                     var gloss = HanjaData.GlossForReading(h.Meaning, syllable);
-                    if (!words.Any(w => MatchesWord(h, gloss, w))) continue;
+                    if (!words.Any(w => MatchesWord(h, gloss, w.word, w.forms))) continue;
                     found.Add((new MeaningKeywordMatch(keyword, syllable, h, gloss), syllable == h.Reading));
                 }
             }
@@ -190,11 +202,10 @@ public static class MeaningKeywordHanja
     }
 
     /// <summary>음절의 훈 조각(<paramref name="gloss"/>)에 낱말이 있는가 — 뜻 갈래 표의 낱말은 표의 글자만, 제외 표의 글자는 빼고, 훈이 '… 이름'인 조각은 보지 않는다.</summary>
-    private static bool MatchesWord(HanjaInfo h, string gloss, string word)
+    private static bool MatchesWord(HanjaInfo h, string gloss, string word, HashSet<string> forms)
     {
         if (SenseHanja.TryGetValue(word, out var only) && !only.Contains(h.Character)) return false;
         if (SenseExcluded.TryGetValue(word, out var ex) && ex.Contains(h.Character)) return false;
-        var forms = WordForms(word);
         foreach (var hun in HunParts(gloss))
         {
             if (hun.EndsWith("이름", StringComparison.Ordinal)) continue;

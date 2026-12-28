@@ -278,7 +278,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     {
         if (GenericWordIn(keyword, profile, hanjaTyped) != null)
             return true;
-        if (CompanyNamingData.ClicheParts.Any(w => keyword.Contains(w, StringComparison.Ordinal)))
+        if (ClichePartOf(keyword) != null)
             return true;
         if (!skipForbidden && ForbiddenPartOf(keyword) != null)
             return true;
@@ -349,16 +349,54 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     }
 
     /// <summary>
-    /// 키워드와 겹치는 업종 일반어 (없으면 null). 한글 키워드는 양방향(커피·'카'⊂카페)으로 본다.
-    /// 한자 키워드는 독음이 일반어를 통째로 품을 때만 본다(美容→미용) — 독음 한 음절이 일반어 안에
-    /// 들었다고 일반어로 몰면 '美'(미)가 "뷰티 · 미용 일반어예요"가 됐다(2026-10-21 검토).
+    /// 키워드가 업종어인지 — 걸린 업종어 가운데 가장 긴 것 (없으면 null). 목록은 <see cref="CompanyNamingData.IndustryProfile.RefusedKeywordWords"/>.
+    ///   두 글자 이상 업종어: 키워드가 그 말과 같거나 통째로 품을 때 (맛있는김밥 ⊃ 김밥)
+    ///   한 글자 업종어: 키워드가 그 글자 하나일 때. 펫·샵·팜처럼 붙여 쓰는 외래어는 낱말 처음이나 끝에 와도 본다 (펫샵·북샵·스마트팜),
+    ///   몰·룩은 세 글자부터 끝에서만 (키즈몰·데일리룩 — 일몰·얼룩은 다른 낱말)
+    ///   업종어를 글자로만 품은 다른 낱말(자수정·은행잎·스타일)은 그 자리를 빼고 본다 — <see cref="CompanyNamingData.NotIndustryWords"/>
+    ///   한글이 아닌 라벨(IT): 대소문자만 다른 같은 말일 때
+    /// 거꾸로(업종어 안에 키워드가 든 경우)는 보지 않는다 — '집'(맛집)·'산'(농산)·'물'(동물)·'아이'(아이티)와 '빈티지'(빈)·'다짐'(짐)을
+    /// "… 일반어예요"라고 틀리게 거절했다(2026-12-28). 정말 막을 한 글자(맛·밥·빵·카·미)는 목록에 따로 있다.
+    /// 한자 키워드는 독음이 두 글자 이상 업종어를 품을 때만 본다(美容 → 미용) — '美'(미)·'獨'(독)은 업종어가 아니다(2026-10-21 검토).
     /// </summary>
     private static string? GenericWordIn(string keyword, CompanyNamingData.IndustryProfile profile, bool hanjaTyped)
+        => GenericWordIn(keyword, profile.RefusedKeywordWords, profile, hanjaTyped);
+
+    /// <summary>
+    /// 완성된 이름에 든 업종 일반어 (없으면 null) — 식별력 감점과 카드 주의 문장이 함께 쓴다. 키워드 판정과 같은 규칙이라
+    /// 받아 준 말('빈티지')을 카드가 다시 "'빈'은 일반어예요"라고 하지 않는다(2026-12-28 — 키워드 판정만 고쳤을 때 틀린 이유가 카드로 옮겨 갔다).
+    /// </summary>
+    private static string? GenericPartOf(string name, CompanyNamingData.IndustryProfile profile)
+        => GenericWordIn(name, profile.GenericWords, profile, hanjaTyped: false);
+
+    private static string? GenericWordIn(string text, IReadOnlyList<string> words, CompanyNamingData.IndustryProfile profile, bool hanjaTyped)
     {
-        return profile.GenericWords.FirstOrDefault(w =>
-            keyword.Contains(w, StringComparison.Ordinal)
-            || (!hanjaTyped && w.Contains(keyword, StringComparison.Ordinal)));
+        var keyword = text;
+        foreach (var other in CompanyNamingData.NotIndustryWords)
+        {
+            if (keyword.Contains(other, StringComparison.Ordinal) && !profile.RefusedKeywordWords.Contains(other))
+                keyword = keyword.Replace(other, new string(' ', other.Length), StringComparison.Ordinal);
+        }
+
+        return LongestOf(words.Where(w =>
+        {
+            if (!w.All(IsHangulSyllable)) return string.Equals(keyword, w, StringComparison.OrdinalIgnoreCase);
+            if (w.Length >= 2) return keyword.Contains(w, StringComparison.Ordinal);
+            if (hanjaTyped) return false;
+            return keyword == w
+                || (CompanyNamingData.OneSyllableAtStart.Contains(w) && keyword.StartsWith(w, StringComparison.Ordinal))
+                || (CompanyNamingData.OneSyllableAtEnd.Contains(w) && keyword.EndsWith(w, StringComparison.Ordinal))
+                || (keyword.Length >= 3 && CompanyNamingData.OneSyllableAtEndOfLong.Contains(w) && keyword.EndsWith(w, StringComparison.Ordinal));
+        }));
     }
+
+    /// <summary>키워드에 든 상투어 가운데 가장 긴 것 (없으면 null) — '스마트'를 '마트' 때문이라고 말하지 않게</summary>
+    private static string? ClichePartOf(string text)
+        => LongestOf(CompanyNamingData.ClicheParts.Where(w => text.Contains(w, StringComparison.Ordinal)));
+
+    /// <summary>걸린 말이 여럿이면 가장 긴 것, 길이가 같으면 가나다순 — HashSet 열거 순서에 안내 문구가 흔들리지 않게</summary>
+    private static string? LongestOf(IEnumerable<string> words)
+        => words.OrderByDescending(w => w.Length).ThenBy(w => w, StringComparer.Ordinal).FirstOrDefault();
 
     /// <summary>
     /// 키워드 어근에 든 금칙어 (없으면 null).
@@ -376,12 +414,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         var root = ClipKeywordRoot(keyword)?.Text;
         if (root == null) return null;
 
-        // 여러 개가 걸리면 가장 긴 것을 말한다 — HashSet 열거 순서에 안내 문구가 흔들리지 않게
-        return ForbiddenWordData.ForbiddenWords
-            .Where(w => root.Contains(w, StringComparison.Ordinal))
-            .OrderByDescending(w => w.Length)
-            .ThenBy(w => w, StringComparer.Ordinal)
-            .FirstOrDefault();
+        return LongestOf(ForbiddenWordData.ForbiddenWords.Where(w => root.Contains(w, StringComparison.Ordinal)));
     }
 
     /// <summary>
@@ -768,19 +801,19 @@ public class CompanyNamingEngine : ICompanyNamingEngine
             var thisWordTopic = part.Origin == null ? "이 키워드는" : "이 부분은";
 
             var generic = GenericWordIn(norm, profile, hanjaTyped);
-            if (generic != null)
+            var cliche = ClichePartOf(norm);
+            // 업종어가 더 긴 상투어의 조각이면 상투어로 말한다 — 소매 업종의 '스마트'는 '마트'가 아니다
+            if (generic != null && !(cliche != null && cliche.Length > generic.Length && cliche.Contains(generic, StringComparison.Ordinal)))
             {
                 notices.Add($"{topic} {profile.Label} 일반어예요. 상호에 그대로 넣으면 상표 등록이 어렵고 " +
                             "검색에서도 같은 업종 상호에 묻히기 때문에 이름에는 쓰지 않았어요.");
                 continue;
             }
 
-            var cliche = CompanyNamingData.ClicheParts.FirstOrDefault(
-                w => norm.Contains(w, StringComparison.Ordinal));
             if (cliche != null)
             {
-                notices.Add($"{label}에 든 '{cliche}'{KoreanUtils.EunNeun(cliche)} 상호에 매우 흔히 쓰이는 말이라 " +
-                            "기억에 남기 어려워 이름에는 쓰지 않았어요.");
+                var clicheTopic = cliche == norm ? topic : $"{label}에 든 '{cliche}'{KoreanUtils.EunNeun(cliche)}";
+                notices.Add($"{clicheTopic} 상호에 매우 흔히 쓰이는 말이라 기억에 남기 어려워 이름에는 쓰지 않았어요.");
                 continue;
             }
 
@@ -915,9 +948,23 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// 카페 키워드 '마음'이 12개 중 7개를 '슬기 · 앎' 축으로 뒤집었고(2026-10-21 감사), 그렇다고
     /// 통째로 빼자 '꽃'(flor)·'바다'(mare)·'산'(monte)·'기술'(tecna)처럼 뜻풀이로만 축에 닿던
     /// 흔한 키워드가 축을 못 움직였다(2026-10-21 검토). mente의 뜻풀이는 '생각하는 힘'으로 바꿨다.
+    ///
+    /// 한 글자 키워드는 라벨·뜻풀이를 낱말로 나눠 같은 말이 있을 때만 맞는다 — 부분일치였을 때 '달'이 '깨달음'에,
+    /// '힘'이 '익힘'에, '배'가 '배움'에 걸려 카페 '달'의 1~3위가 모두 '슬기 · 앎' 이름이었다(2026-12-28).
+    /// 낱말로는 닿지 않는 흔한 말(달·별·길 …)은 <see cref="CompanyNamingData.OneSyllableKeywordAxes"/> 표가 정한다.
     /// </summary>
     private static bool AxisMatchesKeyword(CompanyNamingData.MeaningAxis axis, string keyword)
     {
+        if (keyword.Length == 1)
+        {
+            if (CompanyNamingData.OneSyllableKeywordAxes.TryGetValue(keyword, out var axisKeys))
+                return Array.IndexOf(axisKeys, axis.Key) >= 0;
+            return HasWord(axis.Label, keyword)
+                || axis.Hanja.Any(h => h.Reading == keyword || HasWord(h.Meaning, keyword))
+                || axis.Korean.Any(k => k.Text == keyword || HasWord(k.Meaning, keyword))
+                || axis.Latin.Any(l => l.Meaning == keyword);
+        }
+
         if (axis.Label.Contains(keyword, StringComparison.Ordinal)) return true;
         if (axis.Hanja.Any(h => h.Meaning.Contains(keyword, StringComparison.Ordinal))) return true;
         // '청' 한 글자로도 淸의 축이 잡히게 한다 (한글로 친 독음)
@@ -927,6 +974,12 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         if (axis.Latin.Any(l => l.Meaning == keyword)) return true;
         return false;
     }
+
+    /// <summary>글을 공백·쉼표·가운뎃점으로 나눈 낱말 가운데 word 와 같은 것이 있는지</summary>
+    private static bool HasWord(string text, string word)
+        => text.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries).Contains(word, StringComparer.Ordinal);
+
+    private static readonly char[] WordSeparators = { ' ', ',', '·' };
 
     // ============================================================
     // 생성 — 한자 조합
@@ -1038,13 +1091,16 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                 {
                     Name = name,
                     Style = "pure-korean",
-                    StyleLabel = "순우리말",
+                    // 넣은 말은 한자어('정성')·외래어('로봇')일 수 있어 '순우리말'이라고 하지 않는다. Style 은 결 배분·칩 색에 쓰는 코드라 그대로 둔다
+                    StyleLabel = "넣은 말 + 우리말",
                     Parts = new()
                     {
                         new CompanyNamePart { Symbol = root, Reading = root, Meaning = "담고 싶은 말" },
                         new CompanyNamePart { Symbol = b.Text, Reading = b.Text, Meaning = b.Meaning },
                     },
-                    Meaning = $"'{root}'{KoreanUtils.IGa(root)} {CompanyNamingData.AxisTailPhrase.GetValueOrDefault(keyB, "머무는 곳")}",
+                    // 주격 조사를 붙이지 않는다 — '맛있는'·'따뜻'처럼 명사가 아닌 말이 오면 "'맛있는'이 맞이하는 곳"이 된다
+                    Meaning = $"'{root}'{(KoreanUtils.HasFinalConsonant(root[^1]) ? "이라는" : "라는")} 말을 담아 " +
+                              CompanyNamingData.AxisTailPhrase.GetValueOrDefault(keyB, "머무는 곳"),
                     Romanization = RomanizationUtils.ToRoman(name),
                 };
                 sink.Add(candidate);
@@ -1182,7 +1238,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                     StyleLabel = "영문 조어",
                     Parts = new()
                     {
-                        new CompanyNamePart { Symbol = root.Text, Reading = name, Meaning = root.Meaning },
+                        // 어근의 읽기는 비운다 — 이름 전체를 넣어 'nova 노벤'이라고 나왔다
+                        new CompanyNamePart { Symbol = root.Text, Reading = "", Meaning = root.Meaning },
                         new CompanyNamePart { Symbol = "-" + suffix, Reading = "", Meaning = "브랜드 어미" },
                     },
                     Meaning = ComposeMeaning(key, key),
@@ -1374,7 +1431,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     {
         double score = 25;
 
-        if (profile.GenericWords.Any(w => c.Name.Contains(w, StringComparison.Ordinal)))
+        if (GenericPartOf(c.Name, profile) != null)
             score -= 12;
 
         if (CompanyNamingData.ClicheParts.Any(w => c.Name.Contains(w, StringComparison.Ordinal)))
@@ -1452,7 +1509,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         {
             "hanja" => $"{WithGloss(c.Parts[0])} + {WithGloss(tail)}{KoreanUtils.EulReul(tail.Reading)} 붙여 만든 상호예요.",
             "pure-korean" => $"{WithGloss(c.Parts[0])} + {WithGloss(tail)}{KoreanUtils.EulReul(tail.Symbol)} 이은 순우리말 합성어예요.",
-            _ => $"라틴 어근 {WithGloss(c.Parts[0])}에 어미 {tail.Symbol}{KoreanUtils.EulReul(RomanizationUtils.ToHangul(tail.Symbol))} 붙인 조어예요.",
+            // 어근에는 이탈리아어(dolce·lago)·그리스어에서 온 꼴(tecna)도 있어 '라틴어'라고 못 박지 않는다
+            _ => $"라틴어 계열 어근 {WithGloss(c.Parts[0])}에 어미 {tail.Symbol}{KoreanUtils.EulReul(RomanizationUtils.ToHangul(tail.Symbol))} 붙인 조어예요.",
         };
         c.Reasons.Add(composition);
 
@@ -1484,7 +1542,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                 : $"'{axisLabelA}'{KoreanUtils.GwaWa(axisLabelA)} '{axisLabelB}' 결을 함께 담은 이름이에요.");
 
         // --- 주의사항 ---
-        var generic = profile.GenericWords.FirstOrDefault(w => c.Name.Contains(w, StringComparison.Ordinal));
+        var generic = GenericPartOf(c.Name, profile);
         if (generic != null)
             c.Cautions.Add($"'{generic}'은(는) {profile.Label} 일반어예요. 상표 등록이 까다롭고 검색에서도 같은 업종 상호에 묻히기 쉬워요.");
 
