@@ -178,6 +178,12 @@ public sealed class ApiHostFactory : WebApplicationFactory<Program>
     private const string DatabaseUrlVar = "DATABASE_URL";
     private const string ConnectionVar = "ConnectionStrings__DefaultConnection";
 
+    /// <summary>
+    /// DB 주소를 프로세스 공용 환경변수로 넘기므로 서버는 한 번에 하나씩 띄운다 — 다른 클래스의 테스트가 함께 띄우면 남의 DB 를 잡아
+    /// 사용 통계 기록이 섞였다(2026-12-28 — UsageEvent_Http_… 에 'evaluate' 8건)
+    /// </summary>
+    internal static readonly object StartLock = new();
+
     private readonly string _environment;
     private readonly Action<IServiceCollection>? _services;
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"nameform-api-test-{Guid.NewGuid():N}.db");
@@ -186,18 +192,21 @@ public sealed class ApiHostFactory : WebApplicationFactory<Program>
     {
         _environment = environment;
         _services = services;
-        var savedDatabaseUrl = Environment.GetEnvironmentVariable(DatabaseUrlVar);
-        var savedConnection = Environment.GetEnvironmentVariable(ConnectionVar);
-        try
+        lock (StartLock)
         {
-            Environment.SetEnvironmentVariable(DatabaseUrlVar, null);
-            Environment.SetEnvironmentVariable(ConnectionVar, $"Data Source={_dbPath}");
-            _ = Server;
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(DatabaseUrlVar, savedDatabaseUrl);
-            Environment.SetEnvironmentVariable(ConnectionVar, savedConnection);
+            var savedDatabaseUrl = Environment.GetEnvironmentVariable(DatabaseUrlVar);
+            var savedConnection = Environment.GetEnvironmentVariable(ConnectionVar);
+            try
+            {
+                Environment.SetEnvironmentVariable(DatabaseUrlVar, null);
+                Environment.SetEnvironmentVariable(ConnectionVar, $"Data Source={_dbPath}");
+                _ = Server;
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(DatabaseUrlVar, savedDatabaseUrl);
+                Environment.SetEnvironmentVariable(ConnectionVar, savedConnection);
+            }
         }
     }
 

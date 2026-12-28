@@ -130,18 +130,21 @@ public sealed class RateLimitAppFactory : WebApplicationFactory<Program>
 
     public RateLimitAppFactory()
     {
-        var savedDatabaseUrl = Environment.GetEnvironmentVariable(DatabaseUrlVar);
-        var savedConnection = Environment.GetEnvironmentVariable(ConnectionVar);
-        try
+        lock (ApiHostFactory.StartLock) // 같은 환경변수를 쓰는 테스트 서버끼리 한 번에 하나씩
         {
-            Environment.SetEnvironmentVariable(DatabaseUrlVar, null);
-            Environment.SetEnvironmentVariable(ConnectionVar, $"Data Source={_dbPath}");
-            _ = Server; // 여기서 Program.cs 가 끝까지 돈다(환경변수를 읽는 시점)
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(DatabaseUrlVar, savedDatabaseUrl);
-            Environment.SetEnvironmentVariable(ConnectionVar, savedConnection);
+            var savedDatabaseUrl = Environment.GetEnvironmentVariable(DatabaseUrlVar);
+            var savedConnection = Environment.GetEnvironmentVariable(ConnectionVar);
+            try
+            {
+                Environment.SetEnvironmentVariable(DatabaseUrlVar, null);
+                Environment.SetEnvironmentVariable(ConnectionVar, $"Data Source={_dbPath}");
+                _ = Server; // 여기서 Program.cs 가 끝까지 돈다(환경변수를 읽는 시점)
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(DatabaseUrlVar, savedDatabaseUrl);
+                Environment.SetEnvironmentVariable(ConnectionVar, savedConnection);
+            }
         }
     }
 
