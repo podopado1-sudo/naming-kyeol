@@ -37,6 +37,7 @@ import {
 } from "@/lib/hanja-seo";
 import { adBoundaryPrefetch } from "@/lib/ad-scope";
 import { evaluatePickHref } from "@/lib/hanja-pick";
+import { charTitle } from "@/lib/hanja-title";
 import { josa } from "@/lib/josa";
 import { NAME_PICK_READINGS } from "@/lib/name-seo";
 import { isNameUsableRecord, noHanjaSyllableNote } from "@/lib/no-hanja";
@@ -131,8 +132,8 @@ export async function generateMetadata({
   const { char } = resolved;
   const record = getHanja(char)!;
   const meaning = record.m!.split("/").join(" · ");
-  // 제목 틀은 바꾸지 않는다(계획 §7-1). 메타 설명은 '오행 X' → '자원오행 X(부수 Y)'(계획 §4-2)
-  const title = `${char}(${record.r.join("·")}) — 뜻·획수·오행`;
+  // 제목 틀은 바꾸지 않는다(계획 §7-1) — 40자만 괄호에 훈까지 적는다(lib/hanja-title.ts). 메타 설명은 '오행 X' → '자원오행 X(부수 Y)'(계획 §4-2)
+  const title = charTitle(char);
   // 예외 적용(X — 간지·문헌·실무 예외표)은 값이 부수에서 나오지 않으니 그 사실을 괄호에 함께 적는다(甲 木(부수 田 · 예외 적용))
   const radicalPart = record.radical_char
     ? `(부수 ${record.radical_char}${record.g === "X" ? " · 예외 적용" : ""})`

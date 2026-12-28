@@ -1186,7 +1186,8 @@ test("검색 유입 보호 — /hanja·/name 의 title·description·h1 틀과 �
   );
   assert.ok(flat(slug).includes("이름에 쓰는 &lsquo;{reading}&rsquo; 한자 {chars.length}자 </h1>"));
   // 글자 상세
-  assert.ok(slug.includes('const title = `${char}(${record.r.join("·")}) — 뜻·획수·오행`;'));
+  // 제목은 lib/hanja-title.ts 한 곳에서 — 40자 밖의 글자는 옛 틀 그대로인지 tests/hanja-title-1228.test.mjs 가 전수로 본다
+  assert.ok(slug.includes("const title = charTitle(char);"));
   assert.ok(flat(slug).includes("}. 이름에 쓰일 때의 의미와 함께 쓰기 좋은 글자를 확인하세요.`;"));
   assert.ok(flat(slug).includes('{char}{" "} <span className="font-normal text-text-2"> ({meaningParts[0]}) </span> </h1>'));
   assert.equal([...code(slug).matchAll(/<h1\b/g)].length, 2);
