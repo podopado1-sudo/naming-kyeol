@@ -965,7 +965,7 @@ export function Hero({
                         setEvalQuery(e.target.value);
                         if (evalError) setEvalError(null);
                       }}
-                      placeholder="예: 김서준"
+                      placeholder="예: 김서준·金瑞俊"
                       autoComplete="off"
                       aria-required="true"
                       aria-invalid={
@@ -1179,7 +1179,7 @@ export function Hero({
                   }}
                 >
                   {!evalQuery.trim() ? (
-                    "평가할 이름(예: 김서준)을 입력하세요."
+                    "평가할 이름을 한글이나 한자로 입력하세요(예: 김서준, 金瑞俊)."
                   ) : (
                     <>
                       <div>

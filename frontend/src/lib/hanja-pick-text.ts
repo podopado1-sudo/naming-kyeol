@@ -18,7 +18,7 @@ import { noHanjaSyllableNote } from "./no-hanja";
 // ============================================================
 
 /** 이름을 넣기 전의 안내 — 첫 HTML 에 실린다 */
-export const SLOTS_EMPTY_GUIDE = "이름을 넣으면 음절마다 한자 칸이 생겨요. 한자는 고르지 않아도 됩니다.";
+export const SLOTS_EMPTY_GUIDE = "한글로 넣어도, 金瑞潤처럼 한자로 넣어도 됩니다. 한글로 넣으면 음절마다 한자 칸이 생기고, 한자는 고르지 않아도 돼요.";
 /** 칸 줄 머리 */
 export const SLOTS_TITLE = "한자 (선택)";
 export const SLOTS_HINT = "칸을 눌러 고르세요. 고르지 않은 음절은 자동으로 골라요.";

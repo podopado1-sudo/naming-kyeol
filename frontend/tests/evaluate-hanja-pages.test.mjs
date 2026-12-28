@@ -937,9 +937,9 @@ test("설명 글의 사실 — 예로 든 글자의 독음은 음절 파일과 �
     ),
     "두음 문단의 예가 바뀌었다 — 음절 파일로 다시 확인할 것"
   );
-  // 글의 한자는 이 셋뿐이다(다른 글자를 예로 더하면 위 대조에 넣을 것)
+  // 글의 한자는 이 셋과 한자 이름의 예 金瑞潤 뿐이다(다른 글자를 예로 더하면 대조에 넣을 것 — 金瑞潤 이 '김서윤'으로 읽히는지는 fix1228-hanja-entry 가 본다)
   const hanjaInText = [...code(read(...GUIDE)).matchAll(new RegExp(`[${cp(0x3400)}-${cp(0x9fff)}]`, "g"))].map((m) => m[0]).sort();
-  assert.deepEqual(hanjaInText, [li, ryeon, na].sort());
+  assert.deepEqual(hanjaInText, [li, ryeon, na, ..."金瑞潤"].sort());
   // ‘봄’·‘빛’ 은 후보 파일이 없는 음절(칸이 잠긴다)
   const index = pickIndex();
   for (const syllable of ["봄", "빛"]) assert.ok(!(syllable in index.syllables), `${syllable} 음절에 후보 파일이 있다`);
@@ -1207,13 +1207,14 @@ test("검색 유입 보호 — /hanja·/name 의 title·description·h1 틀과 �
   assert.ok(flat(nameSrc).includes("{name}의 발음·미학 점수와 사주 오행 조화가 궁금하신가요?"));
 });
 
-test("sitemap·robots — /evaluate 는 바뀐 날을 자기 lastModified 로(방침·오행 찾기와 같은 배포일), 정적 후보 파일은 수집하지 않게", () => {
+test("sitemap·robots — /evaluate 는 바뀐 날을 자기 lastModified 로, 정적 후보 파일은 수집하지 않게", () => {
   const sitemap = read(...SITEMAP);
   const dateOf = (path) =>
     new RegExp(`\\{ path: "${path}", priority: [\\d.]+, changeFrequency: "\\w+", lastModified: "(\\d{4}-\\d{2}-\\d{2})" \\}`).exec(sitemap)?.[1];
   assert.ok(dateOf("evaluate"), "evaluate 줄에 lastModified 가 없다");
   // 3파(2026-11-26)는 평가·오행 찾기·방침이 한 배포였다. 2026-11-27 방침 5항(광고 스크립트를 싣는 화면)만 따로 고쳐 방침은 그 뒤 날짜다
-  assert.equal(dateOf("evaluate"), dateOf("ohaeng"));
+  // 2026-12-28 평가 화면만 바뀌었다(한자로 넣어도 된다는 안내 — 소개 문장·설명 글)
+  assert.ok(dateOf("evaluate") >= "2026-12-28" && dateOf("ohaeng") >= "2026-11-26");
   assert.ok(dateOf("privacy") >= dateOf("evaluate"), "방침은 평가 화면 배포일 이후(한자 입력 항목을 실은 날 이후)");
   assert.match(sitemap, /\{ path: "evaluate", priority: 0\.8, changeFrequency: "monthly", lastModified: "/);
   const robots = read(...ROBOTS);

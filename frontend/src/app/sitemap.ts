@@ -35,7 +35,7 @@ const ROUTES: Array<{
 
   // 핵심 추천 도구
   { path: "search", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 소개 글 — 미학 점수가 성씨를 보는 범위
-  { path: "evaluate", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-26" }, // 음절별 한자 칸·설명 글 '아기 이름 한자 정하기'·메타(2026-11 한자 입력 — 3파 배포일)
+  { path: "evaluate", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 한자로 넣어도 된다는 안내(2026-12-28). 그 전 2026-11-26: 음절별 한자 칸·설명 글 '아기 이름 한자 정하기'·메타(2026-11 한자 입력 — 3파 배포일)
   { path: "analysis", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 소개 글(미학 점수의 성씨)·메타 설명(출생지 뺌)
 
   // 보조 추천 도구
@@ -53,10 +53,10 @@ const ROUTES: Array<{
   { path: "compare", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-12-16" },
 
   // 상호 작명 (인명과 별도 벌티컬)
-  { path: "company", priority: 0.7, changeFrequency: "monthly" },
+  { path: "company", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 안내 글(넣은 말이 이름에 들어가지 않는 까닭 — 업종어·활용한 꼴)
 
   // 운영 페이지
-  { path: "about", priority: 0.4, changeFrequency: "yearly" },
+  { path: "about", priority: 0.4, changeFrequency: "yearly", lastModified: "2026-12-28" }, // 원칙 카드·설명 '유행 배제' → '유행 이름 감점'(빼는 것은 목록의 일부뿐)
   { path: "contact", priority: 0.4, changeFrequency: "yearly" },
   { path: "privacy", priority: 0.3, changeFrequency: "yearly", lastModified: "2026-12-28" }, // 출생지 항목·오행 찾기 입력값(11-25)·이름 평가의 한자 입력(11-26)·광고 스크립트를 싣는 화면(11-27)·후보 이름 비교(12-16)·리포트 견본 사용 통계(12-28 — 시행일)
 

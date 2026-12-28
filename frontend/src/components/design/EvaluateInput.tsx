@@ -293,7 +293,8 @@ export function EvaluateIntro() {
           lineHeight: 1.65,
         }}
       >
-        아기 이름 한자를 정하는 중이라면 음절마다 인명용 한자를 직접 골라 넣을 수 있어요.{" "}
+        아기 이름 한자를 정하는 중이라면 음절마다 인명용 한자를 직접 골라 넣을 수 있어요. 이미 정한 한자 이름은 金瑞潤처럼
+        한자로 바로 넣어도 됩니다.{" "}
         {/* 같은 화면 맨 아래의 설명 글(app/evaluate/EvaluateHanjaGuide.tsx 의 h2)로 내려간다 — 설계 §9-2·§12-2 */}
         <a
           href="#hanja-guide"
@@ -1013,7 +1014,7 @@ export function EvaluateInputPage({
                 commitSettle({ lastName, firstName: v });
               }}
               onBlur={() => commitSettle({ lastName, firstName })}
-              placeholder="예: 서윤"
+              placeholder="예: 서윤·瑞潤"
               invalid={firstWarning !== null || (firstHasHanja && noticeView?.invalid.name === true)}
               describedBy={hanjaDescribedBy(firstWarning !== null ? firstHintId : undefined, firstHasHanja)}
               ariaLabel="이름"
