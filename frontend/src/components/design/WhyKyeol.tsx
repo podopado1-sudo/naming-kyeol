@@ -30,7 +30,7 @@ const ITEMS: WhyItem[] = [
   {
     key: "principle",
     title: "보수적 기준",
-    copy: "유행과 소망형 표현을 배제하고\n세대 중립성을 우선해 추천합니다.",
+    copy: "유행 이름과 소망형 표현은 점수를 덜고\n세대 중립성을 우선해 추천합니다.",
     icon: <ShieldCheck {...ICON_PROPS} />,
   },
 ];

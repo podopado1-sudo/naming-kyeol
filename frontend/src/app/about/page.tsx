@@ -8,13 +8,13 @@ import { AdsenseLoader } from "@/components/AdsenseLoader";
 export const metadata: Metadata = {
   title: "서비스 소개 — 이름의 결을 만든 이유",
   description:
-    "이름의 결은 미학 우선·사전 충실형 한자·유행 배제·투명한 알고리즘 네 가지 원칙으로 한국어 이름을 추천합니다. 9,105자 한자 사전과 미학 70% + 조화 30% 공식으로 만든 이유를 소개합니다.",
+    "이름의 결은 미학 우선·사전 충실형 한자·유행 이름 감점·투명한 알고리즘 네 가지 원칙으로 한국어 이름을 추천합니다. 9,105자 한자 사전과 미학 70% + 조화 30% 공식으로 만든 이유를 소개합니다.",
   alternates: { canonical: "/about" },
   openGraph: {
     ...BASE_OPEN_GRAPH,
     title: "서비스 소개 — 이름의 결",
     description:
-      "미학 우선·사전 충실형 한자·유행 배제·투명한 알고리즘 — 이름의 결을 만든 네 가지 원칙",
+      "미학 우선·사전 충실형 한자·유행 이름 감점·투명한 알고리즘 — 이름의 결을 만든 네 가지 원칙",
     url: "/about",
   },
 };
@@ -32,8 +32,9 @@ const VALUES = [
   },
   {
     icon: Feather,
-    title: "유행 배제",
-    body: "특정 연대에만 쏠린 이름은 자동 감점됩니다. 어떤 시대에 태어나도 어색하지 않을 이름을 목표로 합니다.",
+    // 빼는 것은 유행 이름 목록의 일부뿐이고 나머지는 감점이다(AestheticEngine.TrendyNames 54 ⊃ NamingPrinciples.TrendyNames 30 — 2026-12-28)
+    title: "유행 이름 감점",
+    body: "흔한 이름이나 윗세대 이름에 많던 끝 글자는 세대 중립 점수를 낮게 주고, 이 사이트의 유행 이름 목록에 있으면 점수를 더 덜어 냅니다. 목록의 일부는 추천 후보에서도 뺍니다. 어떤 시대에 태어나도 어색하지 않을 이름을 목표로 합니다.",
   },
   {
     icon: ShieldCheck,

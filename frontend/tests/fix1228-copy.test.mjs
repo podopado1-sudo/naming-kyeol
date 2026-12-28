@@ -4,6 +4,7 @@
 // (엔진 값·목록이 바뀌면 여기서 걸린다 — 그때는 문장도 같이 고친다).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 
 import { read } from "./color-utils.mjs";
 
@@ -181,6 +182,62 @@ test("/analysis 메타 — 받지 않는 출생지를 넣으라고 하지 않는
   assert.doesNotMatch(ANALYSIS, /label="출생지|birthplaceCode/, "출생지 칸이 생기면 메타 설명도 다시 고친다");
 });
 
+// ─── 유행·소망·출생지 (같은 날 사용자 결정 '추천대로') ───────
+
+test("유행 이름 — '배제'가 아니라 감점이라고 말하고, 일부만 후보에서 뺀다", () => {
+  const about = text("src", "app", "about", "page.tsx");
+  const why = text("src", "components", "design", "WhyKyeol.tsx");
+  for (const [name, src] of [["about", about], ["method", METHOD], ["home", why]]) assert.doesNotMatch(src, /배제/, name);
+  assert.equal(about.match(/유행 이름 감점/g)?.length, 3, "설명·공유 설명·카드 제목");
+  assert.ok(about.includes("이 사이트의 유행 이름 목록에 있으면 점수를 더 덜어 냅니다. 목록의 일부는 추천 후보에서도 뺍니다."));
+  assert.ok(why.includes("유행 이름과 소망형 표현은 점수를 덜고"));
+  // 감점 목록이 제외 목록보다 크다(그래서 '배제'가 아니다)
+  const names = (file, open) => {
+    const src = engine(file);
+    const at = src.indexOf(open);
+    assert.ok(at > 0, `${file} 목록을 찾지 못했다`);
+    return new Set([...src.slice(at, src.indexOf("};", at)).replace(/\/\/.*$/gm, "").matchAll(/"([가-힣]+)"/g)].map((m) => m[1]));
+  };
+  const minus = names("AestheticEngine.cs", "HashSet<string> TrendyNames");
+  const out = names("NamingPrinciples.cs", "HashSet<string> TrendyNames");
+  assert.ok(out.size > 0 && minus.size > out.size, `${minus.size} ${out.size}`);
+  assert.deepEqual([...out].filter((n) => !minus.has(n)), []);
+});
+
+test("소망형 — '한자'가 아니라 이름·음절이고, 적은 음절은 엔진이 실제로 감점한다", () => {
+  for (const src of [METHOD, text("src", "app", "guide", "page.tsx")]) assert.doesNotMatch(src, /소망형 한자/);
+  assert.ok(METHOD.includes("‘성공·부자·천재’처럼 금칙 목록에 둔 낱말은 추천 후보에서 빼고, ‘복·부·귀’처럼 소망을 드러내는 음절이 있으면 의미 점수를 덜어 냅니다"));
+  assert.ok(METHOD.includes("(‘승리·영광’처럼 실제 이름으로도 쓰는 말은 추천에 나올 수 있습니다)"));
+  const src = engine("AestheticEngine.cs");
+  const at = src.indexOf("_excessiveWishWords = new()");
+  const wish = src.slice(at, src.indexOf("};", at));
+  for (const s of ["복", "부", "귀"]) assert.ok(wish.includes(`"${s}"`), s);
+  const words = engine("Data", "ForbiddenWordData.cs");
+  for (const w of ["성공", "부자", "천재"]) assert.ok(words.includes(`"${w}"`), w);
+  for (const w of ["승리", "영광"]) assert.ok(!words.includes(`"${w}"`), w); // 막지 않는 말을 '추천하지 않는다'고 하지 않는다
+});
+
+test("/method — 세대 중립의 점수와 사주 보정은 엔진이 하는 대로", () => {
+  assert.doesNotMatch(METHOD, /특정 연대 유행 이름 회피|출생지 보정 포함/);
+  assert.ok(METHOD.includes("흔한 이름 목록에 있으면 3~6점, 없어도 끝 글자가 윗세대나 요즘 이름에 많으면 7~10점"));
+  const src = engine("AestheticEngine.cs");
+  const raw = (tier) => Math.trunc(Number(new RegExp(`NeutralityTier\\.${tier}, (\\d+)\\)`).exec(src)?.[1]) * 0.15);
+  assert.deepEqual(["VeryCommon", "Common", "OldEnding", "ModernEnding"].map(raw), [3, 6, 7, 10]);
+  // 세대: 동떨어진 시기 −2·−5, 어느 세대에나 +3 — 그 무렵에 유행한 이름은 덜지 않는다
+  assert.ok(METHOD.includes("태어난 때와 동떨어진 시기에 유행한 이름은 2~5점 덜고, 어느 세대에나 쓰인 이름은 3점 더함"));
+  const step = (level) => /NeutralityScore ([+-]) (\d+)\)/.exec(src.slice(src.indexOf(`case "${level}":`)))?.slice(1, 3).join("");
+  assert.deepEqual(["mild_mismatch", "strong_mismatch", "timeless"].map(step), ["-2", "-5", "+3"]);
+  assert.ok(METHOD.includes("출생 시각을 넣으면 서울 기준으로 진태양시를 보정합니다(출생지는 ‘부족한 오행 찾기’에서만 고를 수 있습니다)"));
+  // 출생지를 고르는 화면은 /ohaeng 하나뿐이다 — 다른 화면이 고르게 되면 이 문장도 고칠 것
+  const screens = ["app", "components"].flatMap((dir) =>
+    readdirSync(new URL(`../src/${dir}`, import.meta.url), { recursive: true })
+      .map((f) => `${dir}/${String(f).replaceAll("\\", "/")}`)
+      .filter((f) => f.endsWith(".tsx"))
+  );
+  const withBirthplace = screens.filter((f) => /birthplaceCode/.test(text("src", ...f.split("/"))));
+  assert.deepEqual(withBirthplace, ["app/ohaeng/OhaengClient.tsx"]);
+});
+
 // ─── 바뀐 날 ─────────────────────────────────────────────────
 
 test("고친 쪽의 날짜 — 리포트 updated 와 sitemap lastModified", () => {
@@ -190,7 +247,7 @@ test("고친 쪽의 날짜 — 리포트 updated 와 sitemap lastModified", () =
   }
   const sitemap = lf(read("src", "app", "sitemap.ts"));
   assert.match(sitemap, /url: `\$\{SITE_URL\}\/guide\/\$\{a\.slug\}`,\n\s*lastModified: new Date\(a\.updated\),/, "리포트 lastmod 는 updated 를 따른다");
-  for (const path of ["method", "guide", "search", "analysis", "required-char"]) {
+  for (const path of ["method", "guide", "search", "analysis", "required-char", "about", "company"]) {
     const own = new RegExp(`\\{ path: "${path}",[^\\n]*lastModified: "(\\d{4}-\\d{2}-\\d{2})" \\}`).exec(sitemap)?.[1];
     assert.ok(own >= "2026-12-28", `${path} ${own}`);
   }

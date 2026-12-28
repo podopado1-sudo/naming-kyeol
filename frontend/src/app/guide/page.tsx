@@ -381,7 +381,7 @@ export default function GuidePage() {
               <strong>이름 글자가 단어와 충돌</strong>: 일상어와 똑같이 읽히는 경우 (예: 김치, 박스).
             </li>
             <li>
-              <strong>소망형 한자</strong>: ‘성공·부자·천재’ 같은 직접적 단어는 부담을 줍니다.
+              <strong>소망형 낱말</strong>: ‘성공·부자·천재’ 같은 직접적 단어는 부담을 줍니다.
             </li>
             <li>
               <strong>의미가 어두운 한자</strong>: 死·病·苦 등 부정적 의미는 발음이 좋아도 피하세요.
