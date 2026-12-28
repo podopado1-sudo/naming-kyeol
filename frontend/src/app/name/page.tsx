@@ -9,6 +9,7 @@ import {
   getName,
   getNameConsonantGroups,
   getPublishedDripNames,
+  NAME_STATS_PERIOD,
 } from "@/lib/name-seo";
 import { AdsenseLoader } from "@/components/AdsenseLoader";
 import { adBoundaryPrefetch } from "@/lib/ad-scope";
@@ -81,9 +82,12 @@ export default function NameIndexPage() {
 
         {/* 인기 이름 */}
         <section className="mb-12">
-          <h2 className="mb-4 text-base font-semibold text-navy">
+          <h2 className="mb-1 text-base font-semibold text-navy">
             가장 많이 지은 이름
           </h2>
+          <p className="mb-4 text-xs text-text-2">
+            {NAME_STATS_PERIOD} 출생신고를 합산한 순위입니다. 2020년 이후에 태어난 아기는 들어 있지 않습니다.
+          </p>
           <div className="flex flex-wrap gap-2">
             {popular.map((name) => (
               <Link

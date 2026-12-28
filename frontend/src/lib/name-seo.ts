@@ -118,12 +118,18 @@ const COMBO_MEANS = RAW.comboMeans ?? {};
 /** 수록 기준 — 출생신고 minTotal 건 이상 이름 count 개(순위의 모집단, 개방 대기 이름 포함) */
 export const NAME_SEO_META = { minTotal: RAW.meta.minTotal, count: RAW.meta.count } as const;
 
+/** 출생신고 통계의 기간 — 순위·건수를 적는 자리마다 함께 적는다(2026-12-28 — 기간 없는 '인기 N위'는 올해 순위로 읽혔다) */
+export const NAME_STATS_PERIOD = "2008~2019년";
+
 export type NameGender = "male" | "female" | "neutral";
 
 /** 남/녀 빈도 비율 (성별 기운 판정용) */
 export function genderSplit(rec: NameSeoRecord): {
   malePct: number;
   femalePct: number;
+  /** 화면에 적는 비율 — 1건이라도 있는 쪽을 '0%'로, 다른 쪽이 있는데 '100%'로 적지 않는다(건수가 함께 보인다) */
+  maleText: string;
+  femaleText: string;
   gender: NameGender;
 } {
   const malePct = Math.round((rec.m * 100) / Math.max(rec.t, 1));
@@ -131,7 +137,9 @@ export function genderSplit(rec: NameSeoRecord): {
   let gender: NameGender = "neutral";
   if (malePct >= 60) gender = "male";
   else if (femalePct >= 60) gender = "female";
-  return { malePct, femalePct, gender };
+  const text = (pct: number, n: number) =>
+    pct === 0 && n > 0 ? "1% 미만" : pct === 100 && n < rec.t ? "99% 이상" : `${pct}%`;
+  return { malePct, femalePct, maleText: text(malePct, rec.m), femaleText: text(femalePct, rec.f), gender };
 }
 
 // ---------------------------------------------------------------
@@ -154,16 +162,18 @@ const RANKED: string[] = Object.keys(DATA).filter(isPublished).sort(
   (a, b) => DATA[a].rank - DATA[b].rank,
 );
 
-/** 첫 음절 → 이름 목록 (인기순) */
-const FIRST_SYLLABLE_INDEX: Map<string, string[]> = (() => {
+/** 이름에서 뽑은 음절 → 이름 목록 (인기순) */
+function syllableIndex(syllableOf: (name: string) => string): Map<string, string[]> {
   const map = new Map<string, string[]>();
   for (const name of RANKED) {
-    const syl = name[0];
+    const syl = syllableOf(name);
     if (!map.has(syl)) map.set(syl, []);
     map.get(syl)!.push(name);
   }
   return map;
-})();
+}
+const FIRST_SYLLABLE_INDEX = syllableIndex((name) => name[0]);
+const LAST_SYLLABLE_INDEX = syllableIndex((name) => name[name.length - 1]);
 
 // ---------------------------------------------------------------
 // 공개 API
@@ -191,8 +201,8 @@ export function getCuratedNames(limit: number): string[] {
 /**
  * 공개된 드립 이름 (pa 보유·도래분) — 개방일 오름차순, 같은 날은 인기순.
  * sitemap 등재·/name '최근 공개' 표면용. 드립 이름은 전부 rank 3,306 이하라
- * 상위 1,000 큐레이션과 겹치지 않는다 — 이 함수가 없으면 코호트 대다수(78%)는
- * 사이트 내 유입 링크 0인 오펀 페이지가 된다 (2026-09-03 배포 전 리뷰).
+ * 상위 1,000 큐레이션과 겹치지 않는다. 2026-12-28 전의 '다른 이름' 목록에서는 코호트의 78%가
+ * 사이트 내 유입 링크 0이라 사이트맵과 이 표면이 유일한 길이었다(지금은 목록이 순위가 가까운 이름을 골라 거의 모두 이어진다).
  */
 export function getPublishedDripNames(): { name: string; publishedAt: string }[] {
   return RANKED.filter((n) => DATA[n].pa)
@@ -215,12 +225,94 @@ export function getNameConsonantGroups(limit: number): Map<string, string[]> {
   return map;
 }
 
-/** 같은 첫 음절의 다른 이름 (인기순, 자신 제외) */
-export function getSiblingNames(name: string, count: number): string[] {
-  const syl = name[0];
-  return (FIRST_SYLLABLE_INDEX.get(syl) ?? [])
-    .filter((n) => n !== name)
-    .slice(0, count);
+export interface SiblingName {
+  name: string;
+  /** 남자·여자 이름의 목록에 채워 넣은 남녀 공용 이름 — 화면이 '남녀 공용'이라 적는다 */
+  unisex: boolean;
+}
+
+/**
+ * 첫 음절이 같은 이름과 끝 음절이 같은 이름 — 자신 제외, 묶음마다 count 개까지, 두 묶음에 겹쳐 넣지 않는다.
+ * 고르는 차례: 같은 성별(genderSplit) → 모자랄 때만 남녀 공용. 그 안은 인기 순위가 가까운 이름부터(보이는 차례는 순위순).
+ * 남녀 공용 이름의 목록은 공용 이름 먼저, 모자랄 때 남자·여자 이름(공용 이름끼리 잇지 않으면 현서·지율처럼 인기 있는 공용 이름으로 오는 길이 하나뿐이었다).
+ * 2026-12-28 전에는 첫 음절이 같은 인기 이름 12개를 성별 없이 실어 서준(남) 쪽에 여자 이름이 10개였고, 어느 쪽에서도 이어지지 않는 이름이
+ * 2,521명이었다(지금 8명 — 순위가 가까운 이름을 고르는 까닭). 그 대신 인기 100위 안의 이름으로 오는 길은 평균 63개에서 12개로 줄었다.
+ */
+export function getSiblingNames(name: string, count: number): { first: SiblingName[]; last: SiblingName[] } {
+  const rec = DATA[name];
+  const gender = genderSplit(rec).gender;
+  const pick = (pool: string[] | undefined, taken: ReadonlySet<string>): SiblingName[] => {
+    const near = (pool ?? [])
+      .filter((n) => n !== name && !taken.has(n))
+      .map((n) => ({ name: n, rank: DATA[n].rank, gender: genderSplit(DATA[n]).gender }))
+      .sort((a, b) => Math.abs(a.rank - rec.rank) - Math.abs(b.rank - rec.rank) || a.rank - b.rank);
+    const same = near.filter((n) => n.gender === gender);
+    const rest = near.filter((n) => n.gender !== gender && (gender === "neutral" || n.gender === "neutral"));
+    return [...same, ...rest]
+      .slice(0, count)
+      .sort((a, b) => a.rank - b.rank)
+      .map((n) => ({ name: n.name, unisex: gender !== "neutral" && n.gender === "neutral" }));
+  };
+  const first = pick(FIRST_SYLLABLE_INDEX.get(name[0]), new Set());
+  const last = pick(LAST_SYLLABLE_INDEX.get(name[name.length - 1]), new Set(first.map((n) => n.name)));
+  return { first, last };
+}
+
+/**
+ * 독음 쪽(/hanja/우) 맨 위에 '이름에 권하는 한자'를 싣는 독음 — 네이버에서 많이 찾는 네 쪽부터(2026-12-28 사용자 결정), 결과를 보고 넓힌다.
+ * 넓힐 때는 그 독음의 글자와 이름을 먼저 읽어 볼 것. 사이트맵의 그 쪽 lastModified 도 이 목록을 따라간다.
+ */
+export const NAME_PICK_READINGS: ReadonlySet<string> = new Set(["우", "유", "예", "아"]);
+
+export interface ReadingPick {
+  char: string;
+  /** 그 글자가 든 이름과 그 조합(瑞潤) */
+  names: { name: string; combo: string }[];
+}
+
+/**
+ * 독음 쪽 맨 위에 싣는 글자의 기준 — 그 음절이 든 이름 가운데 이 비율 이상의 한자 조합에 든 글자만.
+ * 화면이 '자주 고른 글자'라고 말하므로 드물게 고른 글자(예 叡 9%·우 祐 8%·유 維 21% — 셋째·넷째 조합에만 든다)는 싣지 않는다.
+ * 낮추면 이름 예도 인기 3,000위 밖까지 내려가 추천 엔진이 거르는 낱말 이름(유래)이 실린다. 개수로 두면 주간 드립으로 이름이 늘며 글자가 저절로 더해진다.
+ */
+const READING_PICK_MIN_SHARE = 0.25;
+
+/**
+ * 이 음절 자리에 이름 뜻 사전의 한자 조합이 고른 글자 — 그 글자가 든 이름이 많은 순. 글자마다 이름 예 count 개
+ * (1순위 조합에 그 글자가 든 이름 먼저, 그 안은 인기순. 앞 글자에 실은 이름은 되풀이하지 않는다).
+ * 공개된 이름만 세고, 한자 조합이 참고일 뿐인 순우리말 이름(pk)은 세지 않는다.
+ * ⚠️ 이 사이트의 추천이지 출생신고 한자 통계가 아니다 — 화면이 그렇게 적는다.
+ */
+export function getReadingPicks(reading: string, count: number): ReadingPick[] {
+  const byChar = new Map<string, { name: string; combo: string; order: number }[]>();
+  let total = 0;
+  for (const name of RANKED) {
+    const { pk, combos } = DATA[name];
+    if (pk || !combos || !name.includes(reading)) continue;
+    total++;
+    const seen = new Set<string>();
+    combos.forEach((combo, order) => {
+      combo.forEach((char, i) => {
+        if (name[i] !== reading || seen.has(char)) return;
+        seen.add(char);
+        if (!byChar.has(char)) byChar.set(char, []);
+        byChar.get(char)!.push({ name, combo: combo.join(""), order });
+      });
+    });
+  }
+  const shown = new Set<string>();
+  return [...byChar]
+    .filter(([, uses]) => uses.length >= total * READING_PICK_MIN_SHARE)
+    .sort(([, a], [, b]) => b.length - a.length)
+    .map(([char, uses]) => {
+      // sort 는 안정 정렬 — 같은 차례의 조합 안에서는 RANKED 의 인기순이 남는다
+      const names = uses
+        .filter((u) => !shown.has(u.name))
+        .sort((a, b) => a.order - b.order)
+        .slice(0, count);
+      names.forEach((u) => shown.add(u.name));
+      return { char, names: names.map(({ name, combo }) => ({ name, combo })) };
+    });
 }
 
 /** 음절 배열 (각 글자) */

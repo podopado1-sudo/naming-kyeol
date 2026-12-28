@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 import { getAllReadings } from "@/lib/hanja-seo";
-import { getCuratedNames, getPublishedDripNames } from "@/lib/name-seo";
+import { getCuratedNames, getPublishedDripNames, NAME_PICK_READINGS } from "@/lib/name-seo";
 import { getAllInsights } from "@/lib/insights";
 
 /**
@@ -72,16 +72,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
   // 주간 드립 빌드마다 무변경 URL 수천 개의 lastmod가 갱신돼 구글이 lastmod 신호를
   // 도메인 단위로 무시하게 된다. 드립 이름은 아래에서 자기 개방일(pa)을 쓴다.
   const lastModified = new Date("2026-09-03");
+  // 이름 쪽(/name/…) 전부와 /name 인덱스가 함께 바뀐 날 — 순위의 기간(2008~2019년)·출생신고 건수, '다른 이름' 목록(첫 음절·끝 음절).
+  // 이름 쪽 틀을 다시 고치면 이 날짜를 올린다. 그 뒤에 열리는 드립 이름은 자기 개방일이 더 늦어 그대로 개방일이다
+  const namePagesChanged = new Date("2026-12-28");
 
   // 공개된 드립 이름(개방일 오름차순) — 아래 dripRoutes 와 /name 인덱스 lastmod 가 함께 쓴다
   const dripNames = getPublishedDripNames();
   // /name 인덱스의 '새로 실린 이름'·'인기 이름 N개'는 코호트가 열릴 때마다 바뀐다 — 그 쪽 lastmod 는
-  // 가장 최근에 열린 코호트의 개방일(그 줄의 날짜보다 늦을 때만). 옛 사이트맵은 9/06~10/25 드립 내내 공통 날짜에 머물렀다
+  // 가장 최근에 열린 코호트의 개방일(namePagesChanged 보다 늦을 때만). 옛 사이트맵은 9/06~10/25 드립 내내 공통 날짜에 머물렀다
   // (2026-12-14 드립 재개 결정 때 — tests/drip-resume-1214.test.mjs).
   const latestDripDate = dripNames.length ? new Date(dripNames[dripNames.length - 1].publishedAt) : null;
   const routeLastModified = (r: (typeof ROUTES)[number]): Date => {
     const own = r.lastModified ? new Date(r.lastModified) : lastModified;
-    return r.path === "name" && latestDripDate && latestDripDate > own ? latestDripDate : own;
+    if (r.path !== "name") return own;
+    return latestDripDate && latestDripDate > namePagesChanged ? latestDripDate : namePagesChanged;
   };
 
   const staticRoutes: MetadataRoute.Sitemap = ROUTES.map((r) => ({
@@ -95,7 +99,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const readingRoutes: MetadataRoute.Sitemap = getAllReadings().map(
     (reading) => ({
       url: `${SITE_URL}/hanja/${encodeURIComponent(reading)}`,
-      lastModified,
+      // 맨 위에 '이름에 권하는 한자'를 실은 쪽만 그날로(2026-12-28)
+      lastModified: NAME_PICK_READINGS.has(reading) ? new Date("2026-12-28") : lastModified,
       changeFrequency: "monthly" as const,
       priority: 0.6,
     }),
@@ -113,20 +118,19 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const nameRoutes: MetadataRoute.Sitemap = getCuratedNames(1000).map(
     (name) => ({
       url: `${SITE_URL}/name/${encodeURIComponent(name)}`,
-      lastModified,
+      lastModified: namePagesChanged,
       changeFrequency: "monthly" as const,
       priority: 0.6,
     }),
   );
 
-  // 주간 드립 코호트 — 공개된 이름은 전부 등재한다 (개방일 = lastmod).
-  // 드립 이름은 전부 rank 3,306 이하라 위 상위 1,000과 겹치지 않고, 인기 최하위
-  // 꼬리라 내부링크(첫 음절 형제 top-12)에도 대부분 못 실린다 — 사이트맵이
-  // 유일한 크롤 발견 경로다 (미등재 시 코호트 78%가 오펀 페이지, 2026-09-03 리뷰).
+  // 주간 드립 코호트 — 공개된 이름은 전부 등재한다 (lastmod = 개방일, 이름 쪽 틀이 그 뒤에 바뀌었으면 그날).
+  // 드립 이름은 전부 rank 3,306 이하라 위 상위 1,000과 겹치지 않는다. 2026-12-28 부터는 '다른 이름' 목록이
+  // 순위가 가까운 이름을 골라 이 이름들도 거의 모두 다른 이름 쪽에서 이어진다(그 전에는 코호트의 78%가 사이트맵으로만 닿았다).
   const dripRoutes: MetadataRoute.Sitemap = dripNames.map(
     ({ name, publishedAt }) => ({
       url: `${SITE_URL}/name/${encodeURIComponent(name)}`,
-      lastModified: new Date(publishedAt),
+      lastModified: new Date(publishedAt) > namePagesChanged ? new Date(publishedAt) : namePagesChanged,
       changeFrequency: "monthly" as const,
       priority: 0.5,
     }),

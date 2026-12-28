@@ -24,7 +24,9 @@ import {
   syllablesOf,
   toAestheticBreakdown,
   NAME_SEO_META,
+  NAME_STATS_PERIOD,
   type NameSeoRecord,
+  type SiblingName,
 } from "@/lib/name-seo";
 
 /**
@@ -203,14 +205,41 @@ function JsonLd({ data }: { data: unknown }) {
   );
 }
 
+/** '다른 이름' 한 묶음 — 남자·여자 이름의 목록을 남녀 공용 이름으로 채운 칸에는 '남녀 공용'을 적는다 */
+function SiblingGroup({ title, names }: { title: string; names: SiblingName[] }) {
+  if (names.length === 0) return null;
+  return (
+    <div className="mt-6">
+      <h2 className="mb-3 text-base font-semibold text-navy">{title}</h2>
+      <div className="flex flex-wrap gap-2">
+        {names.map(({ name, unisex }) => (
+          <Link
+            key={name}
+            href={`/name/${encodeURIComponent(name)}`}
+            className="rounded-full border border-paper-line bg-paper-card px-3.5 py-1.5 text-sm text-navy no-underline transition hover:border-teal"
+          >
+            {name}
+            {unisex && (
+              <>
+                {" "}
+                <span className="ml-0.5 text-xs text-text-2">남녀 공용</span>
+              </>
+            )}
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** 남녀 비율 막대 */
 function GenderBar({ rec }: { rec: NameSeoRecord }) {
-  const { malePct, femalePct } = genderSplit(rec);
+  const { malePct, femalePct, maleText, femaleText } = genderSplit(rec);
   return (
     <div>
       <div className="mb-1.5 flex justify-between text-xs text-text-2">
-        <span>남자 {malePct}%</span>
-        <span>여자 {femalePct}%</span>
+        <span>남자 {maleText}</span>
+        <span>여자 {femaleText}</span>
       </div>
       <div className="flex h-2.5 overflow-hidden rounded-full bg-paper-line">
         <div className="bg-teal" style={{ width: `${malePct}%` }} />
@@ -330,13 +359,13 @@ function relatedInsights(
   if (rec.rm && rec.rm <= 50) {
     picks.push({
       slug: "boy-names-top50",
-      reason: `${withJosa(name, "은/는")} 남자 이름 ${rec.rm}위입니다. 상위 50개 이름과 그 분포를 정리했습니다.`,
+      reason: `${withJosa(name, "은/는")} ${NAME_STATS_PERIOD} 남자 이름 ${rec.rm}위입니다. 상위 50개 이름과 그 분포를 정리했습니다.`,
     });
   }
   if (rec.rf && rec.rf <= 50) {
     picks.push({
       slug: "girl-names-top50",
-      reason: `${withJosa(name, "은/는")} 여자 이름 ${rec.rf}위입니다. 상위 50개 이름과 그 분포를 정리했습니다.`,
+      reason: `${withJosa(name, "은/는")} ${NAME_STATS_PERIOD} 여자 이름 ${rec.rf}위입니다. 상위 50개 이름과 그 분포를 정리했습니다.`,
     });
   }
   // 리포트(unisex-names.md) 정의와 같은 조건: 반올림 전 남아 비율 35~65% + 출생신고 300건 이상.
@@ -393,10 +422,14 @@ function relatedInsights(
 // ---------------------------------------------------------------
 
 function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
-  const { gender, malePct, femalePct } = genderSplit(rec);
+  const { gender, malePct, femalePct, maleText, femaleText } = genderSplit(rec);
   const genderRank = gender === "male" ? rec.rm : gender === "female" ? rec.rf : undefined;
   const syllables = syllablesOf(name);
-  const siblings = getSiblingNames(name, 12);
+  const lastSyllable = syllables[syllables.length - 1];
+  const siblings = getSiblingNames(name, 8);
+  /** '다른 이름' 제목과 추천 단추에 쓰는 성별 — 남녀 공용이면 빈 글 */
+  const genderWord = gender === "male" ? "남자 " : gender === "female" ? "여자 " : "";
+  const genderQuery = gender === "neutral" ? "" : `?gender=${gender}`;
   const related = relatedInsights(name, rec);
   const kind = nameKind(rec);
   const hasCombos = !!rec.combos?.length;
@@ -418,12 +451,12 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
 
         {/* Hero */}
         <div className="mb-10">
-          <div className="mb-3 flex items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="border-paper-line text-xs">
               {GENDER_LABEL[gender]}
             </Badge>
             <Badge variant="outline" className="border-paper-line font-tabular text-xs">
-              인기 {rec.rank.toLocaleString()}위
+              {NAME_STATS_PERIOD} 인기 {rec.rank.toLocaleString()}위
             </Badge>
           </div>
           <h1 className="mb-3 text-3xl font-bold text-navy sm:text-4xl">
@@ -467,8 +500,11 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
 
         {/* 인기 통계 */}
         <section className="mb-10 rounded-xl border border-paper-line bg-paper-card p-6">
-          <h2 className="mb-4 text-base font-semibold text-navy">출생신고 통계</h2>
-          <div className="mb-5 grid grid-cols-2 gap-4">
+          <h2 className="mb-4 text-base font-semibold text-navy">
+            출생신고 통계{" "}
+            <span className="text-xs font-normal text-text-2">{NAME_STATS_PERIOD} 합산</span>
+          </h2>
+          <div className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
             <div>
               <div className="font-tabular text-2xl font-bold text-teal-700">
                 {rec.rank.toLocaleString()}위
@@ -485,6 +521,19 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
                 </div>
               </div>
             )}
+            {/* 휴대폰에서는 한 줄을 다 쓴다 — 반 칸이면 '여 49)'가 다음 줄로 꺾인다. 성별 순위가 없는 남녀 공용 이름은 순위 옆 칸 */}
+            <div className={genderRank ? "col-span-2 sm:col-span-1" : undefined}>
+              <div className="font-tabular text-2xl font-bold text-teal-700">
+                {rec.t.toLocaleString()}건
+              </div>
+              <div className="text-xs text-text-2">
+                출생신고{" "}
+                <span className="whitespace-nowrap">
+                  (남 <span className="font-tabular">{rec.m.toLocaleString()}</span> · 여{" "}
+                  <span className="font-tabular">{rec.f.toLocaleString()}</span>)
+                </span>
+              </div>
+            </div>
           </div>
           <GenderBar rec={rec} />
           <p className="mt-4 text-sm leading-relaxed text-text-2">
@@ -494,7 +543,7 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
             ) : (
               <>
                 {gender === "male" ? "남자" : "여자"}에게 주로 쓰이는 이름(
-                {Math.max(malePct, femalePct)}%)
+                {gender === "male" ? maleText : femaleText})
               </>
             )}
             입니다.
@@ -502,7 +551,8 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
           {/* 출처·범위 표기(2026-11-03) — 원자료 정리본 randkid/name README: '2008 ~ 2019년 수치 합산' */}
           <p className="mt-2 text-xs leading-relaxed text-text-2">
             자료: 대법원 전자가족관계등록시스템 출생신고 이름 통계(2008~2019년 합산) · 출생신고{" "}
-            {NAME_SEO_META.minTotal}건 이상인 두·세 글자 이름 {NAME_SEO_META.count.toLocaleString()}개 기준 순위
+            {NAME_SEO_META.minTotal}건 이상인 두·세 글자 이름 {NAME_SEO_META.count.toLocaleString()}개 기준 순위.
+            2020년 이후에 태어난 아기는 들어 있지 않습니다.
           </p>
         </section>
 
@@ -610,32 +660,32 @@ function NamePage({ name, rec }: { name: string; rec: NameSeoRecord }) {
             >
               성씨 넣어 {name} 평가받기 →
             </a>
+            {/* 이 이름과 비슷한 이름을 찾는 도구가 아니라 성씨·생년월일로 새로 추천한다 — 옛 '비슷한 느낌 이름'은 하지 않는 일이었다(2026-12-28).
+                이름의 성별은 들고 간다(/search 가 ?gender= 를 읽는다) */}
             <Link
-              href="/search"
+              href={`/search${genderQuery}`}
+              rel={genderQuery ? "nofollow" : undefined}
               className="inline-block rounded-lg border border-navy px-6 py-3 text-sm font-semibold text-navy no-underline transition hover:bg-navy-50"
             >
-              비슷한 느낌 이름 추천받기
+              내 성씨에 맞는 {genderWord}이름 추천받기
             </Link>
           </div>
         </section>
 
-        {/* 비슷한 이름 */}
-        {siblings.length > 0 && (
+        {/* 다른 이름 — 첫 음절이 같은 이름과 끝 음절이 같은 이름(2026-12-28 — 같은 성별 먼저, 인기 순위가 가까운 이름) */}
+        {siblings.first.length + siblings.last.length > 0 && (
           <section>
-            <h2 className="mb-4 text-base font-semibold text-navy">
-              &lsquo;{name[0]}&rsquo;{josa(name[0], "으로/로")} 시작하는 다른 이름
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {siblings.map((sib) => (
-                <Link
-                  key={sib}
-                  href={`/name/${encodeURIComponent(sib)}`}
-                  className="rounded-full border border-paper-line bg-paper-card px-3.5 py-1.5 text-sm text-navy no-underline transition hover:border-teal"
-                >
-                  {sib}
-                </Link>
-              ))}
-            </div>
+            <SiblingGroup
+              title={`‘${name[0]}’${josa(name[0], "으로/로")} 시작하는 다른 ${genderWord}이름`}
+              names={siblings.first}
+            />
+            <SiblingGroup
+              title={`‘${lastSyllable}’${josa(lastSyllable, "으로/로")} 끝나는 다른 ${genderWord}이름`}
+              names={siblings.last}
+            />
+            <p className="mt-3 text-xs text-text-2">
+              {NAME_STATS_PERIOD} 인기 순위가 {withJosa(name, "과/와")} 가까운 이름부터 골랐습니다.
+            </p>
           </section>
         )}
 

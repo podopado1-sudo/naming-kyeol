@@ -6,6 +6,7 @@ import { Footer } from "@/components/design/Footer";
 import { Badge } from "@/components/ui/badge";
 import { HanjaCharCard } from "@/components/hanja/HanjaCharCard";
 import { HanjaEvaluateLine } from "@/components/hanja/HanjaEvaluateLine";
+import { ReadingNamePicks } from "@/components/hanja/ReadingNamePicks";
 import {
   HanjaAvoidBadge,
   HanjaElementBadge,
@@ -37,6 +38,7 @@ import {
 import { adBoundaryPrefetch } from "@/lib/ad-scope";
 import { evaluatePickHref } from "@/lib/hanja-pick";
 import { josa } from "@/lib/josa";
+import { NAME_PICK_READINGS } from "@/lib/name-seo";
 import { isNameUsableRecord, noHanjaSyllableNote } from "@/lib/no-hanja";
 import { BASE_OPEN_GRAPH } from "@/lib/og";
 
@@ -292,6 +294,12 @@ function ReadingPage({ reading, chars }: { reading: string; chars: string[] }) {
         <h1 className="mb-4 text-2xl font-bold leading-snug text-navy sm:text-3xl">
           이름에 쓰는 &lsquo;{reading}&rsquo; 한자 {chars.length}자
         </h1>
+        {NAME_PICK_READINGS.has(reading) && (
+          <>
+            <ReadingNamePicks reading={reading} />
+            <h2 className="mb-2 text-base font-semibold text-navy">&lsquo;{reading}&rsquo; 한자 전체</h2>
+          </>
+        )}
         <p className="mb-10 max-w-2xl text-[15px] leading-relaxed text-text-2">
           &lsquo;{reading}&rsquo;{josa(reading, "으로/로")} 읽는 인명용 한자는 이 사전에 {chars.length}
           자 실려 있습니다.

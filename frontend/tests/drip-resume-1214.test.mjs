@@ -1,6 +1,6 @@
 // 2026-12-14 사용자 결정('다시 시작해') — /name 주간 드립을 pa 그대로 2026-12-27 부터 다시 연다(10/28 정지 · 11/23 '재요청 결과까지 미룸'을 바꿈).
 // 재개 전에 고친 둘과, 실제 데이터로 본 드립 일정을 고정한다:
-// ① sitemap 의 /name 인덱스 lastmod = 가장 최근에 열린 코호트의 개방일 — 옛 코드는 공통 날짜(2026-09-03)에 머물러, 코호트마다 바뀌는
+// ① sitemap 의 /name 인덱스 lastmod = 가장 최근에 열린 코호트의 개방일(이름 쪽 틀이 그 뒤에 바뀌었으면 그날) — 옛 코드는 공통 날짜(2026-09-03)에 머물러, 코호트마다 바뀌는
 //    '새로 실린 이름' 쪽이 크롤러에게는 바뀌지 않은 쪽이었다. 그 날짜로 빌드한 사이트맵을 자식 프로세스로 만들어 본다(tests/app-at-build-date.mjs).
 // ② next.config.ts 기준일 — 로컬 빌드는 셸 NEXT_BUILD_DATE_KST 로 고정할 수 있고(전후 빌드 비교가 일요일을 걸칠 때), Vercel 빌드(VERCEL)는 늘 오늘,
 //    달력에 없는 값이면 빌드가 멈춘다. 옛 코드는 셸 값을 덮어써 문서의 'NEXT_BUILD_DATE_KST=… npx next build' 가 날짜를 고정하지 못했다.
@@ -22,6 +22,10 @@ const LAST_STAMP = "2026-11-22T00:29:28Z";
 const DATES = publishDates(NAME_SEO);
 const FUTURE = DATES.filter((d) => d > LAST_STAMP.slice(0, 10));
 const RESUME = FUTURE[0];
+/** 이름 쪽 전부가 함께 바뀐 날(sitemap.ts namePagesChanged) — 그날까지 열린 이름과 인덱스의 lastmod 는 이 날짜다 */
+const PAGES_CHANGED = /const namePagesChanged = new Date\("(\d{4}-\d{2}-\d{2})"\)/.exec(
+  readFileSync(new URL("../src/app/sitemap.ts", import.meta.url), "utf8"),
+)[1];
 const dayBefore = (d) => new Date(Date.parse(`${d}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
 const publishedOn = (date) => Object.values(NAME_SEO.names).filter((r) => !r.pa || r.pa <= date).length;
 const kstToday = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -39,25 +43,29 @@ test("재개 첫 코호트는 2026-12-27 — 지금 데이터의 남은 개방�
 });
 
 test("① 사이트맵 — 코호트가 열리는 날 빌드하면 /name 인덱스 lastmod 가 그 개방일로 오르고, 그 코호트 이름이 개방일 lastmod 로 실린다", () => {
-  const before = appAt(dayBefore(RESUME));
-  const after = appAt(RESUME);
-  assert.equal(before.published, publishedOn(dayBefore(RESUME)));
-  assert.equal(after.published, publishedOn(RESUME));
-  const cohort = Object.entries(NAME_SEO.names).filter(([, r]) => r.pa === RESUME).map(([n]) => n).sort();
+  // 이름 쪽 틀이 바뀐 날보다 뒤에 열리는 첫 코호트로 본다(그 앞 코호트의 lastmod 는 틀이 바뀐 날)
+  const OPEN = FUTURE.find((d) => d > PAGES_CHANGED);
+  const before = appAt(dayBefore(OPEN));
+  const after = appAt(OPEN);
+  assert.equal(before.published, publishedOn(dayBefore(OPEN)));
+  assert.equal(after.published, publishedOn(OPEN));
+  const cohort = Object.entries(NAME_SEO.names).filter(([, r]) => r.pa === OPEN).map(([n]) => n).sort();
   assert.ok(cohort.length > 0);
   assert.equal(after.published - before.published, cohort.length);
 
   const idx = (s) => new Map(s.entries);
   const b = idx(before), a = idx(after);
   const nameIndex = "https://namingkyeol.com/name";
-  const lastOpenedBefore = DATES.filter((d) => d <= dayBefore(RESUME)).at(-1);
-  assert.equal(b.get(nameIndex), lastOpenedBefore > "2026-09-03" ? lastOpenedBefore : "2026-09-03");
-  assert.equal(a.get(nameIndex), RESUME);
+  const lastOpenedBefore = DATES.filter((d) => d <= dayBefore(OPEN)).at(-1);
+  assert.equal(b.get(nameIndex), lastOpenedBefore > PAGES_CHANGED ? lastOpenedBefore : PAGES_CHANGED);
+  assert.equal(a.get(nameIndex), OPEN);
+  // 이름 쪽은 틀이 바뀐 날보다 앞선 날짜를 말하지 않는다
+  for (const [u, d] of b) if (u.startsWith(`${nameIndex}/`)) assert.ok(d >= PAGES_CHANGED, `${u} ${d}`);
 
   // 새로 든 주소 = 그 코호트 이름(lastmod = 개방일), 나머지 주소·날짜는 /name 인덱스 하나만 빼고 그대로
   const added = [...a.keys()].filter((u) => !b.has(u)).sort();
   assert.deepEqual(added, cohort.map((n) => `${nameIndex}/${n}`));
-  for (const u of added) assert.equal(a.get(u), RESUME, u);
+  for (const u of added) assert.equal(a.get(u), OPEN, u);
   for (const [u, d] of b) if (u !== nameIndex) assert.equal(a.get(u), d, u);
 });
 

@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { OG_FONT_B64 } from "@/assets/og/pretendard-og";
-import { genderSplit, getAllNames, getName } from "@/lib/name-seo";
+import { genderSplit, getAllNames, getName, NAME_STATS_PERIOD } from "@/lib/name-seo";
 
 /**
  * /name/[이름] OG 공유 카드 — 카톡/SNS 공유 시 이름별 브랜드 카드.
@@ -160,7 +160,7 @@ export default async function OgImage({
                     borderRadius: 999,
                   }}
                 >
-                  인기 {rec.rank.toLocaleString()}위
+                  {`${NAME_STATS_PERIOD} 인기 ${rec.rank.toLocaleString()}위`}
                 </div>
               )}
               {gender && (

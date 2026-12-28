@@ -40,7 +40,7 @@ OUT_TS = os.path.join(OUT_DIR, "pretendard-og.ts")
 # opengraph-image.tsx의 고정 문구와 동기화할 것 (한글은 KS X 1001 마진이 있어
 # 웬만한 카피 수정은 흡수되지만, 특수문자·라틴은 여기 명시해야 안전).
 OG_LABELS = (
-    "이름의 결 이름 뜻 인기 위 남자 이름 여자 이름 남녀 공용 이름 "
+    "이름의 결 이름 뜻 2008~2019년 인기 위 남자 이름 여자 이름 남녀 공용 이름 "
     "namingkyeol.com NAMING.KYEOL"
 )
 

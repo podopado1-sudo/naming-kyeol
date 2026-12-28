@@ -42,7 +42,8 @@ process.env.NEXT_BUILD_DATE_KST = date; // name-seo.ts 를 읽기 전에 — nex
 delete process.env.NEXT_PUBLIC_SITE_URL;
 
 const { default: sitemap } = await import("../src/app/sitemap.ts");
-const { getAllNames } = await import("../src/lib/name-seo.ts");
+const { getAllNames, getReadingPicks, NAME_PICK_READINGS } = await import("../src/lib/name-seo.ts");
 const day = (d) => new Date(d).toISOString().slice(0, 10);
 const entries = sitemap().map((e) => [decodeURIComponent(e.url), day(e.lastModified)]);
-console.log(JSON.stringify({ date, published: getAllNames().length, entries }));
+const picks = Object.fromEntries([...NAME_PICK_READINGS].map((r) => [r, getReadingPicks(r, 4)]));
+console.log(JSON.stringify({ date, published: getAllNames().length, entries, picks }));
