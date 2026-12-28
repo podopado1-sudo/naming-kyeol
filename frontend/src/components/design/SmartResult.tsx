@@ -14,6 +14,7 @@
 import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -21,6 +22,7 @@ import {
   type RefObject,
 } from "react";
 import { toast } from "sonner";
+import { Foldout } from "./Foldout";
 import { NamePhrase } from "./NamePhrase";
 import { trackTabView } from "@/lib/api";
 import {
@@ -1234,6 +1236,21 @@ export function tabScrollTop(tabsTop: number, scrollY: number, headerHeight: num
   return Math.max(0, Math.round(tabsTop + scrollY - headerHeight - TAB_SCROLL_GAP));
 }
 
+/** 흰 알약을 고른 탭 자리에 둔다. 처음 한 번은 transition 없이 — 결과가 뜰 때 왼쪽 끝에서 날아오지 않게 */
+function placeTabPill(scroller: HTMLElement, pill: HTMLElement | null) {
+  const btn = scroller.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (!btn || !pill) return;
+  const first = pill.dataset.placed !== "true";
+  if (first) pill.style.transition = "none";
+  pill.style.transform = `translateX(${btn.offsetLeft}px)`;
+  pill.style.width = `${btn.offsetWidth}px`;
+  if (first) {
+    void pill.offsetWidth;
+    pill.style.transition = "";
+    pill.dataset.placed = "true";
+  }
+}
+
 function CategoryTabs({
   categories,
   active,
@@ -1247,6 +1264,7 @@ function CategoryTabs({
   anchorRef?: RefObject<HTMLDivElement | null>;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const tabKey = categories.map((c) => c.type).join("|");
 
@@ -1255,6 +1273,7 @@ function CategoryTabs({
     const el = scrollerRef.current;
     if (!el) return;
     const measure = () => {
+      placeTabPill(el, pillRef.current);
       const left = el.scrollLeft > 1;
       const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
       setEdges((prev) =>
@@ -1265,7 +1284,7 @@ function CategoryTabs({
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     if (ro) {
       ro.observe(el);
-      for (const child of Array.from(el.children)) ro.observe(child);
+      for (const child of Array.from(el.querySelectorAll("button"))) ro.observe(child);
     }
     el.addEventListener("scroll", measure, { passive: true });
     window.addEventListener("resize", measure);
@@ -1276,6 +1295,11 @@ function CategoryTabs({
       window.removeEventListener("resize", measure);
     };
   }, [tabKey]);
+
+  // 고른 탭으로 알약을 옮긴다 — 그리기 전에(첫 자리는 미끄러지지 않고 바로)
+  useLayoutEffect(() => {
+    if (scrollerRef.current) placeTabPill(scrollerRef.current, pillRef.current);
+  }, [active, tabKey]);
 
   // 고른 탭이 보이게 — '모두 보기'로 바꾼 탭이 탭 줄 밖(오른쪽)에 있을 수 있다
   useEffect(() => {
@@ -1302,6 +1326,7 @@ function CategoryTabs({
       <div
         ref={scrollerRef}
         style={{
+          position: "relative",
           display: "flex",
           gap: 4,
           background: "var(--color-surface-2)",
@@ -1312,6 +1337,22 @@ function CategoryTabs({
           WebkitMaskImage: mask,
         }}
       >
+        {/* 고른 탭의 흰 알약 — 탭마다 바탕을 갈아 끼우지 않고 하나가 옮겨 다닌다(globals.css .nk-tab-pill) */}
+        <span
+          ref={pillRef}
+          aria-hidden="true"
+          className="nk-tab-pill"
+          style={{
+            position: "absolute",
+            top: 4,
+            bottom: 4,
+            left: 0,
+            width: 0,
+            borderRadius: 999,
+            background: "var(--color-surface)",
+            boxShadow: "var(--shadow-sm)",
+          }}
+        />
         {categories.map((cat) => {
           const isActive = cat.type === active;
           return (
@@ -1323,17 +1364,17 @@ function CategoryTabs({
               style={{
                 appearance: "none",
                 border: "none",
+                position: "relative",
                 fontFamily: "var(--font-sans)",
                 fontSize: 13,
                 padding: "9px 16px",
                 borderRadius: 999,
                 cursor: "pointer",
                 whiteSpace: "nowrap",
-                background: isActive ? "var(--color-surface)" : "transparent",
+                background: "transparent",
                 color: isActive
                   ? "var(--color-text)"
                   : "var(--color-text-2)",
-                boxShadow: isActive ? "var(--shadow-sm)" : "none",
                 fontWeight: isActive ? 600 : 500,
                 transition: "all 160ms",
               }}
@@ -1716,88 +1757,90 @@ function CandidateCard({
           )}
         </div>
       )}
-      {hasNotes && open && (
-        <div style={{ marginTop: 12, paddingLeft: 18 }}>
-          {c.reasons.length > 0 && (
-            <div style={{ display: "grid", gap: 6 }}>
-              {c.reasons.map((r, i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: "flex",
-                    gap: 10,
-                    fontSize: 13.5,
-                    color: "var(--color-text)",
-                    lineHeight: 1.6,
-                  }}
-                >
-                  <span
+      {hasNotes && (
+        <Foldout open={open}>
+          <div style={{ marginTop: 12, paddingLeft: 18 }}>
+            {c.reasons.length > 0 && (
+              <div style={{ display: "grid", gap: 6 }}>
+                {c.reasons.map((r, i) => (
+                  <div
+                    key={i}
                     style={{
-                      width: 4,
-                      height: 4,
-                      borderRadius: 999,
-                      background: "var(--color-teal)",
-                      flexShrink: 0,
-                      marginTop: 8,
+                      display: "flex",
+                      gap: 10,
+                      fontSize: 13.5,
+                      color: "var(--color-text)",
+                      lineHeight: 1.6,
                     }}
-                  />
-                  <span>{r}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {c.phonologyNotes.length > 0 && (
-            <div
-              style={{
-                marginTop: 12,
-                padding: "10px 14px",
-                background: "var(--color-surface-2)",
-                borderRadius: "var(--radius-md)",
-                display: "flex",
-                gap: 8,
-                alignItems: "flex-start",
-                fontSize: 12.5,
-                color: "var(--color-text-2)",
-              }}
-            >
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 999,
-                  background: "var(--color-text-3)",
-                  color: "#fff",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 9,
-                  fontWeight: 700,
-                  flexShrink: 0,
-                  marginTop: 1,
-                }}
-              >
-                i
-              </span>
-              <div>
-                {c.phonologyNotes.map((n, i) => (
-                  <div key={i}>
-                    <b
+                  >
+                    <span
                       style={{
-                        color: "var(--color-text)",
-                        fontWeight: 600,
+                        width: 4,
+                        height: 4,
+                        borderRadius: 999,
+                        background: "var(--color-teal)",
+                        flexShrink: 0,
+                        marginTop: 8,
                       }}
-                    >
-                      {n.name}
-                    </b>
-                    {" — "}
-                    {n.message}
+                    />
+                    <span>{r}</span>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
+            )}
+
+            {c.phonologyNotes.length > 0 && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: "10px 14px",
+                  background: "var(--color-surface-2)",
+                  borderRadius: "var(--radius-md)",
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "flex-start",
+                  fontSize: 12.5,
+                  color: "var(--color-text-2)",
+                }}
+              >
+                <span
+                  style={{
+                    width: 14,
+                    height: 14,
+                    borderRadius: 999,
+                    background: "var(--color-text-3)",
+                    color: "#fff",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: 9,
+                    fontWeight: 700,
+                    flexShrink: 0,
+                    marginTop: 1,
+                  }}
+                >
+                  i
+                </span>
+                <div>
+                  {c.phonologyNotes.map((n, i) => (
+                    <div key={i}>
+                      <b
+                        style={{
+                          color: "var(--color-text)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {n.name}
+                      </b>
+                      {" — "}
+                      {n.message}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Foldout>
       )}
     </article>
   );

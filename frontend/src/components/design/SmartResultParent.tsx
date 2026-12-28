@@ -14,6 +14,7 @@ import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { PhonologyNote } from "@/lib/types";
 import { familyMeaningRoles } from "@/lib/parent-naming";
+import { Foldout } from "./Foldout";
 import { NamePhrase } from "./NamePhrase";
 
 // ============================================================
@@ -1740,6 +1741,7 @@ function ParentCandidateCard({
         >
           <button
             type="button"
+            aria-expanded={open}
             data-hide-print
             onClick={(e) => {
               e.stopPropagation();
@@ -1771,7 +1773,7 @@ function ParentCandidateCard({
             </span>
             이름의 결
           </button>
-          {open && (
+          <Foldout open={open}>
             <div style={{ marginTop: 12, paddingLeft: 18 }}>
               {c.reasons.length > 0 && (
                 <div style={{ display: "grid", gap: 6 }}>
@@ -1871,7 +1873,7 @@ function ParentCandidateCard({
                 </div>
               )}
             </div>
-          )}
+          </Foldout>
         </div>
       )}
     </article>
@@ -2013,6 +2015,7 @@ function GeneralCandidateCard({
         >
           <button
             type="button"
+            aria-expanded={open}
             data-hide-print
             onClick={(e) => {
               e.stopPropagation();
@@ -2044,7 +2047,7 @@ function GeneralCandidateCard({
             </span>
             이름의 결
           </button>
-          {open && (
+          <Foldout open={open}>
             <div
               style={{
                 marginTop: 12,
@@ -2078,7 +2081,7 @@ function GeneralCandidateCard({
                 </div>
               ))}
             </div>
-          )}
+          </Foldout>
         </div>
       )}
     </article>

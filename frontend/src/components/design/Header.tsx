@@ -14,7 +14,7 @@ import { adBoundaryPrefetch } from "@/lib/ad-scope";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Mark } from "./Mark";
-import { Heart, Menu, X } from "lucide-react";
+import { Heart } from "lucide-react";
 import {
   HEADER_DEFAULT_CURRENT,
   NAV_ITEMS,
@@ -267,7 +267,22 @@ export function Header({
               lineHeight: 0,
             }}
           >
-            {menuOpen ? <X size={22} strokeWidth={1.8} /> : <Menu size={22} strokeWidth={1.8} />}
+            {/* 줄 셋이 그 자리에서 X 로 돌아간다(globals.css .site-header-burger-icon — 여닫기는 위 aria-expanded 를 따라간다) */}
+            <svg
+              className="site-header-burger-icon"
+              width={22}
+              height={22}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 5h16" />
+              <path d="M4 12h16" />
+              <path d="M4 19h16" />
+            </svg>
           </button>
         </div>
       </div>

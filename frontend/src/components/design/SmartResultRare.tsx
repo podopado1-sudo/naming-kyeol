@@ -10,6 +10,7 @@ import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { PhonologyNote } from "@/lib/types";
 import { josa } from "@/lib/josa";
+import { Foldout } from "./Foldout";
 import { NamePhrase } from "./NamePhrase";
 
 // ============================================================
@@ -1274,6 +1275,7 @@ function RareCandidateCard({
       >
         <button
           type="button"
+          aria-expanded={open}
           data-hide-print
           onClick={(e) => {
             e.stopPropagation();
@@ -1306,7 +1308,7 @@ function RareCandidateCard({
           이름의 결
         </button>
 
-        {open && (
+        <Foldout open={open}>
           <div style={{ marginTop: 12 }}>
             {/* 종합 = 미학 × 0.7 + 출생 정보 조화 × 0.3(서버 ScoringService — '이 이름 평가하기'와 같은 계산, 출생일·시각 반영) */}
             {c.finalScore != null && c.aestheticScore != null && c.birthHarmonyScore != null && (
@@ -1548,7 +1550,7 @@ function RareCandidateCard({
               </div>
             )}
           </div>
-        )}
+        </Foldout>
       </div>
     </article>
   );

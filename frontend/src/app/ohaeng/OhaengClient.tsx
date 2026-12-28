@@ -280,6 +280,7 @@ export function OhaengClient() {
         <div style={{ marginTop: 18 }}>
           <Button
             type="submit"
+            press
             variant="primary"
             disabled={loading}
             style={{ width: "100%", padding: "14px 28px", fontSize: 15 }}

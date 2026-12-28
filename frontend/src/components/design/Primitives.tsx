@@ -26,6 +26,8 @@ interface ButtonProps {
   disabled?: boolean;
   style?: CSSProperties;
   type?: "button" | "submit" | "reset";
+  /** 누르는 동안 살짝 작아진다(globals.css .nk-press). 켠 단추만 — /evaluate 결과도 이 단추를 써서 기본은 꺼 둔다 */
+  press?: boolean;
 }
 
 export function Button({
@@ -36,6 +38,7 @@ export function Button({
   disabled,
   style,
   type = "button",
+  press = false,
 }: ButtonProps) {
   const [hover, setHover] = useState(false);
 
@@ -91,6 +94,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled}
+      className={press ? "nk-press" : undefined}
       onClick={disabled ? undefined : onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}

@@ -871,6 +871,7 @@ export function Hero({
                 >
                   <Button
                     variant="primary"
+                    press
                     onClick={() => {
                       const surname = cleanNameInput(lastName);
                       const surnameProblem = nameInputProblem(surname, SURNAME_MAX_LENGTH);
@@ -1116,6 +1117,7 @@ export function Hero({
                 >
                   <Button
                     variant="primary"
+                    press
                     onClick={() => {
                       if (!evalQuery.trim()) {
                         setEvaluateTried(true);

@@ -20,6 +20,7 @@
 
 import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { useState } from "react";
+import { Foldout } from "./Foldout";
 import { Mark } from "./Mark";
 import { DualCard, type DualCandidate } from "./DualCard";
 
@@ -331,7 +332,7 @@ function MethodExplainer({ example }: { example?: DualCandidate }) {
           ▾
         </span>
       </button>
-      {open && (
+      <Foldout open={open}>
         <p
           style={{
             fontSize: 13,
@@ -343,7 +344,7 @@ function MethodExplainer({ example }: { example?: DualCandidate }) {
         >
           {body}
         </p>
-      )}
+      </Foldout>
     </div>
   );
 }
@@ -420,7 +421,7 @@ function CompareTable({
           ▾
         </span>
       </button>
-      {open && (
+      <Foldout open={open}>
         <div style={{ padding: "0 22px 18px", overflowX: "auto" }}>
           <table
             style={{
@@ -533,7 +534,7 @@ function CompareTable({
             </tbody>
           </table>
         </div>
-      )}
+      </Foldout>
     </div>
   );
 }

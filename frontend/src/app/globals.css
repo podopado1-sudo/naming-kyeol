@@ -636,6 +636,80 @@
   .sumi-field--needs { animation: none; }
 }
 
+/* =========================================================
+   누른 자리의 움직임 (2026-12-28) — 디자인은 그대로 두고, 사용자가 누를 때만 움직인다.
+   모두 transition 이라 도중에 다시 누르면 그 자리에서 되돌아간다. 저장한 이름의 줄만 keyframes(지운 줄은 한 번 접히고 끝).
+   기기가 '움직임 줄이기'면 모두 바로 바뀐다. /evaluate·/compare 결과와 /report-sample 에는 쓰지 않는다.
+   ========================================================= */
+/* 단추 눌림 — 인라인 transition(all 180ms)보다 빠르게 눌리고 제 속도로 돌아온다 */
+.nk-press:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 70ms !important;
+}
+/* 결과 탭의 흰 알약 — 고른 탭으로 미끄러진다(SmartResult CategoryTabs) */
+.nk-tab-pill {
+  transition:
+    transform 260ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    width 260ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+/* 그 자리에서 펼치기 — components/design/Foldout.tsx */
+.nk-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0.6, 0.2, 1),
+    visibility 0s linear 220ms;
+}
+.nk-fold[data-open="true"] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0.6, 0.2, 1),
+    visibility 0s;
+}
+.nk-fold-inner {
+  min-width: 0;
+  min-height: 0;
+  /* clip + 여백 — hidden 이면 펼친 안쪽 링크·칸의 초점 테두리가 가장자리에서 잘린다 */
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+/* 저장한 이름 — 지운 줄은 그 자리에서 접히고, 되돌린 줄은 제자리에서 펴진다(/favorites) */
+.nk-row {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.nk-row > div {
+  min-width: 0;
+  min-height: 0;
+}
+.nk-row--out {
+  animation: nk-row-out 220ms cubic-bezier(0.2, 0.6, 0.2, 1) both;
+  pointer-events: none;
+}
+.nk-row--in {
+  animation: nk-row-in 260ms cubic-bezier(0.2, 0.6, 0.2, 1);
+}
+.nk-row--out > div,
+.nk-row--in > div {
+  overflow: hidden;
+}
+@keyframes nk-row-out {
+  to { grid-template-rows: 0fr; opacity: 0; }
+}
+@keyframes nk-row-in {
+  from { grid-template-rows: 0fr; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nk-press:active:not(:disabled) { transform: none; }
+  .nk-tab-pill,
+  .nk-fold,
+  .nk-fold[data-open="true"] { transition: none; }
+  .nk-row--out,
+  .nk-row--in { animation: none; }
+}
+
 /* 수묵화 톤 — 朱印 名 도장 액센트 (제출 버튼 우측에) */
 .sumi-stamp-name {
   position: absolute;
@@ -979,6 +1053,9 @@
     margin-bottom: 10px;
   }
   /* 화면에서 옆으로 넘겨 보는 줄(희귀 성씨 한자 옵션 등) — 종이에서는 넘길 수 없어 잘렸다 → 접어 내린다 */
+  /* 그 자리에서 펼치는 칸(Foldout) — 펼쳤다 접은 칸이 쪽 나누기에서 자리를 차지했다(2026-12-28 실측: 카드 하나에 한 쪽이 늘었다). 펼친 칸은 보통 블록으로 */
+  .nk-fold:not([data-open="true"]) { display: none !important; }
+  .nk-fold[data-open="true"] { display: block !important; }
   [data-print-wrap] {
     flex-wrap: wrap !important;
     overflow: visible !important;
@@ -1068,14 +1145,47 @@
     display: inline-flex;
     align-items: center;
   }
-  /* 드롭다운 메뉴 — 터치 타깃 ≥44px 확보 */
-  .site-header-mobile.open {
-    display: block;
+  /* 햄버거 → X(2026-12-28) — 도중에 다시 누르면 그 각도에서 되돌아간다 */
+  .site-header-burger-icon path {
+    transform: rotate(0deg) translateY(0);
+    transform-origin: 12px 12px;
+    transition: transform 200ms cubic-bezier(0.2, 0.6, 0.2, 1), opacity 120ms;
+  }
+  .site-header-burger[aria-expanded="true"] path:nth-child(1) {
+    transform: rotate(45deg) translateY(7px);
+  }
+  .site-header-burger[aria-expanded="true"] path:nth-child(2) {
+    opacity: 0;
+  }
+  .site-header-burger[aria-expanded="true"] path:nth-child(3) {
+    transform: rotate(-45deg) translateY(-7px);
+  }
+  /* 드롭다운 메뉴 — 터치 타깃 ≥44px 확보.
+     닫히는 0.16초 동안은 보이기만 하고 눌리지 않는다(pointer-events) — 본문을 눌러 닫을 때 그 누름이 메뉴 링크로 가지 않게.
+     display 전환(allow-discrete·@starting-style)을 모르는 브라우저는 예전처럼 바로 여닫힌다 */
+  .site-header-mobile {
     background: var(--color-background);
     border-top: 1px solid var(--color-divider);
     padding: 4px 16px 12px;
+    opacity: 0;
+    transform: translateY(-6px);
+    pointer-events: none;
+    /* allow-discrete 는 한 줄 안에 — 따로 적은 transition-behavior 는 빌드(Lightning CSS)가 지워 닫힘이 뚝 끊겼다 */
+    transition: opacity 160ms ease-out, transform 160ms ease-out, display 160ms allow-discrete;
   }
-  .site-header-mobile.open a {
+  .site-header-mobile.open {
+    display: block;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+  @starting-style {
+    .site-header-mobile.open {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  .site-header-mobile a {
     display: block;
     padding: 13px 4px;
     font-family: var(--font-sans);
@@ -1083,9 +1193,13 @@
     text-decoration: none;
     border-bottom: 1px solid var(--color-divider);
   }
-  .site-header-mobile.open a:last-child {
+  .site-header-mobile a:last-child {
     border-bottom: none;
   }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header-mobile,
+  .site-header-burger-icon path { transition: none; }
 }
 
 /* =========================================================

@@ -314,6 +314,7 @@ export default function TwinPage() {
           <div style={{ marginTop: 4 }}>
             <Button
               type="submit"
+              press
               variant="primary"
               disabled={loading}
               style={{ width: "100%", padding: "14px 28px", fontSize: 15 }}

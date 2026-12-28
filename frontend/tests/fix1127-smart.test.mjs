@@ -245,7 +245,7 @@ test("인쇄 — 결과 화면 안 단추·탭·토글·링크 줄은 data-hide-
   assert.ok(sub.indexOf("chips.map") < sub.indexOf("data-hide-print"), "칩은 숨김 줄 앞");
   // 펼친 '이름의 결' 내용은 조작 줄 밖이라 인쇄에 남는다
   const card = body("CandidateCard");
-  assert.ok(card.indexOf("{hasNotes && open && (") > card.lastIndexOf("data-hide-print"));
+  assert.ok(card.indexOf("<Foldout open={open}>") > card.lastIndexOf("data-hide-print"));
 });
 
 test("인쇄 — 카드·Top Pick 은 쪽 경계에서 갈리지 않는다(break-inside: avoid)", () => {

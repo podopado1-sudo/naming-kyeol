@@ -146,23 +146,46 @@ export function favoriteCount(): number {
 
 /**
  * 저장한다. 저장소에 쓰지 못하면 false(이미 저장된 조합이면 할 일이 없어 true).
- * 최대 FAVORITES_LIMIT 개 — 넘으면 가장 오래된 것부터 지운다(알림은 부르는 화면이 favoriteCount 로 미리 보고 한다).
+ * 최대 FAVORITES_LIMIT 개 — 넘으면 가장 오래된 것 하나를 지운다(알림은 부르는 화면이 favoriteCount 로 미리 보고 '1개를 지웠어요'라고 한다).
+ * '되돌리기'로 이미 넘어 있으면(restoreFavorite) 그 수를 지킨다 — 한 번에 둘을 지우고 하나라고 말하지 않게
  */
 export function addFavorite(fav: Omit<FavoriteName, "savedAt">): boolean {
   const items = readAll();
+  const keep = Math.max(FAVORITES_LIMIT, items.length);
   const k = favoriteKey(fav);
   if (items.some(f => favoriteKey(f) === k)) return true;
   // 한자는 주소 꼴로 저장한다(끝의 '*' 생략, 다 자동이면 필드 없음) — '다시 보기' 링크·목록 표시가 /evaluate 와 같은 꼴
   const hanja = trimAutoTail(fav.hanja) || undefined;
   const lastHanja = trimAutoTail(fav.lastHanja) || undefined;
   items.unshift({ ...fav, hanja, lastHanja, savedAt: new Date().toISOString() });
-  return writeAll(items.slice(0, FAVORITES_LIMIT));
+  return writeAll(items.slice(0, keep));
 }
 
 /** 그 조합을 지운다(같은 키의 저장분만 — /favorites 는 항목 그대로 넘긴다). 저장소에 쓰지 못하면 false */
 export function removeFavorite(f: FavoriteKeyFields): boolean {
   const k = makeKey(f);
   return writeAll(readAll().filter(item => favoriteKey(item) !== k));
+}
+
+/**
+ * 저장 목록의 제자리에 항목을 끼운다 — 목록은 늘 새것부터(addFavorite 가 맨 앞에 넣는다)라 저장 시각으로 자리를 찾는다.
+ * 여러 개를 지운 뒤 어떤 순서로 되돌려도 처음 순서가 된다. 같은 키가 이미 있으면 그대로 돌려준다
+ */
+export function insertInSavedOrder(items: FavoriteName[], item: FavoriteName): FavoriteName[] {
+  const k = favoriteKey(item);
+  if (items.some(f => favoriteKey(f) === k)) return items;
+  const at = items.findIndex(f => f.savedAt < item.savedAt);
+  return at < 0 ? [...items, item] : [...items.slice(0, at), item, ...items.slice(at)];
+}
+
+/**
+ * 방금 지운 항목을 되돌린다(/favorites '되돌리기') — 저장 시각을 그대로 두고 제자리에 넣는다. 저장소에 쓰지 못하면 false.
+ * 상한(FAVORITES_LIMIT)으로 자르지 않는다 — 되돌리다가 다른 저장분을 지우지 않게(addFavorite 도 넘긴 수를 그대로 지킨다)
+ */
+export function restoreFavorite(item: FavoriteName): boolean {
+  const items = readAll();
+  const next = insertInSavedOrder(items, item);
+  return next === items || writeAll(next);
 }
 
 /** 저장돼 있으면 지우고 아니면 저장한다. 저장소에 쓰지 못하면 false — 부르는 화면이 FAVORITE_SAVE_FAILED 로 알린다 */

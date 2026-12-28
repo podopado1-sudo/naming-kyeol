@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Heart, X } from "lucide-react";
 import { AdBoundaryLink as Link } from "@/components/AdBoundaryLink";
 import { Header } from "@/components/design/Header";
@@ -8,7 +9,9 @@ import { toast } from "sonner";
 import {
   FAVORITE_SAVE_FAILED,
   favoriteKey,
+  insertInSavedOrder,
   removeFavorite,
+  restoreFavorite,
   useFavorites,
   type FavoriteName,
 } from "@/lib/favorites";
@@ -76,8 +79,46 @@ function CompareGroups({ items }: { items: FavoriteName[] }) {
   );
 }
 
+/** 줄의 열쇠 — 저장 키 + 저장 시각 */
+const rowKey = (f: FavoriteName) => `${favoriteKey(f)}|${f.savedAt}`;
+
+/** '되돌리기'를 보이는 시간 */
+const UNDO_MS = 7000;
+
 export default function FavoritesPage() {
   const items = useFavorites();
+  // 지우면 저장소에서는 바로 지우고, 화면의 줄만 그 자리에서 접히는 동안(0.2초) 남긴다
+  const [leaving, setLeaving] = useState<FavoriteName[]>([]);
+  // 방금 되돌린 줄 — 제자리에서 펴지며 들어온다
+  const [restored, setRestored] = useState<string | null>(null);
+  const rows = leaving.reduce(insertInSavedOrder, items);
+
+  function restore(f: FavoriteName) {
+    setLeaving((prev) => prev.filter((l) => rowKey(l) !== rowKey(f)));
+    if (!restoreFavorite(f)) {
+      toast.error(FAVORITE_SAVE_FAILED);
+      return;
+    }
+    setRestored(rowKey(f));
+  }
+
+  function remove(f: FavoriteName) {
+    // 저장소에 쓰지 못하면(사이트 데이터 저장 차단) 지워지지 않은 채 남는다 — 알린다
+    if (!removeFavorite(f)) {
+      toast.error(FAVORITE_SAVE_FAILED);
+      return;
+    }
+    // '움직임 줄이기'면 접는 움직임(animationend)이 없어 줄이 남는다 — 바로 뺀다
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setLeaving((prev) => [...prev, f]);
+    }
+    toast(`‘${f.fullName}’ 저장을 지웠어요`, {
+      duration: UNDO_MS,
+      // 전역 알림 자리(오른쪽 위)에 두면 휴대폰에서 이 7초 동안 머리말을 덮어 메뉴 자리를 누르면 '되돌리기'가 눌린다
+      position: "bottom-center",
+      action: { label: "되돌리기", onClick: () => restore(f) },
+    });
+  }
 
   return (
     <>
@@ -125,81 +166,94 @@ export default function FavoritesPage() {
 
         {items.length > 0 && <CompareGroups items={items} />}
 
-        {items.length === 0 ? (
+        {rows.length === 0 ? (
           <EmptyState />
         ) : (
           <ul
             style={{
               listStyle: "none",
               padding: 0,
-              margin: 0,
-              display: "grid",
-              gap: 12,
+              margin: "0 0 -12px",
             }}
           >
-            {items.map((f) => (
-              <li
-                key={`${favoriteKey(f)}|${f.savedAt}`}
-                style={{
-                  background: "var(--color-surface)",
-                  border: "1px solid var(--color-divider)",
-                  borderRadius: 10,
-                  padding: "18px 20px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 16,
-                }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontWeight: 700,
-                      fontSize: 18,
-                      color: "var(--color-text)",
-                      marginBottom: 4,
-                    }}
-                  >
-                    {f.fullName}
-                  </div>
-                  <SavedHanja f={f} />
-                  <SavedMeta f={f} />
-                </div>
+            {rows.map((f) => {
+              const key = rowKey(f);
+              const out = leaving.some((l) => rowKey(l) === key);
+              return (
+                <li
+                  key={key}
+                  className={`nk-row${out ? " nk-row--out" : key === restored ? " nk-row--in" : ""}`}
+                  inert={out}
+                  onAnimationEnd={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (out) setLeaving((prev) => prev.filter((l) => rowKey(l) !== key));
+                    else setRestored(null);
+                  }}
+                >
+                  <div>
+                    <div
+                      style={{
+                        background: "var(--color-surface)",
+                        border: "1px solid var(--color-divider)",
+                        borderRadius: 10,
+                        padding: "18px 20px",
+                        // 줄 사이 12px — 줄과 함께 접히게 목록의 gap 대신 줄 안에 둔다
+                        marginBottom: 12,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 16,
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            fontSize: 18,
+                            color: "var(--color-text)",
+                            marginBottom: 4,
+                          }}
+                        >
+                          {f.fullName}
+                        </div>
+                        <SavedHanja f={f} />
+                        <SavedMeta f={f} />
+                      </div>
 
-                {/* 일반 <a>로 풀 페이지 이동 — /evaluate 정적 라우트의 클라이언트
-                    라우터 캐시가 이전 ?name=... 을 재사용하는 잔상 버그 우회 */}
-                <a
-                  href={buildEvaluateUrl(f)}
-                  style={{
-                    fontSize: 13,
-                    color: "var(--color-teal)",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
-                >
-                  다시 보기 →
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    // 그 항목의 키(이름·생년월일·시각·성별·톤·한자 — 저장된 칸 그대로)로 지운다. 옛 저장분(성별·톤 칸 없음)도 제 칸으로 지워진다.
-                    // 저장소에 쓰지 못하면(사이트 데이터 저장 차단) 지워지지 않은 채 남는다 — 알린다
-                    if (!removeFavorite(f)) toast.error(FAVORITE_SAVE_FAILED);
-                  }}
-                  aria-label="제거"
-                  style={{
-                    appearance: "none",
-                    background: "transparent",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--color-text-3)",
-                    padding: 4,
-                    display: "inline-flex",
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              </li>
-            ))}
+                      {/* 일반 <a>로 풀 페이지 이동 — /evaluate 정적 라우트의 클라이언트
+                          라우터 캐시가 이전 ?name=... 을 재사용하는 잔상 버그 우회 */}
+                      <a
+                        href={buildEvaluateUrl(f)}
+                        style={{
+                          fontSize: 13,
+                          color: "var(--color-teal)",
+                          fontWeight: 600,
+                          textDecoration: "none",
+                        }}
+                      >
+                        다시 보기 →
+                      </a>
+                      <button
+                        type="button"
+                        // 그 항목의 키(이름·생년월일·시각·성별·톤·한자 — 저장된 칸 그대로)로 지운다. 옛 저장분(성별·톤 칸 없음)도 제 칸으로 지워진다
+                        onClick={() => remove(f)}
+                        aria-label="제거"
+                        style={{
+                          appearance: "none",
+                          background: "transparent",
+                          border: "none",
+                          cursor: "pointer",
+                          color: "var(--color-text-3)",
+                          padding: 4,
+                          display: "inline-flex",
+                        }}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </main>

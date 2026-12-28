@@ -432,6 +432,7 @@ export default function DualNamePage() {
 
           <Button
             type="submit"
+            press
             variant="primary"
             disabled={loading}
             style={{ width: "100%", padding: "14px 28px", fontSize: 15 }}
