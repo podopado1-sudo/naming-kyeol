@@ -261,7 +261,7 @@ public class NameAnalysisService : INameAnalysisService
         else if (aestheticScore >= 60)
             strengths.Add($"미학 점수가 양호합니다 (미학 {aestheticScore}점)");
         else
-            weaknesses.Add($"미학 점수가 낮은 편입니다 — 아래 미학 표에서 깎인 항목을 보세요 (미학 {aestheticScore}점)");
+            weaknesses.Add($"미학 점수가 낮은 편입니다 — 항목별 점수는 이름 평가에서 볼 수 있어요 (미학 {aestheticScore}점)");
 
         // 조화 점수 분석
         if (harmonyScore.HasValue)

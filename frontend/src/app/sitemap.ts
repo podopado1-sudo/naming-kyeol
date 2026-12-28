@@ -30,19 +30,19 @@ const ROUTES: Array<{
 }> = [
   // 랜딩/교육 — 최상위
   { path: "", priority: 1.0, changeFrequency: "weekly" },
-  { path: "method", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-25 자원오행 보완 카드 → /ohaeng 링크, 11-27 수리사격 원형이정·미학 행 설명
-  { path: "guide", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 11-25 04장 → /ohaeng 링크(D7)·리포트 목록에 순우리말 리포트, 11-27 04장 점수 비중 문장
+  { path: "method", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 11-25 자원오행 보완 카드 → /ohaeng 링크, 11-27 수리사격 원형이정·미학 행 설명, 12-28 미학 배점·음운 카드·유행 이름 문장
+  { path: "guide", priority: 0.9, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 11-25 04장 → /ohaeng 링크(D7)·리포트 목록에 순우리말 리포트, 11-27 04장 점수 비중 문장, 12-28 03장 혼합형 → /three-syllable 링크
 
   // 핵심 추천 도구
-  { path: "search", priority: 0.8, changeFrequency: "monthly" },
+  { path: "search", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 소개 글 — 미학 점수가 성씨를 보는 범위
   { path: "evaluate", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-11-26" }, // 음절별 한자 칸·설명 글 '아기 이름 한자 정하기'·메타(2026-11 한자 입력 — 3파 배포일)
-  { path: "analysis", priority: 0.8, changeFrequency: "monthly" },
+  { path: "analysis", priority: 0.8, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 소개 글(미학 점수의 성씨)·메타 설명(출생지 뺌)
 
   // 보조 추천 도구
   { path: "pure-korean", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 순우리말 리포트 링크 · 11/27 설명 숫자·결과 화면
   { path: "creative", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 안내·메타 설명을 실제 결과(성씨 낱말 이름·흔치 않은 실명)로
   { path: "three-syllable", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-11-27" }, // 머리말 '성 뒤에 세 글자'(옛 '성씨 포함' — 엔진은 성 + 세 음절)·결과 화면이 처음으로 그려짐
-  { path: "required-char", priority: 0.7, changeFrequency: "monthly" },
+  { path: "required-char", priority: 0.7, changeFrequency: "monthly", lastModified: "2026-12-28" }, // 소개 글 — 유행 이름·낱말을 거르는 범위
   { path: "parent-based", priority: 0.7, changeFrequency: "monthly" },
   { path: "twin", priority: 0.6, changeFrequency: "monthly" },
   { path: "dual-name", priority: 0.6, changeFrequency: "monthly" },

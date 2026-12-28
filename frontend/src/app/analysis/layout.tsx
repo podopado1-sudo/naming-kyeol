@@ -5,7 +5,7 @@ import { ApiWarmup } from "@/components/design/ApiWarmup";
 export const metadata: Metadata = {
   title: "이름 분석",
   description:
-    "이름과 출생일·시간·출생지를 입력하면 사주 4기둥, 용신(억부+조후), 오행 분포, 음령오행, 강점·약점을 종합 분석합니다.",
+    "이름과 출생일·시간을 입력하면 사주 4기둥, 용신(억부+조후), 오행 분포, 음령오행, 강점·약점을 종합 분석합니다.",
   alternates: { canonical: "/analysis" },
   openGraph: {
     ...BASE_OPEN_GRAPH,

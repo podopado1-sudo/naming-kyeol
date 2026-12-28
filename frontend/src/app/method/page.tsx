@@ -67,12 +67,14 @@ interface PrincipleCard {
   link?: { href: string; label: string };
 }
 
+// 결과지 풀이(Application/Engines/Utils/ScoreExplain.cs)와 같은 말로 적는다 — 네 줄 모두 성씨를 뺀 이름만 본다(KoreanUtils.EvaluatePronunciationDifficulty·
+// RhythmBoundaries·EvaluateLength, AestheticEngine.MeaningPartsOf). 센 첫소리 다섯은 scripts/negative_phonetic_patterns.json strong_plosives(2026-12-28)
 const AESTHETIC_ROWS: PillarRow[] = [
-  { label: "발음", weight: 30, detail: "자음·모음 흐름, 동음 반복 회피, 입에 붙는지" },
-  { label: "리듬", weight: 25, detail: "음절 강약, 받침 분포, 단조로움 방지 — 두 글자 이름은 18점이 최고(평가 화면 막대는 이름 길이의 최고점 기준)" },
-  { label: "음절", weight: 15, detail: "성씨와의 결합 길이, 4·5음절 무리한 조합 감점" },
+  { label: "발음", weight: 30, detail: "이름의 받침 수와 글자 수 — 받침이 적을수록 높고, 세 글자부터는 조금씩 낮아짐" },
+  { label: "리듬", weight: 25, detail: "이웃한 글자가 같은 첫소리(ㅇ 제외)이거나 둘 다 센 첫소리(ㅊ·ㅋ·ㅌ·ㅍ·ㄲ)면 감점, 받침 없는 글자 뒤에 자음이 오면 가점 — 두 글자 이름은 18점이 최고(평가 화면 막대는 이름 길이의 최고점 기준)" },
+  { label: "음절", weight: 15, detail: "성씨를 뺀 이름 글자 수 — 두 글자 15점, 세 글자 9점, 외자 6점, 네 글자 이상 4점" },
   { label: "세대 중립", weight: 15, detail: "특정 연대 유행 이름 회피" },
-  { label: "의미", weight: 10, detail: "한자 사전적 뜻의 긍정·중립 여부 — 톤을 고르지 않으면 9점이 최고" },
+  { label: "의미", weight: 10, detail: "그 음절로 쓸 수 있는 한자들에 자연·덕목·개념 뜻이 있는지(고른 한자 한 글자가 아니라 전체), 소망을 드러내는 음절은 감점 — 톤을 고르지 않으면 9점이 최고" },
 ];
 
 const HARMONY_ROWS: PillarRow[] = [
@@ -117,7 +119,8 @@ const TRADITION_CARDS: PrincipleCard[] = [
   {
     icon: Music,
     title: "음운 분석",
-    body: "한국어 음운론 규칙으로 자음 동음 반복, 모음 단조로움, 받침 흐름을 평가합니다. 입에 잘 붙는 발음을 우선합니다.",
+    // 같은 모음 3연속은 추천 카드의 음운 노트일 뿐 감점이 없다 — data/phonology-vowel-harmony.json v3, KoreanUtils.DescribePhonology
+    body: "이름의 받침 수, 이웃한 글자의 첫소리, 받침 없이 이어지는 소리를 점수로 봅니다. 같은 모음이 세 번 이어지면 미학 점수에는 넣지 않고 추천 결과에 참고로 알려 드립니다.",
   },
 ];
 
@@ -270,7 +273,7 @@ export default function MethodPage() {
             <AxisCard
               icon={ShieldCheck}
               title="보수적 기준"
-              body="유행어·소망형 표현·세대 편향이 강한 이름은 감점합니다. 시간이 지나도 어색하지 않은 이름을 우선 추천합니다."
+              body="유행 이름·소망형 표현·세대 편향이 강한 이름은 감점합니다. 시간이 지나도 어색하지 않은 이름을 우선 추천합니다."
             />
           </div>
         </section>
@@ -634,7 +637,9 @@ export default function MethodPage() {
             }}
           >
             <DontRow text="사주만으로 이름을 짓는 일 — 사주는 보조이고, 미학이 먼저입니다." />
-            <DontRow text="유행어·아이돌 이름·드라마 인물명에서 따온 이름 — 5~10년 뒤 어색해지는 이름을 거릅니다." />
+            {/* 아이돌·드라마 이름 목록은 없다 — 감점은 AestheticEngine.TrendyNames, 추천 제외는 그 일부인 NamingPrinciples.TrendyNames(2026-12-28).
+                부모 이름 기반(뒤로 보내기만)·이중 이름(Yuna → 유나)은 이 목록으로 빼지 않는다 */}
+            <DontRow text="유행 이름 — 이 사이트의 유행 이름 목록에 있으면 점수를 덜고, 그 가운데 일부는 추천 후보에서도 뺍니다(부모 이름·영어 이름에서 찾는 추천은 예외)." />
             <DontRow text="‘성공·부자·천재’ 등 소망형 한자 — 부담을 주는 이름은 추천하지 않습니다." />
             <DontRow text="특정 세대에 몰린 이름 — 어떤 시대에도 자연스러운 결을 우선합니다." />
           </ul>

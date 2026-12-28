@@ -281,7 +281,8 @@ export default function GuidePage() {
           <p style={{ marginTop: 8 }}>
             이름의 결은 이 가운데 한자형·순우리말형·부모 이름 기반·영어 이름 연동을 지원합니다.{" "}
             <Link href="/search" style={inlineLink}>이름 찾기</Link>에서 순우리말·부모 이름·영어
-            이름 옵션을 켜고 끌 수 있어요.
+            이름 옵션을 켜고 끌 수 있어요. 혼합형은{" "}
+            <Link href="/three-syllable" style={inlineLink}>3글자 이름</Link>에서 고를 수 있어요.
           </p>
         </Chapter>
 

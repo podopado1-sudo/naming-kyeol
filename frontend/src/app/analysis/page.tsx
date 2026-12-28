@@ -533,6 +533,7 @@ function AnalysisInner({
 
         <Button
           type="submit"
+          press
           variant="primary"
           disabled={loading}
           style={{ width: "100%", padding: "14px 28px", fontSize: 15 }}
@@ -599,12 +600,19 @@ function AnalysisIntro() {
           이름 분석은 이런 것을 봐요
         </h2>
         <p style={{ margin: "0 0 12px" }}>
-          이미 정해 둔 이름이나 후보 이름을 넣으면, 성씨와 이어 부를 때의
+          이미 정해 둔 이름이나 후보 이름을 넣으면, 이름 글자의
           발음·리듬을 보는 미학 점수, 얼마나 흔한 이름인지 보여주는 유니크 지수,
           음절마다 쓸 수 있는 한자 후보의 뜻·자원오행·획수, 초성으로 보는
           음령오행 흐름을 한 화면에 정리해 드려요. 자원오행은 한자의 부수로
           정하고, 자료마다 다르게 보는 글자는 &lsquo;이견 있음&rsquo;, 부수
           자료가 적은 글자는 &lsquo;자료 적음&rsquo;으로 표시해요.
+        </p>
+        {/* 2026-12-28: 옛 문장 '성씨와 이어 부를 때의 발음·리듬을 보는 미학 점수'는 계산과 달랐다 — 발음·리듬·음절은 이름만 받고(KoreanUtils),
+            성씨는 부정 연상 감점과 복성·희귀 성씨 보정에만 든다(AestheticEngine). 성씨 연결은 ExplanationEngine 발음 메모·HarmonyEngine 발음오행 */}
+        <p style={{ margin: "0 0 12px" }}>
+          미학 점수에서 성씨는 부정 연상과 복성·흔하지 않은 성씨의 리듬 보정에만
+          들어가요. 성씨와 이어지는 소리는 이름 평가의 &lsquo;발음 메모&rsquo;와 조화
+          점수의 발음오행에서 봐요.
         </p>
         <p style={{ margin: "0 0 12px" }}>
           생년월일을 넣으면 사주 원국과 용신(억부·조후)을 계산해 조화 점수를
