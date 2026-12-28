@@ -997,6 +997,8 @@ public static class CompanyNamingData
         "담터",     // 담+터 — 율무차·쌍화차를 파는 차 상표
         "그라티스", // grata → gratis — '공짜로'를 뜻하는 실제 낱말
         "노비스",   // nova → novis — novice(초보)와 소리가 같다('노비스 의원')
+        "루멘",     // lum → lumen — 밝기(광속) 단위이고 이미 쓰는 상표가 있다(카페·뷰티·패션 모던 1위였다 — 2026-12-28 사용자 결정)
+        "루몬",     // lum → lumon — 루멘을 막자 같은 1위 자리를 물려받았다. Lumon 도 이미 쓰는 상표다
 
         // 넣은 한 글자 + 어미가 불쾌한 한자어·낱말이 되는 것 — 自決·私債·險談·惡談·淫談·흉터·盜品. 감점만 하면 넣은 말 자리로 목록에 남는다
         "자결", "사채", "험담", "악담", "음담", "흉터", "도품",
@@ -1069,6 +1071,23 @@ public static class CompanyNamingData
         ["집"] = new[] { "EARTH" },
         ["참"] = System.Array.Empty<string>(),
         ["티"] = System.Array.Empty<string>(),
+    };
+
+    /// <summary>
+    /// 활용한 꼴의 키워드가 가리키는 축 — 명사형(<see cref="Utils.InflectedKeyword.NounForm"/>)으로는 닿지 않거나 엉뚱한 축에 닿는 말. 여기 있으면 이 표만 본다(빈 배열 = 어느 축도 아님).
+    /// '깊은'·'너른'은 潭 '깊은 못'·原 '너른 벌판'의 결이고, '꾸밈'은 素 '꾸밈없음'에, '자람'은 도담 '탈 없이 자람'(온기)에도 걸린다.
+    /// </summary>
+    public static readonly Dictionary<string, string[]> InflectedKeywordAxes = new(StringComparer.Ordinal)
+    {
+        ["깊은"] = new[] { "WATER" },
+        ["깊다"] = new[] { "WATER" },
+        ["너른"] = new[] { "EARTH" },
+        ["넓은"] = new[] { "EARTH" },
+        ["알찬"] = new[] { "HARVEST" },
+        ["자라는"] = new[] { "WOOD" },
+        ["자라다"] = new[] { "WOOD" },
+        ["꾸미는"] = System.Array.Empty<string>(),
+        ["꾸미다"] = System.Array.Empty<string>(),
     };
 
     /// <summary>업종 목록 (프론트 셀렉트 구성용)</summary>

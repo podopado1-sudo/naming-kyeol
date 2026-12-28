@@ -256,7 +256,7 @@ public class Company1228Tests
     // ---- 카드 문구 ----
 
     [Theory]
-    [InlineData("cafe", "맛있는", "'맛있는'이라는 말을 담아 ")]
+    [InlineData("cafe", "단비", "'단비'라는 말을 담아 ")]
     [InlineData("cafe", "로봇", "'로봇'이라는 말을 담아 ")]
     [InlineData("cafe", "바다", "'바다'라는 말을 담아 ")]
     [InlineData("cafe", "정성스러운", "'정성'이라는 말을 담아 ")]
@@ -312,6 +312,177 @@ public class Company1228Tests
         Assert.Equal(roman, RomanizationUtils.ToRoman(hangul));
 
     // ---- 담고 싶은 의미 길이 ----
+
+    // ---- 활용한 꼴 (2026-12-28 사용자 결정 — '맛있는담') ----
+
+    [Theory]
+    [InlineData("맛있는")]
+    [InlineData("빛나는")]
+    [InlineData("좋은")]
+    [InlineData("맑은")]
+    [InlineData("작은")]
+    [InlineData("고운")]
+    [InlineData("귀여운")]
+    [InlineData("즐거운")]
+    [InlineData("예쁜")]
+    [InlineData("푸른")]
+    [InlineData("하얀")]
+    [InlineData("착한")]
+    [InlineData("멋진")]
+    [InlineData("힘찬")]
+    [InlineData("눈부신")]
+    [InlineData("재미있는")] // 네 글자 — 길다고 하지 않는다(줄여도 활용한 꼴이다)
+    [InlineData("맛있다")]
+    [InlineData("빛나다")]
+    [InlineData("맛있게")]
+    [InlineData("좋아요")]
+    // 아래는 검토에서 빠져 있던 꼴 — 두 글자짜리는 '맑게담'·'느린담'·'좋아담'이 1위였다
+    [InlineData("맑게")]
+    [InlineData("좋게")]
+    [InlineData("느린")]
+    [InlineData("어린")]
+    [InlineData("오랜")]
+    [InlineData("찰진")]
+    [InlineData("세련된")]
+    [InlineData("재미난")]
+    [InlineData("참고운")]
+    [InlineData("꿈담은")]
+    [InlineData("갓지은")]
+    [InlineData("좋아")]
+    [InlineData("예뻐요")]
+    [InlineData("그리다")]
+    [InlineData("맛있고")]
+    [InlineData("포근히")]
+    [InlineData("더착한")] // '더착온'이 1위였다 — '착한'은 거르면서 한 글자를 얹으면 '더착'을 어간으로 뗐다
+    [InlineData("더편한")]
+    [InlineData("참귀한")]
+    public async Task InflectedKeyword_MakesNoName_AndSaysWhy(string word)
+    {
+        foreach (var (industry, style) in new[] { ("cafe", "all"), ("food", "korean"), ("beauty", "all"), ("culture", "hanja") })
+        {
+            var r = await _engine.GenerateAsync(industry, new[] { word }, "warm", style, 0, 30);
+            Assert.NotEmpty(r.Candidates);
+            Assert.DoesNotContain(r.Candidates, c => c.Name.Contains(word, StringComparison.Ordinal) || c.StyleLabel == "넣은 말 + 우리말");
+            var notice = Assert.Single(r.KeywordNotices);
+            Assert.StartsWith($"'{word}'", notice);
+            Assert.Contains("그대로 붙이면 이름이 어색해져 넣지 않았어요.", notice);
+        }
+    }
+
+    [Theory]
+    [InlineData("행운")] // -운 ↔ 고운
+    [InlineData("여운")]
+    [InlineData("보은")] // -은 ↔ 작은
+    [InlineData("은은")]
+    [InlineData("무한")] // -한 ↔ 착한
+    [InlineData("사진")] // -진 ↔ 멋진
+    [InlineData("시간")] // -간 ↔ 빨간
+    [InlineData("라온")]
+    [InlineData("그린")]
+    [InlineData("하린")]
+    [InlineData("바다")] // -다 ↔ 맛있다
+    [InlineData("수다")]
+    [InlineData("붓다")]
+    [InlineData("베르다")] // 외래어 ↔ 푸르다
+    [InlineData("번개")]
+    [InlineData("꽃게")] // -게 ↔ 맛있게·맑게
+    [InlineData("집게")]
+    [InlineData("냉장고")] // -고 ↔ 맛있고
+    [InlineData("최고")]
+    [InlineData("고려요")] // 가마 이름 ↔ 그려요
+    [InlineData("지은")] // 이름으로 흔한 꼴
+    [InlineData("채운")]
+    [InlineData("세찬")]
+    [InlineData("어진")]
+    [InlineData("푸른솔")]
+    [InlineData("어린이")]
+    [InlineData("발간")] // 책을 펴냄 ↔ 빨간
+    [InlineData("무게")]
+    [InlineData("고요")] // -요 ↔ 좋아요
+    [InlineData("큰")]   // 한 글자는 뒷말과 한 낱말로 굳는다(큰누리)
+    [InlineData("참")]
+    [InlineData("green")]
+    public void NounsWithTheSameEnding_AreNotInflected(string word) =>
+        Assert.Equal(InflectedKeyword.Form.None, InflectedKeyword.FormOf(word));
+
+    [Theory]
+    [InlineData("우리는", "조사가 붙은 말이라")]
+    [InlineData("꽃은", "조사가 붙은 말이라")]
+    [InlineData("맛있는", "뒤에 오는 말을 꾸미는 꼴이라")]
+    [InlineData("맑은", "뒤에 오는 말을 꾸미는 꼴이라")]
+    [InlineData("맛있다", "문장에 쓰는 꼴이라")]
+    public async Task InflectedKeyword_SaysTheRightReason(string word, string reason)
+    {
+        var r = await _engine.GenerateAsync("travel", new[] { word }, "warm", "all", 0, 12);
+        Assert.Contains($" {reason} 그대로 붙이면 이름이 어색해져 넣지 않았어요.", Assert.Single(r.KeywordNotices));
+    }
+
+    [Theory]
+    [InlineData("따뜻한", "따뜻")]
+    [InlineData("다정한", "다정")]
+    [InlineData("참신한", "참신")]
+    public async Task ClippedAdjectives_StillGiveTheirStem(string word, string stem)
+    {
+        var r = await _engine.GenerateAsync("cafe", new[] { word }, "warm", "all", 0, 12);
+        Assert.Contains(r.Candidates, c => c.Name.StartsWith(stem, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void InflectedKeyword_NeverCatchesTheEnginesOwnWords()
+    {
+        // 순우리말 어근·어미와 업종 문구에 실린 말은 모두 이름이 되는 말이다
+        var roots = CompanyNamingData.Axes.Values.SelectMany(a => a.Korean).Select(k => k.Text).Distinct().ToList();
+        Assert.NotEmpty(roots);
+        Assert.All(roots, w => Assert.Equal(InflectedKeyword.Form.None, InflectedKeyword.FormOf(w)));
+    }
+
+    [Theory]
+    [InlineData("맑은", "물 · 흐름", "WATER")]
+    [InlineData("밝은", "빛 · 밝음", "LIGHT")]
+    [InlineData("빛나는", "빛 · 밝음", "LIGHT")]
+    [InlineData("깊은", "물 · 흐름", "WATER")]
+    [InlineData("푸른", "초목 · 자람", "WOOD")]
+    [InlineData("너른", "터 · 뿌리", "EARTH")]
+    [InlineData("배우는", "슬기 · 앎", "WISDOM")]
+    public async Task InflectedKeyword_StillPicksTheMeaningAxis(string word, string label, string axis)
+    {
+        // 글자로는 쓰지 않아도 뜻이 닿는 결은 움직이고, 안내가 그 결을 말한다
+        var r = await Run("cafe", word, count: 12);
+        Assert.Contains($"'{label}'", Assert.Single(r.KeywordNotices));
+        Assert.Contains(r.Candidates, c => c.Reasons.Any(x => x.Contains($"'{label}'", StringComparison.Ordinal)));
+        Assert.Contains(CompanyNamingData.Axes, a => a.Key == axis && a.Value.Label == label);
+        var plain = await _engine.GenerateAsync("cafe", Array.Empty<string>(), "modern", "all", 0, 12);
+        Assert.NotEqual(plain.Candidates.Select(c => c.Name), r.Candidates.Select(c => c.Name));
+    }
+
+    [Theory]
+    [InlineData("빠른")]   // 여울 '물살이 빠른 얕은 곳'
+    [InlineData("높은")]   // 마루 '가장 높은 곳'
+    [InlineData("나는")]   // 움 '돋아나는 싹'
+    [InlineData("꾸미다")] // 素 '꾸밈없음'
+    [InlineData("울리는")] // 和 '어울림'
+    [InlineData("들이는")] // 거둠 '거둬들임'
+    public async Task InflectedKeyword_InsideAnotherGloss_ClaimsNoMeaning(string word)
+    {
+        // 뜻풀이 글 속에 같은 글자가 있을 뿐인 말은 결을 움직이지도, '뜻이 닿는'다고 말하지도 않는다
+        foreach (var industry in new[] { "it", "cafe", "travel" })
+        {
+            var r = await _engine.GenerateAsync(industry, new[] { word }, "warm", "all", 0, 12);
+            var plain = await _engine.GenerateAsync(industry, Array.Empty<string>(), "warm", "all", 0, 12);
+            Assert.DoesNotContain("뜻이 닿는", Assert.Single(r.KeywordNotices));
+            Assert.Contains("다른 말을 넣어 보세요", r.KeywordNotices[0]);
+            Assert.Equal(plain.Candidates.Select(c => c.Name), r.Candidates.Select(c => c.Name));
+        }
+    }
+
+    [Fact]
+    public async Task InflectedKeyword_DoesNotBorrowSameSoundHanja()
+    {
+        // '예쁜'의 '예'로 藝·叡 가 든 글자쌍을 앞으로 올리지 않는다 — 넣지 않았다고 말한 글자다
+        var plain = await _engine.GenerateAsync("cafe", Array.Empty<string>(), "classic", "hanja", 0, 30);
+        var r = await _engine.GenerateAsync("cafe", new[] { "예쁜" }, "classic", "hanja", 0, 30);
+        Assert.Equal(plain.Candidates.Select(c => c.Name), r.Candidates.Select(c => c.Name));
+    }
 
     [Fact]
     public void MeaningKeyword_LengthProblem_CountsEachWord()

@@ -87,7 +87,9 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         var hanjaKeywordChars = HanCharsOf(acceptedParts.Where(p => p.HanjaTyped).Select(p => p.Text));
 
         var axisWeights = ResolveAxisWeights(profile, toneProfile, materialKeywords, hanjaKeywordChars);
-        var keywordHanja = KeywordHanjaChars(materialKeywords);
+        // 활용한 꼴('예쁜')은 글자로 쓰지 않으니 소리가 같은 한자(藝)도 찾지 않는다 — 뜻이 닿는 축(위 axisWeights)만 움직인다
+        var keywordHanja = KeywordHanjaChars(
+            materialKeywords.Where(k => ClipKeywordRoot(k) is not { Form: not InflectedKeyword.Form.None }).ToList());
         keywordHanja.UnionWith(hanjaKeywordChars);
 
         // 활용형에서 잘라낸 어근. 안내에 "'정성'만 따서 썼어요"라고 말하면서 결과에
@@ -547,8 +549,14 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// 키워드에서 이름 재료로 쓸 말 — <see cref="Text"/> 는 어미를 뗀 어근(<see cref="Clipped"/>) 또는 원형,
     /// <see cref="TooLong"/> 이면 원형이 상호 길이(4음절)에 들어가지 않아 재료로 쓰지 않는다(Text 는 원형 그대로 — 금칙어 판정용).
     /// <see cref="Ending"/> 은 뗀 끝(어미·조사 — 안내가 그 까닭을 말한다), 자르지 않았으면 null.
+    /// <see cref="Form"/> 이 None 이 아니면 활용한 꼴(맛있는·고운·맛있다)이라 뒤에 우리말을 붙이지 않는다(2026-12-28 사용자 결정 — '맛있는담'·'좋은채').
+    /// 이름을 만들 수 있는 말인지는 <see cref="Usable"/> 하나로 본다.
     /// </summary>
-    private readonly record struct KeywordRoot(string Text, bool Clipped, bool TooLong, string? Ending = null);
+    private readonly record struct KeywordRoot(
+        string Text, bool Clipped, bool TooLong, string? Ending = null, InflectedKeyword.Form Form = InflectedKeyword.Form.None)
+    {
+        public bool Usable => !TooLong && Form == InflectedKeyword.Form.None;
+    }
 
     /// <summary>원형을 재료로 쓰는 가장 긴 키워드 — 3음절 + 한 음절 어미(담·솔·뜰 …) = 4음절이 상호 최대 길이다</summary>
     private const int MaxLiteralKeywordLength = 3;
@@ -572,6 +580,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// 한 음절 어미(<see cref="OneSyllableEndings"/>)는 명사의 끝 음절과 글자가 같아, 어간 꼴이 맞을 때만 뗀다(<see cref="StripOneSyllableEnding"/>) —
     /// 1차 수정은 '기'·'함'을 무조건 떼어 '물고기' → '물고'·'이야기' → '이야'·'꽃향기' → '꽃향'·'보물함' → '보물'이 옛 절단과 같았다(같은 날 검토).
     ///
+    /// 어미를 떼지 못하는 활용형(맛있는·고운·예쁜·맛있다)은 Form 으로 알린다 — 그대로 붙이면 '맛있는담'·'고운채'가 된다(<see cref="InflectedKeyword"/>).
+    ///
     /// 절단한 조각은 원형이 아니므로 리터럴 보너스(ScoreIndustryFit)를 주지 않는다 —
     /// "요청한 말이 그대로 남았다"고 볼 수 없기 때문이다.
     /// </summary>
@@ -579,7 +589,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     {
         if (string.IsNullOrWhiteSpace(keyword)) return null;
         if (!keyword.All(IsHangulSyllable)) return null;
-        if (keyword.Length is 1 or 2) return new KeywordRoot(keyword, Clipped: false, TooLong: false);
+        if (keyword.Length is 1 or 2)
+            return new KeywordRoot(keyword, Clipped: false, TooLong: false, Form: InflectedKeyword.FormOf(keyword));
 
         foreach (var ending in AdjectiveEndings)
         {
@@ -591,7 +602,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         if (StripOneSyllableEnding(keyword) is { } oneSyllableStem)
             return new KeywordRoot(oneSyllableStem, Clipped: true, TooLong: false, Ending: keyword[2..]);
 
-        return new KeywordRoot(keyword, Clipped: false, TooLong: keyword.Length > MaxLiteralKeywordLength);
+        return new KeywordRoot(
+            keyword, Clipped: false, TooLong: keyword.Length > MaxLiteralKeywordLength, Form: InflectedKeyword.FormOf(keyword));
     }
 
     /// <summary>
@@ -610,6 +622,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         var stem = keyword[..2];
         return ending switch
         {
+            // '더착한'·'참귀한' — '착한'·'귀한'에 한 글자를 얹은 말이라 '더착'은 어간이 아니다. 떼지 않고 활용한 꼴로 둔다
+            "한" when InflectedKeyword.FormOf(keyword) != InflectedKeyword.Form.None => null,
             "한" or "함" => NounsEndingLikeHada.Contains(keyword) ? null : stem,
             "움" => BieupIrregularStems.Contains(stem) ? stem : null,
             "임" => KoreanUtils.HasFinalConsonant(stem[^1]) && !NounsEndingLikeIm.Contains(keyword) ? stem : null,
@@ -787,6 +801,19 @@ public class CompanyNamingEngine : ICompanyNamingEngine
             return $"{topic} 지금 고른 {blocked}에서는 이름에 넣지 못했어요. {string.Join(", ", fixes)} 바꾸면 들어갈 수 있어요.";
         }
 
+        // 받지 않은 말 대신 넣어 볼 말 — 안내 전체에서 한 번만. 권할 말이 없으면 빈 문자열
+        string Suggestion()
+        {
+            if (suggested) return "";
+            var alternatives = SuggestKeywordAlternatives(profile, syllables, alreadyTyped);
+            if (alternatives.Count == 0) return "";
+            suggested = true;
+            // 한자·영문 결에는 한글 어근이 들어갈 경로가 없다 — 권하려면 결부터 풀어야 참이다
+            var condition = styleKey is "hanja" or "english" ? "결을 '전체'로 두고 " : "";
+            return $" {condition}{string.Join("·", alternatives.Select(a => $"'{a}'"))}처럼 " +
+                   $"{profile.Label} 업종에 어울리는 다른 말을 넣어 보세요.";
+        }
+
         foreach (var part in parts)
         {
             // 판정은 독음으로 바꾼 말로, 안내는 사용자가 친 그대로 한다.
@@ -836,19 +863,7 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                         ? $"{topic} 부정적으로 읽힐 수 있는 말이라 {thisWordTopic} 쓰지 않았어요."
                         : $"{label}에는 부정적으로 읽힐 수 있는 '{forbidden}'{KoreanUtils.IGa(forbidden)} 들어 있어 {thisWord} 전체를 쓰지 않았어요.";
 
-                var alternatives = suggested
-                    ? new List<string>()
-                    : SuggestKeywordAlternatives(profile, syllables, alreadyTyped);
-                var suggestion = "";
-                if (alternatives.Count > 0)
-                {
-                    // 한자·영문 결에는 한글 어근이 들어갈 경로가 없다 — 권하려면 결부터 풀어야 참이다
-                    var condition = styleKey is "hanja" or "english" ? "결을 '전체'로 두고 " : "";
-                    suggestion = $" {condition}{string.Join("·", alternatives.Select(a => $"'{a}'"))}처럼 " +
-                                 $"{profile.Label} 업종에 어울리는 다른 말을 넣어 보세요.";
-                }
-                suggested |= alternatives.Count > 0;
-                notices.Add(refusal + suggestion);
+                notices.Add(refusal + Suggestion());
                 continue;
             }
 
@@ -891,6 +906,22 @@ public class CompanyNamingEngine : ICompanyNamingEngine
 
                 notices.Add($"{topic} 이름에 글자로 넣지 못했어요. " +
                             "1~2음절 우리말이 가장 잘 들어갑니다.");
+                continue;
+            }
+
+            // 활용한 꼴 — 뒤에 우리말을 붙이면 어색해 글자로는 쓰지 않는다. 길이보다 먼저 본다('재미있는'을 줄여 '맛있는'을 넣어도 마찬가지다).
+            // 뜻이 닿는 축은 키워드로 골랐으니(ResolveAxisWeights) 그 축의 이름이 목록에 있을 때만 그렇다고 말한다
+            if (keywordRoot.Value.Form != InflectedKeyword.Form.None)
+            {
+                var why = InflectedKeyword.IsNounWithTopicParticle(norm) ? "조사가 붙은 말이라"
+                    : keywordRoot.Value.Form == InflectedKeyword.Form.Modifier ? "뒤에 오는 말을 꾸미는 꼴이라" : "문장에 쓰는 꼴이라";
+                var axisLabels = CompanyNamingData.Axes.Values
+                    .Where(a => AxisMatchesKeyword(a, norm))
+                    .Where(a => top.Any(c => meta.TryGetValue(c, out var ax) && (ax.axisA == a.Key || ax.axisB == a.Key)))
+                    .Select(a => $"'{a.Label}'")
+                    .ToList();
+                notices.Add($"{topic} {why} 그대로 붙이면 이름이 어색해져 넣지 않았어요." +
+                            (axisLabels.Count > 0 ? $" 대신 뜻이 닿는 {string.Join("·", axisLabels)} 결의 이름을 함께 골랐어요." : Suggestion()));
                 continue;
             }
 
@@ -952,9 +983,16 @@ public class CompanyNamingEngine : ICompanyNamingEngine
     /// 한 글자 키워드는 라벨·뜻풀이를 낱말로 나눠 같은 말이 있을 때만 맞는다 — 부분일치였을 때 '달'이 '깨달음'에,
     /// '힘'이 '익힘'에, '배'가 '배움'에 걸려 카페 '달'의 1~3위가 모두 '슬기 · 앎' 이름이었다(2026-12-28).
     /// 낱말로는 닿지 않는 흔한 말(달·별·길 …)은 <see cref="CompanyNamingData.OneSyllableKeywordAxes"/> 표가 정한다.
+    /// 활용한 꼴은 명사형으로만 본다 — '맑은'은 淸 '맑음', '밝은'은 明 '밝음'의 축이다(<see cref="InflectedKeyword.NounForm"/>).
+    /// 넣은 꼴 그대로 대면 '빠른'이 여울 '물살이 빠른 얕은 곳'에 닿는다. 명사형으로 닿지 않는 말(깊은·너른)은 <see cref="CompanyNamingData.InflectedKeywordAxes"/> 표가 정한다.
     /// </summary>
     private static bool AxisMatchesKeyword(CompanyNamingData.MeaningAxis axis, string keyword)
     {
+        if (InflectedKeyword.FormOf(keyword) != InflectedKeyword.Form.None)
+            return CompanyNamingData.InflectedKeywordAxes.TryGetValue(keyword, out var inflectedAxes)
+                ? Array.IndexOf(inflectedAxes, axis.Key) >= 0
+                : InflectedKeyword.NounForm(keyword) is { } noun && HasWordStartingWith(axis, noun);
+
         if (keyword.Length == 1)
         {
             if (CompanyNamingData.OneSyllableKeywordAxes.TryGetValue(keyword, out var axisKeys))
@@ -973,6 +1011,20 @@ public class CompanyNamingEngine : ICompanyNamingEngine
                               || k.Meaning.Contains(keyword, StringComparison.Ordinal))) return true;
         if (axis.Latin.Any(l => l.Meaning == keyword)) return true;
         return false;
+    }
+
+    /// <summary>
+    /// 활용한 꼴의 명사형이 이 축의 라벨·뜻풀이에서 **낱말의 첫머리**에 오는지(맑음 — '맑음', 배움 — '배움을'). 낱말 가운데까지 보면
+    /// '울리는'의 '울림'이 和 '어울림'에, '들이는'의 '들임'이 '거둬들임'에 닿아 상관없는 결을 뜻이 닿는다고 말한다
+    /// </summary>
+    private static bool HasWordStartingWith(CompanyNamingData.MeaningAxis axis, string noun)
+    {
+        bool In(string text) => text.Split(WordSeparators, StringSplitOptions.RemoveEmptyEntries)
+            .Any(w => w.StartsWith(noun, StringComparison.Ordinal));
+        return In(axis.Label)
+            || axis.Hanja.Any(h => In(h.Meaning))
+            || axis.Korean.Any(k => k.Text.StartsWith(noun, StringComparison.Ordinal) || In(k.Meaning))
+            || axis.Latin.Any(l => l.Meaning == noun);
     }
 
     /// <summary>글을 공백·쉼표·가운뎃점으로 나눈 낱말 가운데 word 와 같은 것이 있는지</summary>
@@ -1075,7 +1127,8 @@ public class CompanyNamingEngine : ICompanyNamingEngine
         foreach (var kw in keywords)
         {
             // 재료는 어미를 뗀 어근 또는 3음절까지의 원형 — 4음절 이상 원형은 만들지 않는다(옛 절단 조각 '무지'·'강아'를 만들지 않는다)
-            if (ClipKeywordRoot(kw) is not { TooLong: false } keywordRoot) continue;
+            // 활용한 꼴(맛있는·맛있다)도 만들지 않는다 — '맛있는담'
+            if (ClipKeywordRoot(kw) is not { Usable: true } keywordRoot) continue;
             var root = keywordRoot.Text;
 
             foreach (var (b, keyB) in CompanyNamingData.KoreanTailRoots)

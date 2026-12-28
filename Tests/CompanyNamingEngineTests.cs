@@ -913,7 +913,7 @@ public class CompanyNamingEngineTests
     [Fact]
     public async Task Generate_Meaning_DoesNotRepeatItself()
     {
-        // 회귀: 영문 LIGHT 후보(루멘·솔라·루몬…)의 뜻이 전부 "빛처럼 빛나는 곳"이었다
+        // 회귀: 영문 LIGHT 후보(루첸·솔라 …)의 뜻이 전부 "빛처럼 빛나는 곳"이었다
         foreach (var industry in new[] { "beauty", "cafe", "fashion", "it" })
         {
             var result = await _engine.GenerateAsync(industry, NoKeywords, "premium", "english", 0, 50);
@@ -1339,6 +1339,8 @@ public class CompanyNamingEngineTests
     [InlineData("테라")]   // 맥주 상표 · 테라·루나 사태
     [InlineData("그라티스")] // gratis — '공짜로'(2026-12-28)
     [InlineData("노비스")] // novice — 초보와 같은 소리(2026-12-28)
+    [InlineData("루멘")]   // lumen — 밝기 단위, 이미 쓰는 상표(2026-12-28 사용자 결정)
+    [InlineData("루몬")]   // Lumon — 루멘 다음 순번, 이미 쓰는 상표(2026-12-28)
     public void BlockedNames_ReviewedTransliterationsStayBlocked(string name)
     {
         // 2026-10-21 검토 BCF-4 — 차단한 자리에 같은 부류(한국어 활용형·사전어로 읽히는 음차)가 다음 순번으로 올라왔다.
