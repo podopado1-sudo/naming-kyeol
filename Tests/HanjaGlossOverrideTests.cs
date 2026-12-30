@@ -157,6 +157,22 @@ public class HanjaGlossOverrideTests
     }
 
     /// <summary>
+    /// 乺(솔 솔)은 쓸어 내는 솔이다 — 유니코드 풀이도 '칠하는 도구·땅 이름'이고 소나무라는 자료는 없다(2026-12-30).
+    /// 조합 뜻이 이 글자를 소나무·푸름으로 다시 풀지 않는다. 우리말 '솔'(한솔·해솔의 대표 뜻)은 소나무가 맞아 보지 않는다.
+    /// </summary>
+    [Fact]
+    public void ComboMeanings_Sol_NoPineWording()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "data", "combo-meanings.json");
+        var meanings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path))!;
+        var pairs = meanings.Where(kv => kv.Key.Contains('乺')).ToList();
+        var pine = new System.Text.RegularExpressions.Regex("소나무|솔숲|솔향|솔바람|솔잎|솔처럼|솔의|푸른|푸르");
+        var bad = pairs.Where(kv => pine.IsMatch(kv.Value)).Select(kv => $"{kv.Key}: {kv.Value}").ToList();
+        Assert.True(pairs.Count >= 51, $"乺 쌍 수가 비정상적으로 적다: {pairs.Count}");
+        Assert.True(bad.Count == 0, "乺 을 소나무로 푼 조합 뜻:\n" + string.Join("\n", bad));
+    }
+
+    /// <summary>
     /// 1순위 조합이 至·始 인 /name 이름의 대표 뜻·서사가 옛 첫 훈 결(위 목록)이나 智 의 훈을 빌린 '슬기·지혜'를 다시 갖지 않는다.
     /// name-seo.json(화면)과 원천 json 둘 다 본다 — data/creative-name-meanings.json(대표 뜻 41명 중 28명을 손으로 고침)·data/name-stories.json(서사 18명)은
     /// build_creative_meanings.py·build_name_stories.py 를 다시 돌리면 아무 경보 없이 옛 문장으로 돌아간다(검토 지적 12/02). 조합 뜻 폴백 13명은 위 조합 뜻 테스트가 지킨다.
