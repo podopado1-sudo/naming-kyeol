@@ -173,6 +173,31 @@ public class HanjaGlossOverrideTests
     }
 
     /// <summary>
+    /// 우리말 이름이 아닌 솔 이름의 대표 뜻·서사에 '오래·건강'이 다시 들어오지 않는다(2026-12-30, 대표 뜻 20명·서사 11명).
+    /// 6월 입력 자료가 '솔' 자리를 帥 의 다른 독음 '장수 수'(將帥)로 넘겨 오래 삶으로 읽혔다. 화면의 조합은 率(거느릴)·乺(쓸어 내는 솔)이라 받치는 훈이 없다.
+    /// </summary>
+    [Fact]
+    public void NameSeo_SolNames_NoLongevityMisreading()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot(), "frontend", "src", "data", "name-seo.json")));
+        var bad = new List<string>();
+        int seen = 0;
+        foreach (var rec in doc.RootElement.GetProperty("names").EnumerateObject())
+        {
+            if (!rec.Name.Contains('솔') || rec.Value.TryGetProperty("pk", out _)) continue;
+            seen++;
+            foreach (var field in new[] { "mean", "story" })
+            {
+                if (!rec.Value.TryGetProperty(field, out var v)) continue;
+                var text = v.GetString() ?? "";
+                if (text.Contains("오래") || text.Contains("오랫") || text.Contains("건강")) bad.Add($"{rec.Name} {field}: {text}");
+            }
+        }
+        Assert.True(seen >= 30, $"솔 이름 수가 비정상적으로 적다: {seen}");
+        Assert.True(bad.Count == 0, "'장수 수'를 오래 삶으로 읽은 흔적:\n" + string.Join("\n", bad));
+    }
+
+    /// <summary>
     /// 1순위 조합이 至·始 인 /name 이름의 대표 뜻·서사가 옛 첫 훈 결(위 목록)이나 智 의 훈을 빌린 '슬기·지혜'를 다시 갖지 않는다.
     /// name-seo.json(화면)과 원천 json 둘 다 본다 — data/creative-name-meanings.json(대표 뜻 41명 중 28명을 손으로 고침)·data/name-stories.json(서사 18명)은
     /// build_creative_meanings.py·build_name_stories.py 를 다시 돌리면 아무 경보 없이 옛 문장으로 돌아간다(검토 지적 12/02). 조합 뜻 폴백 13명은 위 조합 뜻 테스트가 지킨다.
